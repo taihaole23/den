@@ -1,0 +1,282 @@
+// The floating "island" tab bar.
+//
+//   ┌──────────────────────────────────────────┐
+//   │ [Home]   Map    ( ● )    List  Settings  │   ← white pill
+//   └──────────────────────────────────────────┘
+//
+// - 5 equal slots: 4 tabs + an empty middle slot for the black status button.
+// - One grey "active" pill sits behind the tabs and springs to the active slot.
+// - Icons bounce when tapped; the centre button shrinks when pressed.
+
+import { useEffect } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { LayoutChangeEvent } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { useRouter } from 'expo-router';
+import type { BottomTabBarProps } from 'expo-router/js-tabs';
+import { House, MapPin, ShoppingBag, SlidersHorizontal } from 'lucide-react-native';
+import type { LucideIcon } from 'lucide-react-native';
+
+import { myStatus } from '../data/fakeData';
+import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../theme';
+import { statusIcons } from './statusIcons';
+
+// Which icon each tab uses. Keys are the file names in src/app/(tabs)/.
+const tabIcons: Record<string, LucideIcon> = {
+  index: House,
+  map: MapPin,
+  list: ShoppingBag,
+  settings: SlidersHorizontal,
+};
+
+const ISLAND_HEIGHT = 72;
+const ISLAND_PADDING = 6;
+const CENTRE_SIZE = 64; // the black circle
+const CENTRE_RING = 7; // soft grey ring around it
+const CENTRE_LIFT = 22; // how far the button pokes up above the island
+
+// Timed animations (not springs): they glide to the end and stop dead, with no
+// tiny wobbles. Ease-out = starts quick, slows gently into place.
+const pillGlide = { duration: 260, easing: Easing.out(Easing.cubic) };
+const settle = { duration: motion.normal, easing: Easing.out(Easing.cubic) };
+
+// Tabs 0,1 sit in slots 0,1. Tabs 2,3 skip the middle slot and sit in slots 3,4.
+const slotForTab = (tabIndex: number) => (tabIndex < 2 ? tabIndex : tabIndex + 1);
+
+// Haptics aren't available everywhere (e.g. web), so failures are ignored.
+const buzz = (style: Haptics.ImpactFeedbackStyle) => {
+  Haptics.impactAsync(style).catch(() => {});
+};
+
+export function IslandTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+
+  // Width of one slot, measured once the island is laid out on screen.
+  const slotWidth = useSharedValue(0);
+  // Which slot the grey pill is over. Animated, so it can sit "between" slots mid-slide.
+  const activeSlot = useSharedValue(slotForTab(state.index));
+
+  useEffect(() => {
+    activeSlot.set(withTiming(slotForTab(state.index), pillGlide));
+  }, [state.index, activeSlot]);
+
+  const onIslandLayout = (e: LayoutChangeEvent) => {
+    slotWidth.set((e.nativeEvent.layout.width - ISLAND_PADDING * 2) / 5);
+  };
+
+  const pillStyle = useAnimatedStyle(() => ({
+    width: slotWidth.value,
+    opacity: slotWidth.value > 0 ? 1 : 0, // hide until measured
+    transform: [{ translateX: activeSlot.value * slotWidth.value }],
+  }));
+
+  const renderTab = (tabIndex: number) => {
+    const route = state.routes[tabIndex];
+    if (!route) return null;
+    const { options } = descriptors[route.key];
+    const focused = state.index === tabIndex;
+
+    const onPress = () => {
+      // Let the navigator know, so screens can react to a tap on their own tab later.
+      const event = emitter.emit({
+        type: 'tabPress',
+        target: route.key,
+        canPreventDefault: true,
+      });
+      if (!focused && !event.defaultPrevented) {
+        navigateToTab(route.key);
+      }
+    };
+
+    return (
+      <TabButton
+        key={route.key}
+        label={options.title ?? route.name}
+        Icon={tabIcons[route.name] ?? House}
+        focused={focused}
+        onPress={onPress}
+      />
+    );
+  };
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[styles.wrapper, { bottom: insets.bottom + space.md }]}
+    >
+      <View style={styles.island} onLayout={onIslandLayout}>
+        <Animated.View style={[styles.activePill, pillStyle]} />
+        {renderTab(0)}
+        {renderTab(1)}
+        <View style={styles.slot} />
+        {renderTab(2)}
+        {renderTab(3)}
+      </View>
+
+      <View pointerEvents="box-none" style={styles.centreHolder}>
+        <CentreButton onPress={() => router.push('/status')} />
+      </View>
+    </View>
+  );
+}
+
+// ─── One tab: icon + small label. Icon bounces when tapped. ─────────────────
+type TabButtonProps = {
+  label: string;
+  Icon: LucideIcon;
+  focused: boolean;
+  onPress: () => void;
+};
+
+function TabButton({ label, Icon, focused, onPress }: TabButtonProps) {
+  const iconScale = useSharedValue(1);
+
+  const iconStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: iconScale.value }],
+  }));
+
+  const handlePress = () => {
+    // Squish, pop, settle (300ms total). Starting with a squish means every
+    // tap shows a reaction, even rapid taps while the last bounce is still going.
+    iconScale.set(
+      withSequence(
+        withTiming(0.88, { duration: 60, easing: Easing.out(Easing.quad) }),
+        withTiming(1.15, { duration: 110, easing: Easing.out(Easing.quad) }),
+        withTiming(1, { duration: 130, easing: Easing.inOut(Easing.quad) }),
+      ),
+    );
+    buzz(Haptics.ImpactFeedbackStyle.Light);
+    onPress();
+  };
+
+  const tint = focused ? colors.text : colors.textMuted;
+
+  return (
+    <Pressable
+      onPress={handlePress}
+      style={styles.slot}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: focused }}
+      accessibilityLabel={label}
+    >
+      <Animated.View style={iconStyle}>
+        <Icon size={24} color={tint} strokeWidth={2} />
+      </Animated.View>
+      <Text
+        style={[styles.label, { color: tint, fontFamily: focused ? fonts.bold : fonts.semiBold }]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+// ─── The black centre button showing MY status. ─────────────────────────────
+function CentreButton({ onPress }: { onPress: () => void }) {
+  const scale = useSharedValue(1);
+  const StatusIcon = statusIcons[myStatus];
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={() => {
+        scale.set(withTiming(0.9, { duration: motion.fast }));
+        // Medium = a firmer thump than the tabs' light tick.
+        buzz(Haptics.ImpactFeedbackStyle.Medium);
+      }}
+      onPressOut={() => {
+        scale.set(withTiming(1, settle));
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={`Your status: ${myStatus}. Tap to change.`}
+    >
+      <Animated.View style={[styles.centreRing, animatedStyle]}>
+        <View style={styles.centreButton}>
+          <StatusIcon size={28} color={colors.onPrimary} strokeWidth={2} />
+          <View style={[styles.statusDot, { backgroundColor: statusColors[myStatus].dot }]} />
+        </View>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrapper: {
+    position: 'absolute',
+    left: space.lg,
+    right: space.lg,
+    alignItems: 'center',
+  },
+  island: {
+    width: '100%',
+    maxWidth: 440,
+    height: ISLAND_HEIGHT,
+    padding: ISLAND_PADDING,
+    flexDirection: 'row',
+    backgroundColor: colors.card,
+    borderRadius: radius.pill,
+    ...shadow.floating,
+  },
+  activePill: {
+    position: 'absolute',
+    top: ISLAND_PADDING,
+    left: ISLAND_PADDING,
+    height: ISLAND_HEIGHT - ISLAND_PADDING * 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.subtleFill,
+  },
+  slot: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  label: {
+    ...type.label,
+  },
+  centreHolder: {
+    position: 'absolute',
+    top: -CENTRE_LIFT,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  centreRing: {
+    padding: CENTRE_RING,
+    borderRadius: radius.pill,
+    backgroundColor: colors.background,
+  },
+  centreButton: {
+    width: CENTRE_SIZE,
+    height: CENTRE_SIZE,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadow.floating,
+  },
+  statusDot: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    width: 16,
+    height: 16,
+    borderRadius: radius.pill,
+    borderWidth: 3,
+    borderColor: colors.primary,
+  },
+});
