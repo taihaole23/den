@@ -6,9 +6,10 @@
 //
 // - 5 equal slots: 4 tabs + an empty middle slot for the black status button.
 // - One grey "active" pill sits behind the tabs and springs to the active slot.
-// - Icons bounce when tapped; the centre button shrinks when pressed.
+// - Icons bounce when tapped; the centre button shrinks when pressed,
+//   and bounces when my status changes.
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import Animated, {
@@ -25,9 +26,12 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { House, MapPin, ShoppingBag, SlidersHorizontal } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 
-import { myStatus } from '../data/mock';
+import { scheduleOnRN } from 'react-native-worklets';
+
+import { useMyStatus } from '../state/MyStatus';
 import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../theme';
-import { statusIcons } from './statusIcons';
+import type { StatusKey } from '../theme';
+import { statusIcons, statusLabels } from './statusIcons';
 
 // Which icon each tab uses. Keys are the file names in src/app/(tabs)/.
 const tabIcons: Record<string, LucideIcon> = {
@@ -192,9 +196,39 @@ function TabButton({ label, Icon, focused, onPress }: TabButtonProps) {
 }
 
 // ─── The black centre button showing MY status. ─────────────────────────────
+// When my status changes it squishes, swaps its icon and dot while small,
+// then pops back up: a little "got it!".
 function CentreButton({ onPress }: { onPress: () => void }) {
+  const { me } = useMyStatus();
   const scale = useSharedValue(1);
-  const StatusIcon = statusIcons[myStatus];
+
+  // The status the button is showing. It trails `me.status` by a moment so the
+  // icon can swap in the middle of the bounce rather than before it.
+  const [shown, setShown] = useState<StatusKey>(me.status);
+  const StatusIcon = statusIcons[shown];
+
+  useEffect(() => {
+    if (me.status === shown) return;
+    const next = me.status;
+
+    const swapAndPop = () => {
+      setShown(next);
+      buzz(Haptics.ImpactFeedbackStyle.Light);
+      scale.set(
+        withSequence(
+          withTiming(1.15, { duration: 130, easing: Easing.out(Easing.quad) }),
+          withTiming(1, { duration: 140, easing: Easing.inOut(Easing.quad) }),
+        ),
+      );
+    };
+
+    // Squish first. Once it's small, swap the icon and pop back up.
+    scale.set(
+      withTiming(0.8, { duration: 90, easing: Easing.in(Easing.quad) }, (finished) => {
+        if (finished) scheduleOnRN(swapAndPop);
+      }),
+    );
+  }, [me.status, shown, scale]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -212,12 +246,12 @@ function CentreButton({ onPress }: { onPress: () => void }) {
         scale.set(withTiming(1, settle));
       }}
       accessibilityRole="button"
-      accessibilityLabel={`Your status: ${myStatus}. Tap to change.`}
+      accessibilityLabel={`Your status: ${statusLabels[me.status]}. Tap to change.`}
     >
       <Animated.View style={[styles.centreRing, animatedStyle]}>
         <View style={styles.centreButton}>
           <StatusIcon size={28} color={colors.onPrimary} strokeWidth={2} />
-          <View style={[styles.statusDot, { backgroundColor: statusColors[myStatus].dot }]} />
+          <View style={[styles.statusDot, { backgroundColor: statusColors[shown].dot }]} />
         </View>
       </Animated.View>
     </Pressable>

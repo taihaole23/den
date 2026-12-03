@@ -1,6 +1,7 @@
 // Fake data until we pick a backend (Supabase or Firebase).
 //
-// Screens only ever import `suite`, `me` and `roommates` from here.
+// Screens only ever import `suite` and `roommates` from here. `me` is just the
+// starting value for src/state/MyStatus.tsx, which owns my status from then on.
 // Later we'll replace this file with real data from the backend, and the
 // screens won't need to change.
 
@@ -22,7 +23,7 @@ export const suite: Suite = {
   name: 'Suite 4B',
 };
 
-// Me, the person holding the phone.
+// Me, the person holding the phone (starting value only, see above).
 export const me: Person = {
   id: 'me',
   name: 'You',
@@ -44,6 +45,3 @@ export const roommates: Person[] = [
 export async function refreshSuite(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 1200));
 }
-
-// What I'm up to right now. The centre button in the tab bar shows this.
-export const myStatus: StatusKey = me.status;
