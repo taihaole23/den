@@ -158,7 +158,7 @@ function RefreshMessage({ pull, phase, line, top }: MessageProps) {
       : phase === 'done'
         ? 'all caught up.'
         : phase === 'armed'
-          ? 'let go to check ✨'
+          ? 'let go to check...'
           : 'pull to check in…';
 
   const style = useAnimatedStyle(() => ({

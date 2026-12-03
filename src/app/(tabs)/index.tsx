@@ -1,15 +1,18 @@
 // Home: "who's home." — everyone's status at a glance.
 // All data comes from src/data/mock.ts for now.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import type { ComponentRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Bell } from 'lucide-react-native';
+import { Bell, Calendar, ShoppingBag, UserPlus } from 'lucide-react-native';
 
 import { MyStatusCard } from '../../components/home/MyStatusCard';
 import { PlusButton } from '../../components/home/PlusButton';
+import { PlusMenu } from '../../components/home/PlusMenu';
+import type { Anchor, PlusMenuItem } from '../../components/home/PlusMenu';
 import { RoommateRow } from '../../components/home/RoommateRow';
 import { VibeBanner } from '../../components/home/VibeBanner';
 import { useIslandClearance } from '../../components/IslandTabBar';
@@ -17,7 +20,7 @@ import { PressableScale } from '../../components/PressableScale';
 import { PullToRefresh } from '../../components/PullToRefresh';
 import { me, refreshSuite, roommates, suite } from '../../data/mock';
 import { getDayLine, getHeadcount, getVibe } from '../../lib/suiteCopy';
-import { colors, fonts, motion, radius, shadow, space, touchTarget, type } from '../../theme';
+import { colors, fonts, motion, radius, shadow, space, statusColors, touchTarget, type } from '../../theme';
 
 const SCREEN_PADDING = 20;
 const ROW_STAGGER = 50; // ms between each roommate row appearing
@@ -33,8 +36,53 @@ export default function HomeScreen() {
   const vibe = getVibe(roommates);
   const openStatus = () => router.push('/status');
 
-  // The + menu isn't built yet; for now the + just shows its open/closed look.
+  // ─── The + menu ───
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<Anchor | null>(null);
+  const plusRef = useRef<ComponentRef<typeof View>>(null);
+
+  // Find where the + is on screen right now (it moves when you scroll),
+  // then open the menu just below it.
+  const openMenu = () => {
+    plusRef.current?.measureInWindow((x, y, width, height) => {
+      setMenuAnchor({ x, y, width, height });
+      setMenuOpen(true);
+    });
+  };
+  const closeMenu = () => setMenuOpen(false);
+
+  const menuItems: PlusMenuItem[] = [
+    {
+      key: 'plan',
+      title: 'New plan',
+      subtitle: 'Dinner, movie night, anything',
+      icon: Calendar,
+      tint: { bg: statusColors.hang.tagBg, fg: statusColors.hang.tagText },
+      onPress: closeMenu, // plans come later
+    },
+    {
+      key: 'list',
+      title: 'Add to the list',
+      subtitle: "We're out of something",
+      icon: ShoppingBag,
+      tint: { bg: statusColors.home.tagBg, fg: statusColors.home.tagText },
+      onPress: () => {
+        closeMenu();
+        router.navigate('/list');
+      },
+    },
+    {
+      key: 'invite',
+      title: 'Invite a roommate',
+      subtitle: 'Share the code or QR',
+      icon: UserPlus,
+      tint: { bg: statusColors.sleeping.tagBg, fg: statusColors.sleeping.tagText },
+      onPress: () => {
+        closeMenu();
+        router.push('/invite');
+      },
+    },
+  ];
 
   // Bumped after each refresh. Rows are keyed on it, so they re-stagger in.
   const [refreshCount, setRefreshCount] = useState(0);
@@ -44,65 +92,78 @@ export default function HomeScreen() {
   };
 
   return (
-    <PullToRefresh
-      onRefresh={handleRefresh}
-      topInset={insets.top}
-      contentStyle={[
-        styles.content,
-        {
-          paddingTop: insets.top + space.xxl,
-          // Room at the bottom so the last row scrolls clear of the island tab bar.
-          paddingBottom: islandClearance + space.xxl,
-        },
-      ]}
-    >
-      {/* Title, suite name, and the + / bell pill */}
-      <Animated.View entering={enter(0)} style={styles.header}>
-        <View style={styles.headerText}>
-          <Text style={type.title}>who&apos;s home.</Text>
-          <Text style={styles.subtitle}>
-            {suite.name} · {getDayLine()}
-          </Text>
-        </View>
+    <>
+      <PullToRefresh
+        onRefresh={handleRefresh}
+        topInset={insets.top}
+        contentStyle={[
+          styles.content,
+          {
+            paddingTop: insets.top + space.xxl,
+            // Room at the bottom so the last row scrolls clear of the island tab bar.
+            paddingBottom: islandClearance + space.xxl,
+          },
+        ]}
+      >
+        {/* Title, suite name, and the + / bell pill */}
+        <Animated.View entering={enter(0)} style={styles.header}>
+          <View style={styles.headerText}>
+            <Text style={type.title}>who&apos;s home.</Text>
+            <Text style={styles.subtitle}>
+              {suite.name} · {getDayLine()}
+            </Text>
+          </View>
 
-        <View style={styles.actions}>
-          <PlusButton open={menuOpen} onPress={() => setMenuOpen((o) => !o)} />
-          <PressableScale
-            style={styles.bellButton}
-            accessibilityRole="button"
-            accessibilityLabel="Notifications"
-          >
-            <Bell size={22} color={colors.text} strokeWidth={2} />
-          </PressableScale>
-        </View>
-      </Animated.View>
-
-      {vibe && (
-        <Animated.View entering={enter(60)}>
-          <VibeBanner vibe={vibe} />
+          <View style={styles.actions}>
+            {/* collapsable={false} makes sure this View really exists on Android, so it can be measured */}
+            <View ref={plusRef} collapsable={false}>
+              <PlusButton open={menuOpen} onPress={menuOpen ? closeMenu : openMenu} />
+            </View>
+            <PressableScale
+              style={styles.bellButton}
+              accessibilityRole="button"
+              accessibilityLabel="Notifications"
+            >
+              <Bell size={22} color={colors.text} strokeWidth={2} />
+            </PressableScale>
+          </View>
         </Animated.View>
-      )}
 
-      <Animated.View entering={enter(120)}>
-        <MyStatusCard me={me} onChange={openStatus} />
-      </Animated.View>
-
-      {/* Roommates heading + headcount */}
-      <Animated.View entering={enter(160)} style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Roommates</Text>
-        <Text style={styles.headcount}>{getHeadcount(roommates)}</Text>
-      </Animated.View>
-
-      {/* One row per roommate, each arriving ROW_STAGGER ms after the last */}
-      <View key={refreshCount} style={styles.rows}>
-        {roommates.map((person, i) => (
-          <Animated.View key={person.id} entering={enter(ROWS_START + i * ROW_STAGGER)}>
-            {/* Roommate detail screen comes later. */}
-            <RoommateRow person={person} />
+        {vibe && (
+          <Animated.View entering={enter(60)}>
+            <VibeBanner vibe={vibe} />
           </Animated.View>
-        ))}
-      </View>
-    </PullToRefresh>
+        )}
+
+        <Animated.View entering={enter(120)}>
+          <MyStatusCard me={me} onChange={openStatus} />
+        </Animated.View>
+
+        {/* Roommates heading + headcount */}
+        <Animated.View entering={enter(160)} style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Roommates</Text>
+          <Text style={styles.headcount}>{getHeadcount(roommates)}</Text>
+        </Animated.View>
+
+        {/* One row per roommate, each arriving ROW_STAGGER ms after the last */}
+        <View key={refreshCount} style={styles.rows}>
+          {roommates.map((person, i) => (
+            <Animated.View key={person.id} entering={enter(ROWS_START + i * ROW_STAGGER)}>
+              {/* Roommate detail screen comes later. */}
+              <RoommateRow person={person} />
+            </Animated.View>
+          ))}
+        </View>
+      </PullToRefresh>
+
+      <PlusMenu
+        open={menuOpen}
+        anchor={menuAnchor}
+        edge={SCREEN_PADDING}
+        items={menuItems}
+        onClose={closeMenu}
+      />
+    </>
   );
 }
 

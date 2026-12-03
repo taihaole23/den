@@ -37,6 +37,7 @@ export default function RootLayout() {
       >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="status" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="invite" options={{ presentation: 'modal' }} />
       </Stack>
       <StatusBar style="dark" />
     </GestureHandlerRootView>

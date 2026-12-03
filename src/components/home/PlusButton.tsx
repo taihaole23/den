@@ -42,6 +42,7 @@ export function PlusButton({ open, onPress }: Props) {
   return (
     <PressableScale
       onPress={onPress}
+      haptic={false} // the menu gives its own light tap when it opens
       accessibilityRole="button"
       accessibilityLabel={open ? 'Close menu' : 'Add something'}
       accessibilityState={{ expanded: open }}
