@@ -33,6 +33,19 @@ export const statusColors: Record<StatusKey, StatusColors> = {
   hang: { tagBg: '#FFE6E0', tagText: '#B8391F', dot: '#FF7A59' },
 };
 
+// ─── Profile colours ────────────────────────────────────────────────────────
+// Each person picks one during onboarding. Used for their avatar circle.
+export type AvatarColorKey = 'lavender' | 'mint' | 'pink' | 'grey' | 'peach' | 'butter';
+
+export const avatarColors: Record<AvatarColorKey, { bg: string; text: string }> = {
+  lavender: { bg: '#E2DCFF', text: '#4B37B8' },
+  mint: { bg: '#D9F2E1', text: '#1E7A3C' },
+  pink: { bg: '#FFDBE9', text: '#B4235F' },
+  grey: { bg: '#E2E3E6', text: '#50535B' },
+  peach: { bg: '#FFDDD4', text: '#B8391F' },
+  butter: { bg: '#FFECC2', text: '#8A5200' },
+};
+
 // ─── Fonts ──────────────────────────────────────────────────────────────────
 // Each weight of Figtree is a separate font file with its own name.
 // On Android, `fontWeight` does NOT pick a weight of a custom font,

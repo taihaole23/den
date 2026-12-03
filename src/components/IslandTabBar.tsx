@@ -25,7 +25,7 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { House, MapPin, ShoppingBag, SlidersHorizontal } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 
-import { myStatus } from '../data/fakeData';
+import { myStatus } from '../data/mock';
 import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../theme';
 import { statusIcons } from './statusIcons';
 
