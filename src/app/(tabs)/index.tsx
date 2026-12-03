@@ -1,17 +1,21 @@
 // Home: "who's home." — everyone's status at a glance.
 // All data comes from src/data/mock.ts for now.
 
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Bell, Plus } from 'lucide-react-native';
+import { Bell } from 'lucide-react-native';
 
 import { MyStatusCard } from '../../components/home/MyStatusCard';
+import { PlusButton } from '../../components/home/PlusButton';
 import { RoommateRow } from '../../components/home/RoommateRow';
 import { VibeBanner } from '../../components/home/VibeBanner';
+import { useIslandClearance } from '../../components/IslandTabBar';
 import { PressableScale } from '../../components/PressableScale';
-import { me, roommates, suite } from '../../data/mock';
+import { PullToRefresh } from '../../components/PullToRefresh';
+import { me, refreshSuite, roommates, suite } from '../../data/mock';
 import { getDayLine, getHeadcount, getVibe } from '../../lib/suiteCopy';
 import { colors, fonts, motion, radius, shadow, space, touchTarget, type } from '../../theme';
 
@@ -25,18 +29,32 @@ const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const islandClearance = useIslandClearance();
   const vibe = getVibe(roommates);
   const openStatus = () => router.push('/status');
 
+  // The + menu isn't built yet; for now the + just shows its open/closed look.
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Bumped after each refresh. Rows are keyed on it, so they re-stagger in.
+  const [refreshCount, setRefreshCount] = useState(0);
+  const handleRefresh = async () => {
+    await refreshSuite();
+    setRefreshCount((n) => n + 1);
+  };
+
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[
+    <PullToRefresh
+      onRefresh={handleRefresh}
+      topInset={insets.top}
+      contentStyle={[
         styles.content,
-        // Room at the bottom so the floating tab bar never covers the last row.
-        { paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + 130 },
+        {
+          paddingTop: insets.top + space.xxl,
+          // Room at the bottom so the last row scrolls clear of the island tab bar.
+          paddingBottom: islandClearance + space.xxl,
+        },
       ]}
-      showsVerticalScrollIndicator={false}
     >
       {/* Title, suite name, and the + / bell pill */}
       <Animated.View entering={enter(0)} style={styles.header}>
@@ -48,14 +66,7 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.actions}>
-          {/* The + menu comes later; for now it just reacts to a press. */}
-          <PressableScale
-            style={styles.plusButton}
-            accessibilityRole="button"
-            accessibilityLabel="Add something"
-          >
-            <Plus size={24} color={colors.onPrimary} strokeWidth={2.4} />
-          </PressableScale>
+          <PlusButton open={menuOpen} onPress={() => setMenuOpen((o) => !o)} />
           <PressableScale
             style={styles.bellButton}
             accessibilityRole="button"
@@ -83,7 +94,7 @@ export default function HomeScreen() {
       </Animated.View>
 
       {/* One row per roommate, each arriving ROW_STAGGER ms after the last */}
-      <View style={styles.rows}>
+      <View key={refreshCount} style={styles.rows}>
         {roommates.map((person, i) => (
           <Animated.View key={person.id} entering={enter(ROWS_START + i * ROW_STAGGER)}>
             {/* Roommate detail screen comes later. */}
@@ -91,15 +102,11 @@ export default function HomeScreen() {
           </Animated.View>
         ))}
       </View>
-    </ScrollView>
+    </PullToRefresh>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
   content: {
     paddingHorizontal: SCREEN_PADDING,
     gap: space.lg + 2,
@@ -128,14 +135,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.card,
     ...shadow.card,
-  },
-  plusButton: {
-    width: touchTarget,
-    height: touchTarget,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   bellButton: {
     width: touchTarget,

@@ -39,5 +39,11 @@ export const roommates: Person[] = [
   { id: 'alex', name: 'Alex', color: 'grey', status: 'out', note: 'back around 1:00 am' },
 ];
 
+// Pretends to fetch fresh statuses from a server (used by pull-to-refresh).
+// With a real backend, this is where the actual request will go.
+export async function refreshSuite(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+}
+
 // What I'm up to right now. The centre button in the tab bar shows this.
 export const myStatus: StatusKey = me.status;

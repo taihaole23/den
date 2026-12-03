@@ -2,6 +2,7 @@
 // It loads our fonts, then shows a Stack so screens (like "change status")
 // can slide up on top of the tabs.
 
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
 import { Stack } from 'expo-router/stack';
 import {
@@ -26,7 +27,8 @@ export default function RootLayout() {
   if (!fontsLoaded) return null;
 
   return (
-    <>
+    // Needed once at the root so gestures (like pull-to-refresh) work anywhere.
+    <GestureHandlerRootView style={{ flex: 1 }}>
       <Stack
         screenOptions={{
           headerShown: false,
@@ -37,6 +39,6 @@ export default function RootLayout() {
         <Stack.Screen name="status" options={{ presentation: 'modal' }} />
       </Stack>
       <StatusBar style="dark" />
-    </>
+    </GestureHandlerRootView>
   );
 }

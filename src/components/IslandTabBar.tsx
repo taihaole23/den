@@ -48,6 +48,16 @@ const CENTRE_LIFT = 22; // how far the button pokes up above the island
 const pillGlide = { duration: 260, easing: Easing.out(Easing.cubic) };
 const settle = { duration: motion.normal, easing: Easing.out(Easing.cubic) };
 
+const ISLAND_BOTTOM_GAP = space.md; // space between the island and the bottom of the screen
+
+// How much of the bottom of the screen the island (and the centre button
+// poking up out of it) covers. Scrolling screens add this as bottom padding
+// so their last item can scroll clear of the island.
+export function useIslandClearance() {
+  const insets = useSafeAreaInsets();
+  return insets.bottom + ISLAND_BOTTOM_GAP + ISLAND_HEIGHT + CENTRE_LIFT;
+}
+
 // Tabs 0,1 sit in slots 0,1. Tabs 2,3 skip the middle slot and sit in slots 3,4.
 const slotForTab = (tabIndex: number) => (tabIndex < 2 ? tabIndex : tabIndex + 1);
 
@@ -111,7 +121,7 @@ export function IslandTabBar({ state, descriptors, emitter, navigateToTab }: Bot
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.wrapper, { bottom: insets.bottom + space.md }]}
+      style={[styles.wrapper, { bottom: insets.bottom + ISLAND_BOTTOM_GAP }]}
     >
       <View style={styles.island} onLayout={onIslandLayout}>
         <Animated.View style={[styles.activePill, pillStyle]} />
