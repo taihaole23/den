@@ -8,9 +8,9 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 0 | Dashboard tour, `.env.local`, email sign-in on | ✅ done |
 | 1 | Database file (`supabase/migrations/0001_init.sql`, `0002_lock_rls_auto_enable.sql`) | ✅ done |
 | 2 | Prove the RLS rules work in the SQL Editor | ✅ done |
-| 3 | Connect the app (`src/lib/supabase.ts`) | 👉 built, your test |
-| 4 | Sign in with email code | not started |
-| 4b | Custom SMTP (before real roommates) | not started |
+| 3 | Connect the app (`src/lib/supabase.ts`) | ✅ done |
+| 4 | Sign in with email code | ✅ done |
+| 4b | Custom SMTP (Resend, `den.ericzhong.ca`) | ✅ done |
 | 5 | Save the profile | not started |
 | 6 | Create / join a suite | not started |
 | 7 | Real Home screen | not started |
@@ -240,7 +240,7 @@ the database looks like.
 different users in two different suites and check each sees only their own. If this fails, we stop here.
 Script: `supabase/tests/rls_check.sql` (paste, run, every line must say PASS).
 
-**Step 3 — Connect the app. 👉 Built, waiting for your test.** Installed `@supabase/supabase-js` and
+**Step 3 — Connect the app. ✅ Done 2026-12-04** (connection check passed; the temporary check was removed in Step 4). Installed `@supabase/supabase-js` and
 `@react-native-async-storage/async-storage` (the pair the Supabase Expo tutorial installs, checked 2026-12-04).
 `src/lib/supabase.ts` makes one shared client from the `.env.local` values.
 - **Session storage: AsyncStorage** (Supabase's default for Expo). On Android it's the app's private
@@ -252,14 +252,31 @@ Script: `supabase/tests/rls_check.sql` (paste, run, every line must say PASS).
 - No `react-native-url-polyfill`: Expo already installs `URL` itself (`expo/src/winter`).
 - `AppState` listener: start/stop the token auto-refresh when the app is opened/backgrounded
   (phone only), as the `supabase-js` docs comment recommends.
-- Temporary `checkSupabaseConnection()` (called from `src/app/_layout.tsx` in dev). Remove in Step 4.
+- Temporary `checkSupabaseConnection()` (called from `src/app/_layout.tsx` in dev). Removed in Step 4.
 *Test:* app runs exactly as before. Console shows `[den] Supabase connected ✅`. (Checked from the terminal:
 signed-out requests get `permission denied` on all 5 tables and on `join_suite`.)
 
-**Step 4 — Sign in with email** on the Welcome screen (`src/app/onboarding/index.tsx`), a
-one-time code sent to your inbox. *Test:* you get an email, enter the code, and you're signed in.
+**Step 4 — Sign in with email. ✅ Done 2026-12-04** (real email arrived with a 6-digit code, and it signed in). Welcome → `onboarding/email.tsx` →
+`onboarding/code.tsx` → Profile (or Home, via "Sign in"). Calls live in `src/lib/auth.ts`, words in
+`src/lib/authCopy.ts`, digit boxes in `src/components/onboarding/CodeBoxes.tsx`.
+- Code length is a project setting ("Email OTP Length"); den-dev = 6 → `EMAIL_CODE_LENGTH`.
+- Email templates "Magic link" and "Confirm signup" must contain `{{ .Token }}`, or Supabase sends a link.
+  **The dashboard locks templates until custom SMTP is set up, so Step 4b has to happen before Step 4 can be tested.**
+- Checked 2026-12-04 against the real server: a wrong code returns 403 `otp_expired` (same as an
+  expired one). The per-person 60s limit and the hourly cap share one code,
+  `over_email_send_rate_limit`; only the message ("after N seconds") tells them apart.
+- Not yet: the app doesn't redirect based on "am I signed in?" (Steps 5–6), and Google sign-in.
+*Test:* you get an email, enter the code, and you're signed in (a user appears under Authentication → Users).
 
-**Step 4b — Custom SMTP (before real roommates).** Can wait until the app's ready to share.
+**Step 4b — Custom SMTP. ✅ Done 2026-12-04.** Needed early: it's what unlocks editing the email templates.
+- Sender: Resend, domain `den.ericzhong.ca` (a subdomain, so the main domain's email reputation stays
+  separate). Only new DNS records under `den.ericzhong.ca` were added; nothing existing was changed.
+- Supabase → Authentication → Emails → SMTP Settings: sender `codes@den.ericzhong.ca`, name `den.`,
+  host `smtp.resend.com`, port 465, user `resend`, password = a Resend API key (lives only in Supabase,
+  never in the repo).
+- Supabase → Authentication → Rate Limits: emails per hour lowered to 10 (Resend free plan: 100/day).
+  The 60-second per-person OTP window is unchanged, which matches the app's resend timer.
+- Templates "Magic link" and "Confirm signup" come from `supabase/email-templates/` (see its README).
 
 **Step 5 — Save the profile** (`src/app/onboarding/profile.tsx` → `updateProfile` in
 `src/state/MyStatus.tsx`). *Test:* row appears in `profiles` in the Table Editor.

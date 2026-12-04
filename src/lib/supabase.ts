@@ -42,18 +42,3 @@ if (Platform.OS !== 'web') {
     }
   });
 }
-
-// Step 3 smoke test (dev only; we delete this in Step 4). Asks for profiles while
-// NOT signed in. Since the database grants nothing to signed-out users, the right
-// answer is "permission denied". Getting that back proves the URL and key work
-// AND the bouncer turns strangers away.
-export async function checkSupabaseConnection() {
-  const { data, error } = await supabase.from('profiles').select('id').limit(1);
-  if (error?.code === '42501') {
-    console.log('[den] we\'re in, supabase connected (signed out, and the database said no, as it should)');
-  } else if (error) {
-    console.warn('[den] Supabase problem ❌', error.message);
-  } else {
-    console.warn('[den] ⚠️ Signed-out request got data back. RLS/GRANTs need a look!', data);
-  }
-}

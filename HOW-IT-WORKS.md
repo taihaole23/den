@@ -117,7 +117,7 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/(tabs)/settings.tsx` | `/settings` | Settings |
 | `src/app/status.tsx` | `/status` | Change Status sheet |
 | `src/app/invite.tsx` | `/invite` | Invite sheet |
-| `src/app/onboarding/...` | `/onboarding/...` | Welcome → Profile → Suite → Invite |
+| `src/app/onboarding/...` | `/onboarding/...` | Welcome → Email → Code → Profile → Suite → Invite |
 
 Some special names:
 - **`_layout.tsx`** isn't a screen. It's the "frame" around the screens in that folder.
@@ -241,6 +241,7 @@ Things that work well:
 - Roommate detail (schedule + weekly free grid)
 - Shared shopping list (check off, swipe to delete, undo)
 - Onboarding: Welcome → Profile → Find/start a suite → Invite
+- **Real** email sign-in with a 6-digit code, sent by Resend from den.ericzhong.ca (see section 12)
 - Invite sheet (code, QR, share link)
 
 **Not yet:**
@@ -248,7 +249,8 @@ Things that work well:
 - Plans (dinner night, movie night)
 - Connecting the app to the backend (Supabase, see section 12). The database exists; the app
   still uses fake data.
-- Real sign-in (Google / email buttons don't do anything real yet)
+- Google sign-in (the Google button still skips straight to Profile)
+- The app doesn't yet *check* whether you're signed in when it opens (comes with Steps 5–6)
 - Building an installable Android app (EAS Build)
 
 ---
@@ -285,6 +287,27 @@ restart Expo with `npx expo start -c`.
   storage on the phone (localStorage in the browser). That's why you won't have to sign in every time.
 - **Fresh tokens:** the login token is short-lived. The client quietly swaps it for a new one while
   the app is open, and pauses that when the app goes to the background.
-- **Dev check (temporary):** in dev, the app asks for `profiles` while signed out on launch. The
-  database should refuse, and the console says `[den] Supabase connected ✅`.
+**Sign-in: email + one-time code (Step 4).**
+- Welcome → "Continue with email" (or "Sign in") → `onboarding/email.tsx` → `onboarding/code.tsx`
+  → Profile (or straight Home for "Sign in").
+- `src/lib/auth.ts` has the two calls: `sendCode(email)` (Supabase emails a code, and makes the
+  account the first time) and `checkCode(email, code)`. They turn Supabase errors into a short
+  list of reasons (`wrong`, `tooSoon`, `hourlyLimit`, `offline`...). `src/lib/authCopy.ts` has the
+  friendly sentence for each one, so screens never show a raw error.
+- **Code length is a Supabase setting** (Authentication → Sign In / Providers → Email →
+  "Email OTP Length"). den-dev's is 6. If it changes there, change `EMAIL_CODE_LENGTH` in `auth.ts`.
+- **The digit boxes** (`components/onboarding/CodeBoxes.tsx`) are really one see-through text field
+  on top of 6 drawn boxes. That's what makes typing, Delete, paste and phone autofill just work.
+  The last digit submits automatically. Right: green hop wave + success buzz. Wrong: red shake +
+  error buzz, then the boxes clear.
+- **Who sends the email:** Resend (custom SMTP), from `codes@den.ericzhong.ca`, named "den.".
+  The email designs live in `supabase/email-templates/` and are pasted into Supabase.
+- **Limits:** one code per email every 60s (the "Resend code in 0:42" timer), codes last 1 hour,
+  and Supabase sends at most **10 emails an hour** for the whole project (we set that, to stay well
+  under Resend's free 100 a day).
+- **Wrong vs. expired:** Supabase answers both the same way (`otp_expired`), so both say "that's
+  not it, try again." If an old code keeps failing, tap Resend.
+- **Email templates:** Supabase sends a *link* unless the templates contain `{{ .Token }}`.
+  Both "Magic link" and "Confirm signup" (Authentication → Emails) need it.
+  Supabase only lets you edit templates after custom SMTP is set up, so SMTP comes first.
 

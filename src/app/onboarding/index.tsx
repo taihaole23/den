@@ -1,5 +1,6 @@
 // Onboarding step 0: Welcome. "your suite, in sync."
-// No real sign-in yet: both buttons just move on to the profile step.
+// "Continue with email" and "Sign in" go to the email-code sign-in (email.tsx → code.tsx).
+// Google sign-in isn't real yet: that button still skips straight to the profile step.
 
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
@@ -21,9 +22,10 @@ export default function WelcomeScreen() {
   const router = useRouter();
   const clock = useLoopClock(); // drives the floating pills and the wordmark dot
 
-  const startSignUp = () => router.push('/onboarding/profile');
-  // Already in a suite: straight into the app (no real accounts yet).
-  const signIn = () => router.replace('/');
+  const startWithGoogle = () => router.push('/onboarding/profile'); // fake for now
+  const startWithEmail = () => router.push('/onboarding/email');
+  // Already in a suite: same email code, then straight into the app.
+  const signIn = () => router.push({ pathname: '/onboarding/email', params: { returning: '1' } });
 
   return (
     <ScrollView
@@ -55,7 +57,7 @@ export default function WelcomeScreen() {
       <Animated.View entering={enter(200)} style={styles.buttons}>
         <PressableScale
           style={[styles.button, styles.googleButton]}
-          onPress={startSignUp}
+          onPress={startWithGoogle}
           accessibilityRole="button"
           accessibilityLabel="Continue with Google"
         >
@@ -65,7 +67,7 @@ export default function WelcomeScreen() {
 
         <PressableScale
           style={[styles.button, styles.emailButton]}
-          onPress={startSignUp}
+          onPress={startWithEmail}
           accessibilityRole="button"
           accessibilityLabel="Continue with email"
         >

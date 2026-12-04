@@ -14,9 +14,6 @@ import {
   Figtree_800ExtraBold,
 } from '@expo-google-fonts/figtree';
 
-import { useEffect } from 'react';
-
-import { checkSupabaseConnection } from '../lib/supabase';
 import { MyStatusProvider } from '../state/MyStatus';
 import { ShoppingListProvider } from '../state/ShoppingList';
 import { SuiteProvider } from '../state/Suite';
@@ -29,11 +26,6 @@ export default function RootLayout() {
     Figtree_700Bold,
     Figtree_800ExtraBold,
   });
-
-  // Step 3 check: is the app talking to Supabase? Dev builds only; removed in Step 4.
-  useEffect(() => {
-    if (__DEV__) checkSupabaseConnection();
-  }, []);
 
   // Wait for Figtree so text never flashes in the default font.
   if (!fontsLoaded) return null;

@@ -1,4 +1,4 @@
-// Onboarding: Welcome → Profile → Find your suite → (Start a new suite:) Name your suite → Invite.
+// Onboarding: Welcome → Email → Code → Profile → Find your suite → (Start a new suite:) Name your suite → Invite.
 // Its own little stack, so each step slides in over the last and "back" works.
 // The app gets here from Settings → "Restart onboarding" (for now, during development).
 
@@ -22,6 +22,8 @@ export default function OnboardingLayout() {
       <Stack.Screen name="index" />
       {/* transparentModal keeps the step underneath on screen. With a normal push,
           the web hides it, and its entrance animations replay when you come back. */}
+      <Stack.Screen name="email" options={stepOptions} />
+      <Stack.Screen name="code" options={stepOptions} />
       <Stack.Screen name="profile" options={stepOptions} />
       <Stack.Screen name="suite" options={stepOptions} />
       <Stack.Screen name="name-suite" options={stepOptions} />
