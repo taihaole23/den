@@ -184,7 +184,7 @@ And if we let people insert into `suite_members` directly, someone could insert 
 These are the only ways into `suite_members`, which is why that table has no INSERT rule.
 
 **One honest limit:** anyone who learns your invite code can join. That's how invite codes work.
-6 characters from 31 symbols is ~887 million combinations, so guessing is impractical, but later
+6 characters from 32 symbols is ~1.07 billion combinations, so guessing is impractical, but later
 we can add "regenerate code" and a rate limit.
 
 ---
