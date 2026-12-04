@@ -16,6 +16,7 @@ import {
 
 import { MyStatusProvider } from '../state/MyStatus';
 import { ShoppingListProvider } from '../state/ShoppingList';
+import { SuiteProvider } from '../state/Suite';
 import { colors } from '../theme';
 
 export default function RootLayout() {
@@ -32,30 +33,42 @@ export default function RootLayout() {
   return (
     // Needed once at the root so gestures (like pull-to-refresh) work anywhere.
     <GestureHandlerRootView style={{ flex: 1 }}>
-      {/* Shared state (my status, the shopping list), readable from every screen below. */}
-      <MyStatusProvider>
-        <ShoppingListProvider>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: colors.background },
-            }}
-          >
-            <Stack.Screen name="(tabs)" />
-            {/* See-through, with no built-in animation: the screen draws its own
-                sheet that slides up over the tabs (and can be swiped down). */}
-            <Stack.Screen
-              name="status"
-              options={{
-                presentation: 'transparentModal',
-                animation: 'none',
-                contentStyle: { backgroundColor: 'transparent' },
+      {/* Shared state (the suite, my status, the shopping list), readable from every screen below. */}
+      <SuiteProvider>
+        <MyStatusProvider>
+          <ShoppingListProvider>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: colors.background },
               }}
-            />
-            <Stack.Screen name="invite" options={{ presentation: 'modal' }} />
-          </Stack>
-        </ShoppingListProvider>
-      </MyStatusProvider>
+            >
+              <Stack.Screen name="(tabs)" />
+              {/* Swapped in for the tabs (router.replace), so there's no "back" into the app. */}
+              <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+              {/* See-through, with no built-in animation: the screen draws its own
+                sheet that slides up over the tabs (and can be swiped down). */}
+              <Stack.Screen
+                name="status"
+                options={{
+                  presentation: 'transparentModal',
+                  animation: 'none',
+                  contentStyle: { backgroundColor: 'transparent' },
+                }}
+              />
+              {/* Same as status: a see-through screen that draws its own sheet. */}
+              <Stack.Screen
+                name="invite"
+                options={{
+                  presentation: 'transparentModal',
+                  animation: 'none',
+                  contentStyle: { backgroundColor: 'transparent' },
+                }}
+              />
+            </Stack>
+          </ShoppingListProvider>
+        </MyStatusProvider>
+      </SuiteProvider>
       <StatusBar style="dark" />
     </GestureHandlerRootView>
   );

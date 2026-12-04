@@ -18,10 +18,11 @@ import { VibeBanner } from '../../../components/home/VibeBanner';
 import { useIslandClearance } from '../../../components/IslandTabBar';
 import { PressableScale } from '../../../components/PressableScale';
 import { PullToRefresh } from '../../../components/PullToRefresh';
-import { refreshSuite, roommates, suite } from '../../../data/mock';
+import { refreshSuite, roommates } from '../../../data/mock';
 import { getDayLine, getHeadcount, getVibe } from '../../../lib/suiteCopy';
 import { useMyStatus } from '../../../state/MyStatus';
 import { useShoppingList } from '../../../state/ShoppingList';
+import { useSuite } from '../../../state/Suite';
 import { colors, fonts, motion, radius, shadow, space, statusColors, touchTarget, type } from '../../../theme';
 
 const SCREEN_PADDING = 20;
@@ -36,6 +37,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const islandClearance = useIslandClearance();
   const { me } = useMyStatus(); // shared, so it updates after "Update status"
+  const { suite } = useSuite(); // shared, so a newly named suite shows here
   const { requestInputFocus } = useShoppingList();
   const vibe = getVibe(roommates);
   const openStatus = () => router.push('/status');

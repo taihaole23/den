@@ -1,11 +1,13 @@
 // The black card showing MY status, with a white "Change" pill.
 //
 //   ┌────────────────────────────────────────┐
-//   │ (📖)  you're                            │
-//   │       studying              [ Change ] │
+//   │ (📖)  Maya, you're                      │
+//   │   (M) studying              [ Change ] │
 //   │       until 11:00 pm                    │
 //   └────────────────────────────────────────┘
-
+//
+// (M) is my avatar: my initial in the colour I picked during onboarding,
+// tucked onto the corner of the status circle.
 //
 // When my status changes, the circle fades to the new colour and the words
 // swap with a little fade instead of snapping.
@@ -15,7 +17,7 @@ import Animated from 'react-native-reanimated';
 
 import type { Person } from '../../data/mock';
 import { statusPhrases } from '../../lib/statusCopy';
-import { colors, fonts, radius, shadow, space, statusColors, touchTarget } from '../../theme';
+import { avatarColors, colors, fonts, radius, shadow, space, statusColors, touchTarget } from '../../theme';
 import { PressableScale } from '../PressableScale';
 import { statusIcons } from '../statusIcons';
 import { SwapText } from '../SwapText';
@@ -29,6 +31,8 @@ export function MyStatusCard({ me, onChange }: Props) {
   const c = statusColors[me.status];
   const Icon = statusIcons[me.status];
   const phrase = statusPhrases[me.status];
+  const avatar = avatarColors[me.color];
+  const initial = Array.from(me.name)[0]?.toUpperCase() ?? '?'; // Array.from keeps emoji whole
 
   return (
     <View style={styles.card}>
@@ -40,10 +44,21 @@ export function MyStatusCard({ me, onChange }: Props) {
         ]}
       >
         <Icon size={26} color={c.tagText} strokeWidth={2.2} />
+
+        <Animated.View
+          style={[
+            styles.avatar,
+            { backgroundColor: avatar.bg, transitionProperty: 'backgroundColor', transitionDuration: 250 },
+          ]}
+          accessible
+          accessibilityLabel={`${me.name}, your avatar`}
+        >
+          <Text style={[styles.avatarText, { color: avatar.text }]}>{initial}</Text>
+        </Animated.View>
       </Animated.View>
 
       <View style={styles.text}>
-        <SwapText style={styles.small}>{phrase.you}</SwapText>
+        <SwapText style={styles.small} numberOfLines={1}>{`${me.name}, ${phrase.you}`}</SwapText>
         <SwapText style={styles.status} numberOfLines={1}>{phrase.word}</SwapText>
         <SwapText style={styles.small} numberOfLines={1}>{me.note}</SwapText>
       </View>
@@ -76,6 +91,23 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  avatar: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    width: 26,
+    height: 26,
+    borderRadius: radius.pill,
+    borderWidth: 2,
+    borderColor: colors.primary, // same as the card, so it looks cut out
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    fontFamily: fonts.extraBold,
+    fontSize: 12,
+    lineHeight: 15,
   },
   text: {
     flex: 1,

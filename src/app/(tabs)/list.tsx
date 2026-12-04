@@ -126,7 +126,8 @@ function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
   };
 
   const personFor = (id: string): Pick<Person, 'name' | 'color'> =>
-    id === me.id ? me : (getRoommate(id) ?? { name: 'Someone', color: 'grey' });
+    // My own items say "You" (in my colour), not my name.
+    id === me.id ? { name: 'You', color: me.color } : (getRoommate(id) ?? { name: 'Someone', color: 'grey' });
 
   const need = items.filter((i) => !i.done);
   const got = items.filter((i) => i.done);

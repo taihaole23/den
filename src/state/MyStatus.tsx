@@ -25,11 +25,14 @@ type StatusUpdate = {
   letSuiteKnow: boolean;
 };
 
+type ProfileUpdate = Pick<Person, 'name' | 'color'>;
+
 type MyStatusState = {
   me: Person;
   duration: DurationKey; // remembered so the picker opens on what I chose last time
   letSuiteKnow: boolean;
   updateMyStatus: (update: StatusUpdate) => void;
+  updateProfile: (update: ProfileUpdate) => void; // name + colour, from onboarding
 };
 
 const MyStatusContext = createContext<MyStatusState | null>(null);
@@ -45,8 +48,12 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
     setLetSuiteKnow(letSuiteKnow); // does nothing yet: no backend to ping roommates with
   };
 
+  const updateProfile = ({ name, color }: ProfileUpdate) => {
+    setMe((prev) => ({ ...prev, name: name.trim(), color }));
+  };
+
   return (
-    <MyStatusContext value={{ me, duration, letSuiteKnow, updateMyStatus }}>
+    <MyStatusContext value={{ me, duration, letSuiteKnow, updateMyStatus, updateProfile }}>
       {children}
     </MyStatusContext>
   );

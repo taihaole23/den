@@ -1,22 +1,101 @@
+// Invite: "invite to Suite 4B." — opened from Home's + menu ("Invite a roommate").
+// The same bottom sheet as Change Status (slides up, swipe down or X to close),
+// holding the same InvitePanel as the onboarding Invite screen: QR, code + Copy,
+// Share, and who's in the suite with one empty seat waiting.
+
+import { useEffect, useRef } from 'react';
+import { BackHandler, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { X } from 'lucide-react-native';
 
-import { PlaceholderScreen } from '../components/PlaceholderScreen';
+import { InvitePanel } from '../components/invite/InvitePanel';
+import { PressableScale } from '../components/PressableScale';
+import { Sheet } from '../components/Sheet';
+import type { SheetHandle } from '../components/Sheet';
+import { roommates } from '../data/mock';
+import { useMyStatus } from '../state/MyStatus';
+import { useSuite } from '../state/Suite';
+import { colors, fonts, radius, shadow, space, type } from '../theme';
 
-export default function InviteScreen() {
+export default function InviteSheetScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const sheet = useRef<SheetHandle>(null);
+  const { me } = useMyStatus();
+  const { suite } = useSuite();
 
-  // Go back to wherever we came from. If there's nothing to go back to
+  // Leave once the sheet has slid away. If there's nothing to go back to
   // (e.g. the page was refreshed in a browser), go Home instead.
-  const close = () => {
+  const leave = () => {
     if (router.canGoBack()) router.back();
     else router.replace('/');
   };
 
+  const close = () => sheet.current?.close();
+
+  // Android back button: slide the sheet away instead of vanishing instantly.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      sheet.current?.close();
+      return true; // "we handled it"
+    });
+    return () => sub.remove();
+  }, []);
+
   return (
-    <PlaceholderScreen
-      title="bring them in."
-      note="Suite code, QR and a share link go here. The more the merrier (within fire code)."
-      onClose={close}
-    />
+    <Sheet ref={sheet} onClosed={leave}>
+      <View style={[styles.body, { paddingBottom: insets.bottom + space.lg }]}>
+        <View style={styles.header}>
+          <View style={styles.headerText}>
+            <Text style={type.title}>invite to {suite.name}.</Text>
+            <Text style={styles.subtitle}>Scan, copy, or send the link.</Text>
+          </View>
+          <PressableScale
+            onPress={close}
+            style={styles.closeButton}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          >
+            <X size={24} color={colors.text} strokeWidth={2.2} />
+          </PressableScale>
+        </View>
+
+        {/* No fade-ins here: the sheet sliding up is the entrance. The QR still draws in. */}
+        <InvitePanel suite={suite} members={[me, ...roommates]} emptySeats={1} enterDelay={null} />
+      </View>
+    </Sheet>
   );
 }
+
+const styles = StyleSheet.create({
+  body: {
+    flex: 1,
+    paddingHorizontal: space.lg + 4,
+    gap: space.lg + 4,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: space.md,
+    marginTop: space.sm,
+  },
+  headerText: {
+    flex: 1,
+    gap: space.xs,
+  },
+  subtitle: {
+    fontFamily: fonts.semiBold,
+    fontSize: 15,
+    color: colors.textMuted,
+  },
+  closeButton: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.pill,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadow.card,
+  },
+});

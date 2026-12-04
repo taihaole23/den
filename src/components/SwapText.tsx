@@ -4,7 +4,7 @@
 //   <SwapText style={styles.bold}>{word}</SwapText>
 
 import { useEffect, useRef, useState } from 'react';
-import type { StyleProp, TextStyle } from 'react-native';
+import type { ComponentProps } from 'react';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -14,7 +14,7 @@ const inEase = { duration: 160, easing: Easing.out(Easing.cubic) };
 
 type Props = {
   children: string;
-  style?: StyleProp<TextStyle>;
+  style?: ComponentProps<typeof Animated.Text>['style']; // plain or animated styles
   numberOfLines?: number;
 };
 

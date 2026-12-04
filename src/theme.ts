@@ -35,7 +35,7 @@ export const statusColors: Record<StatusKey, StatusColors> = {
 
 // ─── Profile colours ────────────────────────────────────────────────────────
 // Each person picks one during onboarding. Used for their avatar circle.
-export type AvatarColorKey = 'lavender' | 'mint' | 'pink' | 'grey' | 'peach' | 'butter';
+export type AvatarColorKey = 'lavender' | 'mint' | 'pink' | 'grey' | 'peach' | 'butter' | 'sky';
 
 export const avatarColors: Record<AvatarColorKey, { bg: string; text: string }> = {
   lavender: { bg: '#E2DCFF', text: '#4B37B8' },
@@ -44,7 +44,12 @@ export const avatarColors: Record<AvatarColorKey, { bg: string; text: string }> 
   grey: { bg: '#E2E3E6', text: '#50535B' },
   peach: { bg: '#FFDDD4', text: '#B8391F' },
   butter: { bg: '#FFECC2', text: '#8A5200' },
+  sky: { bg: '#D3E8FF', text: '#1F5FA8' },
 };
+
+// The six offered on the profile screen, in the order shown.
+// (Grey isn't offered, but stays for existing people like Alex.)
+export const pickableAvatarColors: AvatarColorKey[] = ['lavender', 'mint', 'pink', 'butter', 'sky', 'peach'];
 
 // ─── Fonts ──────────────────────────────────────────────────────────────────
 // Each weight of Figtree is a separate font file with its own name.

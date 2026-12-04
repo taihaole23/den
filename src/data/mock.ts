@@ -18,16 +18,23 @@ export type Person = {
 
 export type Suite = {
   name: string;
+  code: string; // 6-character invite code
 };
 
 export const suite: Suite = {
   name: 'Suite 4B',
+  code: 'K7Q2MX',
 };
+
+// The link inside the QR code and the "Share invite link" message.
+// Uses the app's own scheme (den://, set in app.json) for now. Once there's a
+// website, this becomes an https:// link that opens the app (or the store).
+export const inviteLink = (code: string) => `den://join/${code}`;
 
 // Me, the person holding the phone (starting value only, see above).
 export const me: Person = {
   id: 'me',
-  name: 'You',
+  name: 'Maya', // replaced by whatever you type on the onboarding profile step
   color: 'butter',
   status: 'studying',
   note: 'until 11:00 pm',
