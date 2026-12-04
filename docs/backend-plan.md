@@ -6,8 +6,8 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | step | what | status |
 |---|---|---|
 | 0 | Dashboard tour, `.env.local`, email sign-in on | ✅ done |
-| 1 | Database file (`supabase/migrations/0001_init.sql`) | 👉 next |
-| 2 | Prove the RLS rules work in the SQL Editor | not started |
+| 1 | Database file (`supabase/migrations/0001_init.sql`, `0002_lock_rls_auto_enable.sql`) | ✅ done |
+| 2 | Prove the RLS rules work in the SQL Editor | 👉 next |
 | 3 | Connect the app (`src/lib/supabase.ts`) | not started |
 | 4 | Sign in with email code | not started |
 | 4b | Custom SMTP (before real roommates) | not started |
@@ -229,14 +229,14 @@ email sender:
 real roommate signs up we must set up custom SMTP** (e.g. Resend or Postmark), which starts at 30/hour
 and is adjustable under **Authentication → Rate Limits**. I've added this as Step 4b.
 
-**Step 1 — The database (SQL only). 👉 Next.** I write `supabase/migrations/0001_init.sql` in the repo
+**Step 1 — The database (SQL only). ✅ Done 2026-12-04.** (Plus `0002_lock_rls_auto_enable.sql`, which stops anyone but `postgres` running Supabase's auto-RLS helper; Security Advisor now shows only the expected `create_suite` / `join_suite` warnings.) I write `supabase/migrations/0001_init.sql` in the repo
 containing: the 5 tables, constraints, the `private.my_suite_id()` helper, `create_suite` /
 `join_suite`, GRANTs, and every RLS policy from section 3. You read it with me, then paste it into the
 dashboard's **SQL Editor** and run it. Keeping it as a file in git means we always know exactly what
 the database looks like.
 *Test:* Table Editor shows 5 tables, each with "RLS enabled"; Security Advisor shows no warnings.
 
-**Step 2 — Prove the bouncer works, before any app code.** In the SQL Editor, pretend to be two
+**Step 2 — Prove the bouncer works, before any app code. 👉 Next.** In the SQL Editor, pretend to be two
 different users in two different suites and check each sees only their own. If this fails, we stop here.
 
 **Step 3 — Connect the app.** Install `@supabase/supabase-js` plus whatever session-storage package

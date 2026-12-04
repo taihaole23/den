@@ -246,7 +246,29 @@ Things that work well:
 **Not yet:**
 - Map tab (placeholder)
 - Plans (dinner night, movie night)
-- A real backend so roommates actually see each other. **This is a big, hard-to-undo
-  choice** (Supabase vs Firebase), so we'll stop and compare them before starting.
+- Connecting the app to the backend (Supabase, see section 12). The database exists; the app
+  still uses fake data.
 - Real sign-in (Google / email buttons don't do anything real yet)
 - Building an installable Android app (EAS Build)
+
+---
+
+## 12. Backend (Supabase)
+
+We chose **Supabase** (project `den-dev`). The full plan and progress table is in
+`docs/backend-plan.md`.
+
+**The database lives in SQL files in `supabase/migrations/`.** Each one is pasted into the
+dashboard's SQL Editor once, in order, and never edited afterwards. Changes go in a new file.
+- `0001_init.sql`: the 5 tables (`profiles`, `suites`, `suite_members`, `statuses`,
+  `shopping_items`), the `create_suite` / `join_suite` functions, and all the security rules.
+- `0002_lock_rls_auto_enable.sql`: locks down a helper Supabase added for "auto-enable RLS".
+
+**How the security works, in short:**
+- The app talks straight to the database, so the database is the bouncer.
+- **GRANTs** decide which tables and columns signed-in users can touch at all. Signed-out
+  users (`anon`) get nothing.
+- **RLS policies** decide which *rows*: basically "only your own stuff, or your suite's".
+- Joining or creating a suite only happens through `create_suite` / `join_suite`, so nobody
+  can add themselves to someone else's suite.
+
