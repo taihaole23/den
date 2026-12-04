@@ -3,18 +3,22 @@
 //
 //   const toast = useToast();
 //   toast.show("we'll poke you when Jordan's up");
+//   toast.show('Milk is off the list.', { action: { label: 'Undo', onPress: putItBack } });
 //   ...
 //   <Toast toast={toast.current} bottom={islandClearance} />
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeInDown, FadeOutDown } from 'react-native-reanimated';
+import * as Haptics from 'expo-haptics';
 
 import { colors, fonts, motion, radius, shadow, space } from '../theme';
 
-type ToastMessage = { id: number; text: string };
+type ToastAction = { label: string; onPress: () => void };
+type ToastMessage = { id: number; text: string; action?: ToastAction };
 
 const SHOW_FOR = 2200; // ms on screen
+const SHOW_WITH_ACTION_FOR = 4000; // longer when there's a button, so there's time to reach it
 
 // Plain presets only: see the note in components/roommate/TomorrowCard.tsx.
 const enter = FadeInDown.duration(motion.normal).easing(Easing.out(Easing.cubic));
@@ -27,29 +31,70 @@ export function useToast() {
 
   useEffect(() => () => clearTimeout(timer.current), []); // tidy up if the screen closes
 
-  const show = useCallback((text: string) => {
+  const hide = useCallback(() => {
     clearTimeout(timer.current);
-    // A new id each time, so tapping again swaps in a fresh toast.
-    nextId.current += 1;
-    setCurrent({ id: nextId.current, text });
-    timer.current = setTimeout(() => setCurrent(null), SHOW_FOR);
+    setCurrent(null);
   }, []);
 
-  return { current, show };
+  const show = useCallback((text: string, options?: { action?: ToastAction }) => {
+    clearTimeout(timer.current);
+    const action = options?.action;
+    // A new id each time, so tapping again swaps in a fresh toast.
+    nextId.current += 1;
+    setCurrent({ id: nextId.current, text, action });
+    timer.current = setTimeout(() => setCurrent(null), action ? SHOW_WITH_ACTION_FOR : SHOW_FOR);
+  }, []);
+
+  return { current, show, hide };
 }
 
-export function Toast({ toast, bottom }: { toast: ToastMessage | null; bottom: number }) {
+type ToastProps = {
+  toast: ToastMessage | null;
+  bottom: number;
+  onDismiss?: () => void; // called after the action button is tapped (pass toast.hide)
+};
+
+export function Toast({ toast, bottom, onDismiss }: ToastProps) {
   return (
-    // pointerEvents="none": the toast never blocks taps on what's underneath.
-    <View pointerEvents="none" style={[styles.holder, { bottom }]}>
+    // "box-none": the empty space around the pill never blocks taps on what's
+    // underneath. The pill itself only catches taps when it has a button.
+    <View pointerEvents="box-none" style={[styles.holder, { bottom }]}>
       {toast && (
-        <Animated.View key={toast.id} entering={enter} exiting={leave} style={styles.slot}>
-          <View style={styles.pill} accessibilityLiveRegion="polite" accessibilityRole="alert">
-            <Text style={styles.text}>{toast.text}</Text>
+        <Animated.View key={toast.id} entering={enter} exiting={leave} pointerEvents="box-none" style={styles.slot}>
+          <View
+            pointerEvents={toast.action ? 'auto' : 'none'}
+            style={[styles.pill, toast.action && styles.pillWithAction]}
+            accessibilityLiveRegion="polite"
+            accessibilityRole="alert"
+          >
+            {/* With a button, long text trims to one line so the button always fits */}
+            <Text style={[styles.text, toast.action && styles.textWithAction]} numberOfLines={toast.action ? 1 : undefined}>
+              {toast.text}
+            </Text>
+            {toast.action && <ActionButton action={toast.action} onDone={onDismiss} />}
           </View>
         </Animated.View>
       )}
     </View>
+  );
+}
+
+// "Undo" etc. A white label in a slightly lighter pill, with a 44px tap area.
+function ActionButton({ action, onDone }: { action: ToastAction; onDone?: () => void }) {
+  return (
+    <Pressable
+      onPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        action.onPress();
+        onDone?.();
+      }}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={action.label}
+      style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
+    >
+      <Text style={styles.actionText}>{action.label}</Text>
+    </Pressable>
   );
 }
 
@@ -75,10 +120,36 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     ...shadow.floating,
   },
+  pillWithAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: space.xs + 2,
+    paddingRight: space.xs + 2,
+  },
   text: {
     fontFamily: fonts.semiBold,
     fontSize: 15,
     color: colors.onPrimary,
     textAlign: 'center',
+  },
+  textWithAction: {
+    flexShrink: 1,
+    textAlign: 'left',
+  },
+  action: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: space.lg,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  actionPressed: {
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+  },
+  actionText: {
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    color: colors.onPrimary,
   },
 });

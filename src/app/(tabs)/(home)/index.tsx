@@ -21,6 +21,7 @@ import { PullToRefresh } from '../../../components/PullToRefresh';
 import { refreshSuite, roommates, suite } from '../../../data/mock';
 import { getDayLine, getHeadcount, getVibe } from '../../../lib/suiteCopy';
 import { useMyStatus } from '../../../state/MyStatus';
+import { useShoppingList } from '../../../state/ShoppingList';
 import { colors, fonts, motion, radius, shadow, space, statusColors, touchTarget, type } from '../../../theme';
 
 const SCREEN_PADDING = 20;
@@ -35,6 +36,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const islandClearance = useIslandClearance();
   const { me } = useMyStatus(); // shared, so it updates after "Update status"
+  const { requestInputFocus } = useShoppingList();
   const vibe = getVibe(roommates);
   const openStatus = () => router.push('/status');
 
@@ -81,6 +83,7 @@ export default function HomeScreen() {
       tint: { bg: statusColors.home.tagBg, fg: statusColors.home.tagText },
       onPress: () => {
         closeMenu();
+        requestInputFocus(); // the List tab opens with the keyboard up
         router.navigate('/list');
       },
     },

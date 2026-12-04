@@ -2,6 +2,7 @@
 //
 // Screens only ever import `suite`, `roommates` and the lookup helpers from here. `me` is just the
 // starting value for src/state/MyStatus.tsx, which owns my status from then on.
+// Same for `listItems` and src/state/ShoppingList.tsx.
 // Later we'll replace this file with real data from the backend, and the
 // screens won't need to change.
 
@@ -41,6 +42,26 @@ export const roommates: Person[] = [
 ];
 
 export const getRoommate = (id: string) => roommates.find((p) => p.id === id);
+
+// ─── Shared shopping list ───────────────────────────────────────────────────
+// Starting items only: src/state/ShoppingList.tsx owns the list from then on.
+
+export type ListItem = {
+  id: string;
+  name: string;
+  addedBy: string; // a person's id ('me' for me)
+  done: boolean; // false = "Need", true = "Got it"
+};
+
+// Order matters: it's the order on screen within each section.
+export const listItems: ListItem[] = [
+  { id: 'item-1', name: 'Dish soap', addedBy: 'sam', done: false },
+  { id: 'item-2', name: 'Toilet paper', addedBy: 'priya', done: false },
+  { id: 'item-3', name: 'Pasta for dinner night', addedBy: 'me', done: false },
+  { id: 'item-4', name: 'Trash bags', addedBy: 'alex', done: false },
+  { id: 'item-5', name: 'Milk', addedBy: 'jordan', done: true },
+  { id: 'item-6', name: 'Paper towels', addedBy: 'sam', done: true },
+];
 
 // ─── Schedules ──────────────────────────────────────────────────────────────
 // Kept apart from Person on purpose: with a real backend this would be its own
