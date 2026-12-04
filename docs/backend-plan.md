@@ -238,6 +238,7 @@ the database looks like.
 
 **Step 2 — Prove the bouncer works, before any app code. 👉 Next.** In the SQL Editor, pretend to be two
 different users in two different suites and check each sees only their own. If this fails, we stop here.
+Script: `supabase/tests/rls_check.sql` (paste, run, every line must say PASS).
 
 **Step 3 — Connect the app.** Install `@supabase/supabase-js` plus whatever session-storage package
 the current Supabase Expo guide recommends (I'll check, not guess). Create `src/lib/supabase.ts` that

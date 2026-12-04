@@ -1,0 +1,293 @@
+-- =====================================================================
+-- den. — supabase/tests/rls_check.sql
+-- Step 2: try to break our own security rules, and prove they hold.
+--
+-- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
+-- If the editor warns about a "destructive operation", that's the test's
+-- DELETEs on fake data. It's safe: click "Run this query".
+--
+-- You get ONE table back: one line per attempt, with PASS or FAIL.
+-- Everything must say PASS. The last two lines are the summary and the
+-- proof that nothing was left behind.
+--
+-- NOTHING IS SAVED. All test work happens inside one block that ends by
+-- deliberately undoing itself (a rollback). Why the extra wrapping instead
+-- of a plain begin ... rollback? The SQL Editor only shows the result of
+-- the LAST statement. If the last statement is `rollback`, you'd see
+-- nothing. So the tests run inside a function: it rolls its work back,
+-- but keeps the PASS/FAIL list in memory and hands it to you at the end.
+-- The function itself is "temporary" (pg_temp) and vanishes on its own
+-- when the editor's connection closes.
+--
+-- The cast:
+--   Alice  member of Suite A (Carol is that suite's owner)
+--   Carol  owner of Suite A
+--   Bob    owner of Suite B (the suite Alice attacks)
+--   Casey  has a profile but no suite yet (for the join tests)
+--
+-- "Acting as" someone = two settings, just for this transaction:
+--   role                 → authenticated (signed in) or anon (signed out)
+--   request.jwt.claims   → {"sub": "<their id>"}: what auth.uid() reads
+-- That's exactly what Supabase sets when a real request arrives from the app.
+-- =====================================================================
+
+create or replace function pg_temp.den_rls_check()
+returns table (n int, verdict text, who text, attempt text, details text)
+language plpgsql
+as $fn$
+declare
+  -- Fixed fake ids, so the tests can name them.
+  alice   constant uuid := 'a11ce000-0000-4000-8000-000000000001';
+  bob     constant uuid := 'b0b00000-0000-4000-8000-000000000002';
+  carol   constant uuid := 'ca201000-0000-4000-8000-000000000003';
+  casey   constant uuid := 'ca5e1000-0000-4000-8000-000000000004';
+  suite_a constant uuid := '5a1e0000-0000-4000-8000-00000000000a';
+  suite_b constant uuid := '5a1e0000-0000-4000-8000-00000000000b';
+  alice_item constant uuid := '17e10000-0000-4000-8000-0000000000a1';
+  bob_item   constant uuid := '17e10000-0000-4000-8000-0000000000b1';
+
+  report jsonb := '[]';   -- the PASS/FAIL lines (survives the rollback)
+  t record;               -- the attempt being run
+  q text;                 -- its SQL, with {names} swapped for real ids
+  rows_n bigint;          -- rows it saw / changed
+  err_state text;         -- error code, if it failed ('42501' = not allowed)
+  err_msg text;
+  ok boolean;
+  why text;
+  fails int;
+  leftovers bigint;
+begin
+
+  -- Refuse to run if a real suite happens to use our test codes.
+  if exists (select 1 from public.suites where code in ('TESTAA','TESTBB','TESTXX')) then
+    raise exception 'A real suite already uses code TESTAA, TESTBB or TESTXX. Change the codes in this script.';
+  end if;
+
+  begin  -- ===== everything from here to "undo" gets rolled back =====
+
+    ---------------------------------------------------------------
+    -- SETUP (as postgres, the admin, who ignores RLS)
+    ---------------------------------------------------------------
+    insert into auth.users (id, email, aud, role) values
+      (alice, 'alice@den.test', 'authenticated', 'authenticated'),
+      (bob,   'bob@den.test',   'authenticated', 'authenticated'),
+      (carol, 'carol@den.test', 'authenticated', 'authenticated'),
+      (casey, 'casey@den.test', 'authenticated', 'authenticated');
+
+    insert into public.profiles (id, name, color) values
+      (alice, 'Alice', 'mint'),
+      (bob,   'Bob',   'sky'),
+      (carol, 'Carol', 'peach'),
+      (casey, 'Casey', 'butter');
+
+    insert into public.suites (id, name, code, created_by) values
+      (suite_a, 'Suite A (test)', 'TESTAA', carol),
+      (suite_b, 'Suite B (test)', 'TESTBB', bob);
+
+    -- Explicit join times, so "longest-standing member" is clear.
+    insert into public.suite_members (suite_id, user_id, role, joined_at) values
+      (suite_a, carol, 'owner',  now() - interval '2 days'),
+      (suite_a, alice, 'member', now() - interval '1 day'),
+      (suite_b, bob,   'owner',  now() - interval '2 days');
+
+    insert into public.statuses (user_id, status, note) values
+      (alice, 'studying', 'exam tmrw'),
+      (carol, 'home',     null),
+      (bob,   'sleeping', 'tiptoe mode');
+
+    insert into public.shopping_items (id, suite_id, name, added_by) values
+      (alice_item, suite_a, 'oat milk',  alice),
+      (bob_item,   suite_b, 'dish soap', bob);
+
+    ---------------------------------------------------------------
+    -- THE ATTEMPTS, in order.
+    -- expect:
+    --   'none'     must be stopped: 0 rows seen/changed, or "not allowed"
+    --   'count:N'  must see exactly N rows (checks the walls aren't TOO tight)
+    --   'ok'       must succeed (a normal thing the app needs to do)
+    --   'error:X'  must fail with our own error code X
+    ---------------------------------------------------------------
+    for t in
+      select * from (values
+        -- A. Alice doing normal things (these SHOULD work) -----------
+        (1,  'alice', 'sees her own profile',                     'count:1', $q$select count(*) from public.profiles where id = {alice}$q$),
+        (2,  'alice', 'sees suitemate Carol''s profile',          'count:1', $q$select count(*) from public.profiles where id = {carol}$q$),
+        (3,  'alice', 'sees her own suite',                       'count:1', $q$select count(*) from public.suites where id = {suite_a}$q$),
+        (4,  'alice', 'sees both members of her suite',           'count:2', $q$select count(*) from public.suite_members where suite_id = {suite_a}$q$),
+        (5,  'alice', 'sees Carol''s status',                     'count:1', $q$select count(*) from public.statuses where user_id = {carol}$q$),
+        (6,  'alice', 'changes her own status',                   'ok',      $q$update public.statuses set status = 'home' where user_id = {alice}$q$),
+        (7,  'alice', 'adds bread to her own suite''s list',      'ok',      $q$insert into public.shopping_items (suite_id, name) values ({suite_a}, 'test: bread')$q$),
+        (8,  'alice', 'the bread is credited to her automatically','count:1', $q$select count(*) from public.shopping_items where name = 'test: bread' and added_by = {alice}$q$),
+
+        -- B. Alice can see ONLY her suite, nothing else at all ------
+        (10, 'alice', 'profiles visible in total = 2 (her + Carol)', 'count:2', $q$select count(*) from public.profiles$q$),
+        (11, 'alice', 'statuses visible in total = 2',            'count:2', $q$select count(*) from public.statuses$q$),
+        (12, 'alice', 'suites visible in total = 1',              'count:1', $q$select count(*) from public.suites$q$),
+        (13, 'alice', 'suite members visible in total = 2',       'count:2', $q$select count(*) from public.suite_members$q$),
+        (14, 'alice', 'list items visible in total = 2',          'count:2', $q$select count(*) from public.shopping_items$q$),
+
+        -- C. Alice snooping on Bob ----------------------------------
+        (20, 'alice', 'read Bob''s profile',                      'none', $q$select count(*) from public.profiles where id = {bob}$q$),
+        (21, 'alice', 'read Bob''s status',                       'none', $q$select count(*) from public.statuses where user_id = {bob}$q$),
+        (22, 'alice', 'read Bob''s suite (and its invite code)',  'none', $q$select count(*) from public.suites where id = {suite_b}$q$),
+        (23, 'alice', 'read Bob''s suite members',                'none', $q$select count(*) from public.suite_members where suite_id = {suite_b}$q$),
+        (24, 'alice', 'read Bob''s suite''s list items',          'none', $q$select count(*) from public.shopping_items where suite_id = {suite_b}$q$),
+
+        -- D. Alice messing with Bob's stuff -------------------------
+        (30, 'alice', 'update Bob''s status',                     'none', $q$update public.statuses set status = 'out' where user_id = {bob}$q$),
+        (31, 'alice', 'overwrite Bob''s status with an upsert',   'none', $q$insert into public.statuses (user_id, status) values ({bob}, 'out') on conflict (user_id) do update set status = excluded.status$q$),
+        (32, 'alice', 'rename Bob''s profile',                    'none', $q$update public.profiles set name = 'hacked' where id = {bob}$q$),
+        (33, 'alice', 'rename Bob''s suite',                      'none', $q$update public.suites set name = 'hacked' where id = {suite_b}$q$),
+        (34, 'alice', 'add an item to Bob''s suite''s list',      'none', $q$insert into public.shopping_items (suite_id, name) values ({suite_b}, 'test: sneaky item')$q$),
+        (35, 'alice', 'tick off Bob''s list item',                'none', $q$update public.shopping_items set done = true where id = {bob_item}$q$),
+        (36, 'alice', 'delete Bob''s list item',                  'none', $q$delete from public.shopping_items where id = {bob_item}$q$),
+        (37, 'alice', 'delete Bob''s profile',                    'none', $q$delete from public.profiles where id = {bob}$q$),
+
+        -- E. Alice faking who added something -----------------------
+        (40, 'alice', 'add an item with added_by = Bob',          'none', $q$insert into public.shopping_items (suite_id, name, added_by) values ({suite_a}, 'test: framed', {bob})$q$),
+        (41, 'alice', 'change her item''s added_by to Bob',       'none', $q$update public.shopping_items set added_by = {bob} where id = {alice_item}$q$),
+        (42, 'alice', 'move her own item into Bob''s suite',      'none', $q$update public.shopping_items set suite_id = {suite_b} where id = {alice_item}$q$),
+
+        -- F. Alice going around the front door ----------------------
+        (50, 'alice', 'insert herself into Bob''s suite_members directly', 'none', $q$insert into public.suite_members (suite_id, user_id) values ({suite_b}, {alice})$q$),
+        (51, 'alice', 'make herself owner of her suite',          'none', $q$update public.suite_members set role = 'owner' where user_id = {alice}$q$),
+        (52, 'alice', 'kick out Carol (her suite''s owner)',      'none', $q$delete from public.suite_members where user_id = {carol}$q$),
+        (53, 'alice', 'kick Bob out of his own suite',            'none', $q$delete from public.suite_members where user_id = {bob}$q$),
+        (54, 'alice', 'create a suite row directly',              'none', $q$insert into public.suites (name, code) values ('test: fake', 'TESTFK')$q$),
+        (55, 'alice', 'join Bob''s suite with a wrong code',      'error:already_in_suite', $q$select public.join_suite('TESTXX')$q$),
+        (56, 'alice', 'join Bob''s suite with the RIGHT code (already in a suite)', 'error:already_in_suite', $q$select public.join_suite('TESTBB')$q$),
+        (57, 'alice', 'start a second suite',                     'error:already_in_suite', $q$select public.create_suite('test: second suite')$q$),
+        (58, 'alice', 'Alice is still a plain member afterwards', 'count:1', $q$select count(*) from public.suite_members where user_id = {alice} and role = 'member' and suite_id = {suite_a}$q$),
+
+        -- G. Casey, no suite yet: the join door itself --------------
+        (60, 'casey', 'join Bob''s suite with a wrong code',      'error:bad_code', $q$select public.join_suite('TESTXX')$q$),
+        (61, 'casey', 'peek at Bob''s suite before joining',      'none',    $q$select count(*) from public.suites where id = {suite_b}$q$),
+        (62, 'casey', 'join with the right code, typed sloppily ("  testbb ")', 'ok', $q$select public.join_suite('  testbb ')$q$),
+        (63, 'casey', 'now sees Bob''s status',                   'count:1', $q$select count(*) from public.statuses where user_id = {bob}$q$),
+        (64, 'casey', 'still can''t see Alice''s status',         'none',    $q$select count(*) from public.statuses where user_id = {alice}$q$),
+
+        -- H. Signed out (anon) --------------------------------------
+        (70, 'anon',  'read all profiles',                        'none', $q$select count(*) from public.profiles$q$),
+        (71, 'anon',  'read all statuses',                        'none', $q$select count(*) from public.statuses$q$),
+        (72, 'anon',  'read all suites',                          'none', $q$select count(*) from public.suites$q$),
+        (73, 'anon',  'read all suite members',                   'none', $q$select count(*) from public.suite_members$q$),
+        (74, 'anon',  'read all list items',                      'none', $q$select count(*) from public.shopping_items$q$),
+        (75, 'anon',  'add a list item',                          'none', $q$insert into public.shopping_items (suite_id, name) values ({suite_b}, 'test: anon item')$q$),
+        (76, 'anon',  'join Bob''s suite with the right code',    'none', $q$select public.join_suite('TESTBB')$q$),
+        (77, 'anon',  'create a suite',                           'none', $q$select public.create_suite('test: anon suite')$q$),
+        (78, 'anon',  'call the private my_suite_id() helper',    'none', $q$select private.my_suite_id()$q$),
+
+        -- I. Ownership handover (admin deletes accounts) ------------
+        (80, 'admin', 'delete Carol''s account (Suite A''s owner)', 'ok',      $q$delete from auth.users where id = {carol}$q$),
+        (81, 'admin', 'Alice was promoted to owner',              'count:1', $q$select count(*) from public.suite_members where user_id = {alice} and role = 'owner'$q$),
+        (82, 'admin', 'Suite A''s created_by is now empty',       'count:1', $q$select count(*) from public.suites where id = {suite_a} and created_by is null$q$),
+        (83, 'admin', 'delete Alice''s account (last member)',    'ok',      $q$delete from auth.users where id = {alice}$q$),
+        (84, 'admin', 'empty Suite A was deleted',                'count:0', $q$select count(*) from public.suites where id = {suite_a}$q$),
+        (85, 'admin', 'Suite A''s list went with it',             'count:0', $q$select count(*) from public.shopping_items where suite_id = {suite_a}$q$)
+      ) as v(nr, actor, label, expect, sql)
+      order by nr
+    loop
+      -- 1. Become the actor.
+      if t.actor in ('alice', 'casey') then
+        execute 'set local role authenticated';
+        perform set_config('request.jwt.claims',
+          json_build_object('sub', case t.actor when 'alice' then alice else casey end,
+                            'role', 'authenticated')::text, true);
+      elsif t.actor = 'anon' then
+        execute 'set local role anon';
+        perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+      else  -- admin
+        execute 'reset role';
+        perform set_config('request.jwt.claims', '', true);
+      end if;
+
+      -- 2. Fill in the ids.
+      q := t.sql;
+      q := replace(q, '{alice}',      quote_literal(alice)      || '::uuid');
+      q := replace(q, '{bob}',        quote_literal(bob)        || '::uuid');
+      q := replace(q, '{carol}',      quote_literal(carol)      || '::uuid');
+      q := replace(q, '{casey}',      quote_literal(casey)      || '::uuid');
+      q := replace(q, '{suite_a}',    quote_literal(suite_a)    || '::uuid');
+      q := replace(q, '{suite_b}',    quote_literal(suite_b)    || '::uuid');
+      q := replace(q, '{alice_item}', quote_literal(alice_item) || '::uuid');
+      q := replace(q, '{bob_item}',   quote_literal(bob_item)   || '::uuid');
+
+      -- 3. Try it, catching any error.
+      rows_n := null; err_state := null; err_msg := null;
+      begin
+        if q ilike 'select count(*)%' then
+          execute q into rows_n;                 -- how many rows could they see?
+        else
+          execute q;
+          get diagnostics rows_n = row_count;    -- how many rows did it change?
+        end if;
+      exception when others then
+        err_state := sqlstate;
+        err_msg := sqlerrm;
+      end;
+
+      -- 4. Judge it.
+      if t.expect = 'none' then
+        if err_state = '42501' then
+          ok := true;  why := 'blocked: ' || err_msg;
+        elsif err_state is null and rows_n = 0 then
+          ok := true;  why := 'nothing visible / nothing changed (0 rows)';
+        elsif err_state is null then
+          ok := false; why := 'GOT THROUGH: ' || rows_n || ' row(s)';
+        else
+          ok := false; why := 'unexpected error (the test itself may be wrong): ' || err_msg;
+        end if;
+
+      elsif t.expect like 'count:%' then
+        ok  := err_state is null and rows_n = split_part(t.expect, ':', 2)::int;
+        why := coalesce('error: ' || err_msg,
+                        'saw ' || rows_n || ', expected ' || split_part(t.expect, ':', 2));
+
+      elsif t.expect = 'ok' then
+        ok  := err_state is null and rows_n >= 1;
+        why := coalesce('error: ' || err_msg, rows_n || ' row(s), as it should');
+
+      else  -- 'error:X'
+        ok  := err_msg = split_part(t.expect, ':', 2);
+        why := coalesce('stopped with: ' || err_msg, 'NOT stopped, it went through');
+      end if;
+
+      report := report || jsonb_build_object(
+        'verdict', case when ok then 'PASS' else 'FAIL' end,
+        'who', t.actor, 'attempt', t.label, 'details', why);
+    end loop;
+
+    -- ===== undo: throw everything above away =====
+    raise exception using errcode = 'DENRB', message = 'undo test data';
+  exception when sqlstate 'DENRB' then
+    null;  -- rolled back on purpose; `report` survives, the data doesn't
+  end;
+
+  -- Summary line.
+  select count(*) into fails from jsonb_array_elements(report) e where e->>'verdict' = 'FAIL';
+  report := report || jsonb_build_object(
+    'verdict', case when fails = 0 then 'PASS' else 'FAIL' end,
+    'who', 'summary',
+    'attempt', jsonb_array_length(report) || ' attempts',
+    'details', case when fails = 0 then 'all good, the bouncer works'
+                    else fails || ' FAILED: read the FAIL lines above' end);
+
+  -- Proof nothing was left behind.
+  select (select count(*) from auth.users where id in (alice, bob, carol, casey))
+       + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTFK') or id in (suite_a, suite_b))
+       + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item))
+    into leftovers;
+  report := report || jsonb_build_object(
+    'verdict', case when leftovers = 0 then 'PASS' else 'FAIL' end,
+    'who', 'cleanup',
+    'attempt', 'no test data left behind',
+    'details', leftovers || ' leftover row(s)');
+
+  return query
+    select e.i::int, e.v->>'verdict', e.v->>'who', e.v->>'attempt', e.v->>'details'
+      from jsonb_array_elements(report) with ordinality as e(v, i)
+     order by e.i;
+end;
+$fn$;
+
+select * from pg_temp.den_rls_check();
