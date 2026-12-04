@@ -1,6 +1,6 @@
 // Fake data until we pick a backend (Supabase or Firebase).
 //
-// Screens only ever import `suite` and `roommates` from here. `me` is just the
+// Screens only ever import `suite`, `roommates` and the lookup helpers from here. `me` is just the
 // starting value for src/state/MyStatus.tsx, which owns my status from then on.
 // Later we'll replace this file with real data from the backend, and the
 // screens won't need to change.
@@ -39,6 +39,90 @@ export const roommates: Person[] = [
   { id: 'priya', name: 'Priya', color: 'pink', status: 'guests', note: '2 friends over' },
   { id: 'alex', name: 'Alex', color: 'grey', status: 'out', note: 'back around 1:00 am' },
 ];
+
+export const getRoommate = (id: string) => roommates.find((p) => p.id === id);
+
+// ─── Schedules ──────────────────────────────────────────────────────────────
+// Kept apart from Person on purpose: with a real backend this would be its own
+// table, loaded only when you open someone's page.
+
+export type BlockKind = 'busy' | 'free' | 'plan';
+
+export type TimeBlock = {
+  time: string; // "10:00", shown as-is
+  title: string;
+  kind: BlockKind;
+};
+
+// Monday → Sunday, true = free. One row per part of the day.
+export type WeekRow = [boolean, boolean, boolean, boolean, boolean, boolean, boolean];
+
+export type Schedule = {
+  tomorrow: TimeBlock[];
+  week: { am: WeekRow; pm: WeekRow; eve: WeekRow };
+};
+
+// Shorthand so the grids below are easy to read: 1 = free, 0 = busy.
+const row = (...days: (0 | 1)[]) => days.map(Boolean) as WeekRow;
+
+export const schedules: Record<string, Schedule> = {
+  jordan: {
+    tomorrow: [
+      { time: '10:00', title: 'Class', kind: 'busy' },
+      { time: '11:30', title: 'Open', kind: 'free' },
+      { time: '1:00', title: 'Study block', kind: 'busy' },
+      { time: '4:00', title: 'Open', kind: 'free' },
+      { time: '7:00', title: 'Dinner night', kind: 'plan' },
+    ],
+    week: {
+      am: row(0, 1, 0, 1, 0, 1, 1),
+      pm: row(1, 0, 0, 1, 1, 1, 0),
+      eve: row(1, 1, 0, 0, 1, 1, 1),
+    },
+  },
+  sam: {
+    tomorrow: [
+      { time: '9:00', title: 'Lab', kind: 'busy' },
+      { time: '12:00', title: 'Open', kind: 'free' },
+      { time: '2:30', title: 'Shift at the café', kind: 'busy' },
+      { time: '7:00', title: 'Dinner night', kind: 'plan' },
+    ],
+    week: {
+      am: row(0, 0, 0, 0, 0, 1, 1),
+      pm: row(1, 1, 0, 1, 0, 1, 1),
+      eve: row(1, 0, 1, 1, 0, 1, 0),
+    },
+  },
+  priya: {
+    tomorrow: [
+      { time: '8:30', title: 'Gym', kind: 'busy' },
+      { time: '10:00', title: 'Open', kind: 'free' },
+      { time: '1:00', title: 'Lecture', kind: 'busy' },
+      { time: '3:30', title: 'Group project', kind: 'busy' },
+      { time: '6:00', title: 'Open', kind: 'free' },
+    ],
+    week: {
+      am: row(1, 0, 1, 0, 1, 0, 1),
+      pm: row(0, 0, 1, 0, 0, 1, 1),
+      eve: row(1, 1, 1, 0, 1, 0, 0),
+    },
+  },
+  alex: {
+    tomorrow: [
+      { time: '11:00', title: 'Open', kind: 'free' },
+      { time: '1:30', title: 'Practice', kind: 'busy' },
+      { time: '5:00', title: 'Open', kind: 'free' },
+      { time: '9:00', title: 'Movie night', kind: 'plan' },
+    ],
+    week: {
+      am: row(1, 1, 1, 1, 1, 0, 0),
+      pm: row(0, 1, 0, 1, 0, 0, 1),
+      eve: row(0, 0, 1, 0, 1, 1, 1),
+    },
+  },
+};
+
+export const getSchedule = (id: string): Schedule | undefined => schedules[id];
 
 // Pretends to fetch fresh statuses from a server (used by pull-to-refresh).
 // With a real backend, this is where the actual request will go.

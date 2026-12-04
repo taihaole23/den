@@ -9,19 +9,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Bell, Calendar, ShoppingBag, UserPlus } from 'lucide-react-native';
 
-import { MyStatusCard } from '../../components/home/MyStatusCard';
-import { PlusButton } from '../../components/home/PlusButton';
-import { PlusMenu } from '../../components/home/PlusMenu';
-import type { Anchor, PlusMenuItem } from '../../components/home/PlusMenu';
-import { RoommateRow } from '../../components/home/RoommateRow';
-import { VibeBanner } from '../../components/home/VibeBanner';
-import { useIslandClearance } from '../../components/IslandTabBar';
-import { PressableScale } from '../../components/PressableScale';
-import { PullToRefresh } from '../../components/PullToRefresh';
-import { refreshSuite, roommates, suite } from '../../data/mock';
-import { getDayLine, getHeadcount, getVibe } from '../../lib/suiteCopy';
-import { useMyStatus } from '../../state/MyStatus';
-import { colors, fonts, motion, radius, shadow, space, statusColors, touchTarget, type } from '../../theme';
+import { MyStatusCard } from '../../../components/home/MyStatusCard';
+import { PlusButton } from '../../../components/home/PlusButton';
+import { PlusMenu } from '../../../components/home/PlusMenu';
+import type { Anchor, PlusMenuItem } from '../../../components/home/PlusMenu';
+import { RoommateRow } from '../../../components/home/RoommateRow';
+import { VibeBanner } from '../../../components/home/VibeBanner';
+import { useIslandClearance } from '../../../components/IslandTabBar';
+import { PressableScale } from '../../../components/PressableScale';
+import { PullToRefresh } from '../../../components/PullToRefresh';
+import { refreshSuite, roommates, suite } from '../../../data/mock';
+import { getDayLine, getHeadcount, getVibe } from '../../../lib/suiteCopy';
+import { useMyStatus } from '../../../state/MyStatus';
+import { colors, fonts, motion, radius, shadow, space, statusColors, touchTarget, type } from '../../../theme';
 
 const SCREEN_PADDING = 20;
 const ROW_STAGGER = 50; // ms between each roommate row appearing
@@ -37,6 +37,17 @@ export default function HomeScreen() {
   const { me } = useMyStatus(); // shared, so it updates after "Update status"
   const vibe = getVibe(roommates);
   const openStatus = () => router.push('/status');
+
+  // Open a roommate's page. `avatar` is where their little avatar sits right
+  // now, so the page can fly it from there into the big one at the top.
+  const openRoommate = (id: string, avatar: Anchor | null) => {
+    router.push({
+      pathname: '/roommate/[id]',
+      params: avatar
+        ? { id, fromX: avatar.x, fromY: avatar.y, fromSize: avatar.width }
+        : { id },
+    });
+  };
 
   // ─── The + menu ───
   const [menuOpen, setMenuOpen] = useState(false);
@@ -151,8 +162,7 @@ export default function HomeScreen() {
         <View key={refreshCount} style={styles.rows}>
           {roommates.map((person, i) => (
             <Animated.View key={person.id} entering={enter(ROWS_START + i * ROW_STAGGER)}>
-              {/* Roommate detail screen comes later. */}
-              <RoommateRow person={person} />
+              <RoommateRow person={person} onPress={(avatar) => openRoommate(person.id, avatar)} />
             </Animated.View>
           ))}
         </View>

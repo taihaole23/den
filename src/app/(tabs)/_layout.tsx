@@ -19,7 +19,7 @@ export default function TabsLayout() {
       }}
     >
       {/* The order here is the order in the tab bar. */}
-      <Tabs.Screen name="index" options={{ title: 'Home' }} />
+      <Tabs.Screen name="(home)" options={{ title: 'Home' }} />
       <Tabs.Screen name="map" options={{ title: 'Map' }} />
       <Tabs.Screen name="list" options={{ title: 'List' }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings' }} />

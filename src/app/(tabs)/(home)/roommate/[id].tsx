@@ -1,0 +1,486 @@
+// Roommate detail: who they are, what they're up to, and when they're free.
+// Opens when you tap a roommate on Home, e.g. /roommate/jordan.
+//
+// The avatar "flies" from the row you tapped into the big avatar up top.
+// Reanimated's real shared element transitions are switched off by default in
+// our version (and do nothing on web), so we fake it:
+//   1. Home measures where the row's avatar is and passes it here (fromX, fromY, fromSize).
+//   2. A copy of the avatar is drawn on that exact spot, at that size.
+//   3. This screen lays out the big avatar invisibly and measures where it is.
+//   4. The copy glides and grows from the row's spot into place.
+//   5. When it arrives, the copy hides and the real avatar shows in the same frame.
+//
+// The screen is see-through (see ../_layout.tsx) and draws its own grey
+// background, which fades in on arrival. Leaving runs it all backwards: the
+// page fades out, the copy flies back onto the row's spot, the background fades
+// to reveal the real list underneath, and only then does the screen close. That happens for
+// the back button, Android's back button, and tapping Home in the island.
+// (The browser's own back button can't be held up, so on web that one just closes.)
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ComponentRef } from 'react';
+import { BackHandler, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  FadeInDown,
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { scheduleOnRN } from 'react-native-worklets';
+import { ChevronLeft } from 'lucide-react-native';
+
+import { useIslandClearance } from '../../../../components/IslandTabBar';
+import { PlaceholderScreen } from '../../../../components/PlaceholderScreen';
+import { PressableScale } from '../../../../components/PressableScale';
+import { TomorrowCard } from '../../../../components/roommate/TomorrowCard';
+import { WeekGrid } from '../../../../components/roommate/WeekGrid';
+import { statusLabels } from '../../../../components/statusIcons';
+import { Toast, useToast } from '../../../../components/Toast';
+import { getRoommate, getSchedule } from '../../../../data/mock';
+import type { Person, Schedule } from '../../../../data/mock';
+import { nudgeCopy, planSoonToast } from '../../../../lib/roommateCopy';
+import { avatarColors, colors, fonts, motion, radius, shadow, space, statusColors, type } from '../../../../theme';
+
+const AVATAR_SIZE = 68;
+const SCREEN_PADDING = 20;
+const ROWS_START = 220; // Tomorrow's rows begin once the header has mostly arrived
+const GRID_START = 380; // then the week grid's wave
+
+// Fade + slide up, starting after `delay` ms.
+const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
+
+type Point = { x: number; y: number; size: number };
+type Parking = { left: number; top: number; startScale: number };
+
+// Route params always arrive as strings. Turn them back into numbers,
+// or null if any are missing (e.g. the page was opened from a link).
+function parseFrom(params: { fromX?: string; fromY?: string; fromSize?: string }): Point | null {
+  const x = Number(params.fromX);
+  const y = Number(params.fromY);
+  const size = Number(params.fromSize);
+  if (!params.fromX || !Number.isFinite(x) || !Number.isFinite(y) || !(size > 0)) return null;
+  return { x, y, size };
+}
+
+export default function RoommateScreen() {
+  const params = useLocalSearchParams<{ id: string; fromX?: string; fromY?: string; fromSize?: string }>();
+  const router = useRouter();
+  const person = getRoommate(params.id);
+
+  // Back to Home. If there's nothing to go back to (e.g. the page was
+  // refreshed in a browser), go Home instead.
+  const goBack = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }, [router]);
+
+  if (!person) {
+    return (
+      <PlaceholderScreen title="no one here." note="That roommate isn't in your suite." onClose={goBack} />
+    );
+  }
+
+  return (
+    <RoommateDetail
+      person={person}
+      schedule={getSchedule(person.id)}
+      from={parseFrom(params)}
+      onBack={goBack}
+    />
+  );
+}
+
+type DetailProps = {
+  person: Person;
+  schedule: Schedule | undefined;
+  from: Point | null; // where the row's avatar was, for the flight
+  onBack: () => void;
+};
+
+function RoommateDetail({ person, schedule, from, onBack }: DetailProps) {
+  const insets = useSafeAreaInsets();
+  const islandClearance = useIslandClearance();
+  const toast = useToast();
+  const reduceMotion = useReducedMotion();
+
+  const avatar = avatarColors[person.color];
+  const status = statusColors[person.status];
+  const nudge = nudgeCopy[person.status];
+
+  // ─── The avatar flight ───
+  // Decided once, when the screen opens.
+  const [flying] = useState(() => from !== null && !reduceMotion);
+  const avatarRef = useRef<ComponentRef<typeof View>>(null);
+
+  // The flying copy is drawn at the size of the big avatar, but parked on the
+  // row's spot and shrunk to the row's size. It never leaves that spot in
+  // layout terms: only the animated transform moves it. (Parking it by window
+  // position works because this screen fills the whole window.)
+  const [parking] = useState<Parking | null>(() =>
+    flying && from
+      ? {
+          left: from.x + from.size / 2 - AVATAR_SIZE / 2,
+          top: from.y + from.size / 2 - AVATAR_SIZE / 2,
+          startScale: from.size / AVATAR_SIZE,
+        }
+      : null
+  );
+  const dx = useSharedValue(0); // how far the big avatar is from the row's spot
+  const dy = useSharedValue(0);
+  const progress = useSharedValue(0); // 0 = at the row, 1 = in place
+  const landed = useSharedValue(0); // 1 = real avatar showing, copy hidden
+  const contentOpacity = useSharedValue(1); // the rest of the page, faded on the way out
+  const backdrop = useSharedValue(0); // the grey background (the list shows through at 0)
+
+  // Background in, quickly, while the avatar is on its way up.
+  useEffect(() => {
+    backdrop.set(withTiming(1, { duration: motion.fast }));
+  }, [backdrop]);
+
+  // Measure where the big avatar is on screen right now (it moves if you've
+  // scrolled), and aim the flight at it. Calls back with false if it can't.
+  const aimAtAvatar = useCallback(
+    (then: (ok: boolean) => void) => {
+      const target = avatarRef.current;
+      if (!target || !from) return then(false);
+      target.measureInWindow((x, y, size) => {
+        if (!(size > 0)) return then(false);
+        // Centre-to-centre distance from the row's avatar to the big one.
+        dx.set(x + size / 2 - (from.x + from.size / 2));
+        dy.set(y + size / 2 - (from.y + from.size / 2));
+        then(true);
+      });
+    },
+    [from, dx, dy]
+  );
+
+  // Arriving: runs once the big avatar has been laid out.
+  const hasTakenOff = useRef(false);
+  const onAvatarLayout = () => {
+    if (!parking || hasTakenOff.current) return;
+    hasTakenOff.current = true;
+    aimAtAvatar((ok) => {
+      if (!ok) return landed.set(1); // can't measure: just show the avatar
+      progress.set(
+        withTiming(1, { duration: motion.slow, easing: Easing.out(Easing.cubic) }, (finished) => {
+          if (finished) landed.set(1);
+        })
+      );
+    });
+  };
+
+  // If it isn't flying at all (no starting spot, or reduce motion), the
+  // avatar simply fades in.
+  useEffect(() => {
+    if (!flying) landed.set(withTiming(1, { duration: motion.slow }));
+  }, [flying, landed]);
+
+  // Leaving: fly back to the row, then call `close` to really go.
+  const isLeaving = useRef(false);
+  const leave = useCallback(
+    (close: () => void) => {
+      if (isLeaving.current) return; // already on the way out
+      isLeaving.current = true;
+
+      // No flight possible: just fade everything out, then close.
+      const fadeAndClose = () => {
+        contentOpacity.set(withTiming(0, { duration: motion.normal }));
+        backdrop.set(
+          withTiming(0, { duration: motion.normal }, (finished) => {
+            if (finished) scheduleOnRN(close);
+          })
+        );
+      };
+
+      if (!parking) return fadeAndClose();
+      aimAtAvatar((ok) => {
+        if (!ok) return fadeAndClose();
+        landed.set(0); // swap: copy showing, real avatar hidden (same frame)
+        contentOpacity.set(withTiming(0, { duration: motion.fast }));
+        // The list shows through only for the last stretch, when the copy is
+        // nearly on top of the real row's avatar (so you never see two).
+        backdrop.set(withDelay(motion.slow - motion.fast, withTiming(0, { duration: motion.fast })));
+        // Starts from wherever the copy is, so leaving mid-arrival doesn't jump.
+        progress.set(
+          withTiming(0, { duration: motion.slow, easing: Easing.out(Easing.cubic) }, (finished) => {
+            if (finished) scheduleOnRN(close);
+          })
+        );
+      });
+    },
+    [parking, aimAtAvatar, landed, contentOpacity, backdrop, progress]
+  );
+
+  // Android back button, only while this page is the one on screen.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        leave(onBack);
+        return true; // "we handled it"
+      });
+      return () => sub.remove();
+    }, [leave, onBack])
+  );
+
+  // Tapping Home in the island while on this page: normally the Home stack
+  // jumps straight back to the list. Hold that, fly home, then go.
+  const navigation = useNavigation();
+  useEffect(() => {
+    // The Home tab is this screen's stack, so tab presses arrive one level up.
+    const homeTab = navigation.getParent();
+    if (!homeTab) return;
+    // @ts-expect-error: 'tabPress' is a tab event, unknown to the generic type here.
+    return homeTab.addListener('tabPress', (e: { preventDefault: () => void }) => {
+      if (!navigation.isFocused()) return;
+      e.preventDefault();
+      leave(onBack);
+    });
+  }, [navigation, leave, onBack]);
+
+  const realAvatarStyle = useAnimatedStyle(() => ({ opacity: landed.value }));
+  const contentStyle = useAnimatedStyle(() => ({ opacity: contentOpacity.value }));
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: backdrop.value }));
+
+  const flyerStyle = useAnimatedStyle(() => {
+    if (!parking) return { opacity: 0 };
+    const p = progress.value;
+    return {
+      opacity: 1 - landed.value,
+      transform: [
+        { translateX: dx.value * p },
+        { translateY: dy.value * p },
+        { scale: interpolate(p, [0, 1], [parking.startScale, 1]) },
+      ],
+    };
+  });
+
+  // ─── Buttons ───
+  const handleNudge = () => {
+    // A slightly firmer "done!" buzz than the usual tap.
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    toast.show(nudge.toast(person.name));
+  };
+
+  const handleInvite = () => toast.show(planSoonToast);
+
+  const initial = person.name.charAt(0);
+
+  return (
+    <View style={styles.screen}>
+      <Animated.View pointerEvents="none" style={[styles.backdrop, backdropStyle]} />
+
+      <Animated.ScrollView
+        style={contentStyle}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: insets.top + space.lg,
+            // Room at the bottom so the grid scrolls clear of the island tab bar.
+            paddingBottom: islandClearance + space.xl,
+          },
+        ]}
+      >
+        <Animated.View entering={enter(0)}>
+          <PressableScale
+            onPress={() => leave(onBack)}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+          >
+            <ChevronLeft size={26} color={colors.text} strokeWidth={2.2} />
+          </PressableScale>
+        </Animated.View>
+
+        {/* Avatar, name and status */}
+        <View style={styles.header}>
+          {/* Not inside a sliding wrapper: it has to hold still to be measured
+              and landed on. */}
+          <Animated.View
+            ref={avatarRef}
+            collapsable={false}
+            onLayout={onAvatarLayout}
+            style={[styles.avatar, { backgroundColor: avatar.bg }, realAvatarStyle]}
+          >
+            <Text style={[styles.initial, { color: avatar.text }]}>{initial}</Text>
+          </Animated.View>
+
+          <Animated.View entering={enter(60)} style={styles.headerText}>
+            <Text style={styles.name} numberOfLines={1}>
+              {person.name}
+            </Text>
+            <View style={[styles.statusPill, { backgroundColor: status.tagBg }]}>
+              <Text style={[styles.statusText, { color: status.tagText }]} numberOfLines={1}>
+                {statusLabels[person.status]} · {person.note}
+              </Text>
+            </View>
+          </Animated.View>
+        </View>
+
+        <Animated.View entering={enter(120)} style={styles.buttons}>
+          {/* Each button sits in a flex: 1 slot so the two share the row evenly. */}
+          <View style={styles.buttonSlot}>
+            <PressableScale
+              onPress={handleNudge}
+              haptic={false} // the success buzz in handleNudge() replaces the usual tap
+              style={[styles.button, styles.outlineButton]}
+              accessibilityRole="button"
+              accessibilityLabel={nudge.button}
+            >
+              <Text style={styles.outlineText} numberOfLines={1}>
+                {nudge.button}
+              </Text>
+            </PressableScale>
+          </View>
+          <View style={styles.buttonSlot}>
+            <PressableScale
+              onPress={handleInvite}
+              style={[styles.button, styles.primaryButton]}
+              accessibilityRole="button"
+              accessibilityLabel="Invite to a plan"
+            >
+              <Text style={styles.primaryText} numberOfLines={1}>
+                Invite to a plan
+              </Text>
+            </PressableScale>
+          </View>
+        </Animated.View>
+
+        {schedule && (
+          <>
+            <Animated.Text entering={enter(160)} style={styles.sectionTitle}>
+              Tomorrow
+            </Animated.Text>
+            <TomorrowCard blocks={schedule.tomorrow} delay={ROWS_START} />
+
+            <Animated.Text entering={enter(GRID_START - 60)} style={styles.sectionTitle}>
+              Free this week
+            </Animated.Text>
+            <WeekGrid week={schedule.week} delay={GRID_START} />
+          </>
+        )}
+      </Animated.ScrollView>
+
+      {/* The flying copy of the avatar, drawn on top of everything. */}
+      {parking && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.avatar,
+            styles.flyer,
+            { left: parking.left, top: parking.top, backgroundColor: avatar.bg },
+            flyerStyle,
+          ]}
+        >
+          <Text style={[styles.initial, { color: avatar.text }]}>{initial}</Text>
+        </Animated.View>
+      )}
+
+      <Toast toast={toast.current} bottom={islandClearance + space.sm} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1, // no background of its own: see `backdrop`
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: colors.background,
+  },
+  content: {
+    paddingHorizontal: SCREEN_PADDING,
+    gap: space.lg + 2,
+  },
+  backButton: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.pill,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadow.card,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.lg,
+  },
+  avatar: {
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  flyer: {
+    position: 'absolute',
+  },
+  initial: {
+    fontFamily: fonts.extraBold,
+    fontSize: 30,
+  },
+  headerText: {
+    flex: 1,
+    alignItems: 'flex-start',
+    gap: space.xs + 2,
+  },
+  name: {
+    ...type.title,
+  },
+  statusPill: {
+    height: 28,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    justifyContent: 'center',
+    maxWidth: '100%',
+  },
+  statusText: {
+    fontFamily: fonts.bold,
+    fontSize: 14,
+  },
+  buttons: {
+    flexDirection: 'row',
+    gap: space.sm + 2,
+  },
+  buttonSlot: {
+    flex: 1,
+  },
+  button: {
+    height: 52,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: space.xs,
+  },
+  outlineButton: {
+    borderWidth: 1.5,
+    borderColor: colors.hairline,
+  },
+  primaryButton: {
+    backgroundColor: colors.primary,
+  },
+  outlineText: {
+    fontFamily: fonts.bold,
+    fontSize: 16,
+    color: colors.text,
+  },
+  primaryText: {
+    ...type.button,
+  },
+  sectionTitle: {
+    ...type.heading,
+    fontFamily: fonts.extraBold,
+    fontSize: 22,
+    marginTop: space.sm,
+    marginBottom: -space.xs, // sit a little closer to its card
+  },
+});

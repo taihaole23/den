@@ -33,9 +33,9 @@ import { colors, fonts, motion, radius, shadow, space, statusColors, type } from
 import type { StatusKey } from '../theme';
 import { statusIcons, statusLabels } from './statusIcons';
 
-// Which icon each tab uses. Keys are the file names in src/app/(tabs)/.
+// Which icon each tab uses. Keys are the file (or folder) names in src/app/(tabs)/.
 const tabIcons: Record<string, LucideIcon> = {
-  index: House,
+  '(home)': House,
   map: MapPin,
   list: ShoppingBag,
   settings: SlidersHorizontal,
