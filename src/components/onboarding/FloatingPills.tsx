@@ -101,7 +101,7 @@ function FloatingPill({ pill, index, clock }: { pill: PillSpec; index: number; c
   const { bob, drift, sway, start, tilt } = pill;
 
   const floatStyle = useAnimatedStyle(() => {
-    const t = clock.value;
+    const t = 0.67 * clock.value;
     const wave = (w: Wave) => Math.sin((t / w.period) * 2 * Math.PI + w.phase) * w.amount;
     const s = spread.value;
 

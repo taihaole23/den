@@ -1,0 +1,252 @@
+# How den. works (and how we've been building it)
+
+A plain-English guide to the project, for when you come back later and need to
+remember what's going on.
+
+---
+
+## 1. The big picture
+
+den. is a phone app, but right now it's **only the front end** (what you see
+and tap). There is no server or database yet. Everything you see comes from a
+file of fake people and fake data. When you change your status, it changes
+in your phone's memory only, and resets when you reload.
+
+That's on purpose. We build and polish the screens first, then later plug in a
+real backend (Supabase or Firebase) so roommates can see each other for real.
+
+```
+ What exists now                      What comes later
+ ───────────────                      ────────────────
+ Screens + animations   ◄── fake ──   src/data/mock.ts
+                            data
+
+ Screens + animations   ◄── real ──   Supabase / Firebase (server)
+                            data
+```
+
+---
+
+## 2. The tools, and what each one does
+
+| Tool | What it is | Why we use it |
+|---|---|---|
+| **React Native** | A way to write phone apps in JavaScript/TypeScript | One codebase for Android (and iOS later) |
+| **Expo** | A toolkit on top of React Native | Runs the app without Android Studio, handles fonts, haptics, etc. |
+| **Expo Router** | Navigation (moving between screens) | Each file in `src/app/` automatically becomes a screen |
+| **TypeScript** | JavaScript with types (`.ts` / `.tsx` files) | Catches mistakes like typos in names before you run the app |
+| **Reanimated** | Animation library | Smooth fades, slides, scale-on-press |
+| **expo-haptics** | Phone vibration | The little "tap" you feel on buttons |
+| **Git** | Saves snapshots of your code | So you can go back if something breaks |
+
+`package.json` lists every library the app uses. `node_modules/` is where
+they're downloaded to (never edit it, and it isn't saved in git).
+
+---
+
+## 3. The process we follow (the loop)
+
+Every feature has gone through the same small loop:
+
+1. **Pick one small thing.** e.g. "the + bubble menu on Home". Not "the whole Home screen".
+2. **Look at the design.** The screenshots in `design/` are the target.
+3. **Explain first.** Say in plain English what gets built and which files it touches.
+4. **Build it.** New files go in the right folder (see section 4).
+5. **Check it.** Run `npx tsc --noEmit` (type check) and `npx expo lint` (style check).
+6. **You try it.** Run the app (section 7) and click around in the browser.
+7. **Fix what feels wrong.** e.g. "too wobbly" → we switched to smooth, non-bouncy animations.
+8. **Commit.** Save a snapshot in git with a short message.
+
+Then repeat with the next small thing. Your git history is basically a diary of
+this loop:
+
+```
+Set up Expo app with web support
+Add theme, Figtree font, Reanimated and haptics with test screen
+Add Expo Router with floating island tab bar and placeholder screens
+Build Home screen with mock roommates, vibe banner and status card
+Polish home screen header, scrolling and refresh
+Add + bubble menu on home screen
+Add Change Status screen with shared state
+Add roommate detail screen with avatar transition
+Add shared shopping list with check, swipe-to-delete and undo
+Add welcome and profile onboarding screens, ... invite sheet
+```
+
+Notice the order: **foundation first** (theme, fonts, navigation), then one
+screen at a time, each building on what already exists.
+
+---
+
+## 4. Where everything lives (folder map)
+
+```
+den/
+├── HOW-IT-WORKS.md      ← this file
+├── design/              ← the mockup screenshots we're matching
+├── app.json             ← app name, icon, Android package name
+├── package.json         ← list of libraries
+└── src/
+    ├── app/             ← SCREENS. Every file here is a page you can visit.
+    ├── components/      ← REUSABLE PIECES used by screens (buttons, rows, cards)
+    ├── state/           ← SHARED MEMORY that many screens read (my status, the list, the suite)
+    ├── data/mock.ts     ← FAKE DATA (roommates, suite name, invite code)
+    ├── lib/             ← HELPERS (fun copy text, small utilities)
+    └── theme.ts         ← ALL colours, fonts, sizes, radii, animation timings
+```
+
+A simple rule of thumb:
+- **"I want to change what a screen shows"** → `src/app/`
+- **"I want to change how a button/row/card looks everywhere"** → `src/components/`
+- **"I want to change a colour or font size"** → `src/theme.ts`
+- **"I want to change the fake roommates"** → `src/data/mock.ts`
+- **"I want to change the jokey text"** → `src/lib/` (e.g. `statusCopy.ts`)
+
+---
+
+## 5. How screens work (Expo Router)
+
+Expo Router turns **files into screens**. The file path is the address:
+
+| File | Address | Screen |
+|---|---|---|
+| `src/app/(tabs)/(home)/index.tsx` | `/` | Home ("who's home.") |
+| `src/app/(tabs)/(home)/roommate/[id].tsx` | `/roommate/jordan` | A roommate's detail page |
+| `src/app/(tabs)/list.tsx` | `/list` | Shared shopping list |
+| `src/app/(tabs)/map.tsx` | `/map` | Placeholder |
+| `src/app/(tabs)/settings.tsx` | `/settings` | Settings |
+| `src/app/status.tsx` | `/status` | Change Status sheet |
+| `src/app/invite.tsx` | `/invite` | Invite sheet |
+| `src/app/onboarding/...` | `/onboarding/...` | Welcome → Profile → Suite → Invite |
+
+Some special names:
+- **`_layout.tsx`** isn't a screen. It's the "frame" around the screens in that folder.
+  - `src/app/_layout.tsx` is the outermost frame: loads the Figtree font and wraps everything in the shared state.
+  - `src/app/(tabs)/_layout.tsx` puts the floating island tab bar under the four tabs.
+- **Folders in `( )`** like `(tabs)` are just for grouping. They don't appear in the address.
+- **`[id]`** means "fill in anything here". `/roommate/jordan` opens that file with `id = "jordan"`.
+
+To move between screens the code uses `router.push('/status')` (go forward, "back"
+returns you) or `router.replace('/')` (swap, no going back, used when finishing onboarding).
+
+**Sheets** (Change Status, Invite) are see-through screens laid over the tabs;
+the screen draws its own white sheet that slides up.
+
+---
+
+## 6. How data flows (state)
+
+**State** = data that can change while the app is open (my status, the
+shopping list).
+
+The problem: many screens need the same data. My status shows on the Home card
+*and* in the black centre button *and* on the Change Status screen. If each kept
+its own copy they'd get out of sync.
+
+The fix is **React Context**: one shared copy at the top of the app, and any
+screen can read or change it.
+
+```
+src/app/_layout.tsx
+  └── SuiteProvider          (suite name, invite code)
+       └── MyStatusProvider  (my name, colour, status)
+            └── ShoppingListProvider  (the list items)
+                 └── all the screens
+```
+
+In a screen it looks like this:
+
+```tsx
+const { me, updateMyStatus } = useMyStatus();   // read + get the "change it" function
+```
+
+When `updateMyStatus(...)` runs, React automatically redraws every screen that
+uses `me`. That's why tapping "Sleeping" on the status sheet instantly updates
+the Home card and the centre button.
+
+**Why this matters for later:** when we add a backend, we'll only change the
+files in `src/state/` (e.g. `updateMyStatus` also sends to the server). The
+screens won't need to change.
+
+---
+
+## 7. How to run the app
+
+In the VS Code terminal, inside the `den` folder:
+
+```bash
+npx expo start --web
+```
+
+Then open the `localhost` link it prints in your browser. This is how you've
+mostly been testing.
+
+- Save a file → the browser updates on its own (usually).
+- If something looks stale or weird, stop it (`Ctrl+C`) and start again.
+- On a phone: run `npx expo start`, then scan the QR code with the **Expo Go** app.
+  Haptics only work on a real phone, not the browser.
+
+Checks to run before calling something "done":
+
+```bash
+npx tsc --noEmit     # type check: no output = no errors
+npx expo lint        # code style check
+```
+
+---
+
+## 8. Animation rules we settled on
+
+- **Smooth, not bouncy.** We use `withTiming` (eased) instead of `withSpring` (wobbly). You preferred calm.
+- **Quick:** 150–300ms. Timings live in `theme.ts` under `motion`.
+- **Buttons shrink a bit when pressed** → that's `PressableScale` in `src/components/`. Use it for anything tappable.
+- **Screens fade/slide in** when opened.
+- **Web quirks:** in the browser, animations share time with everything else, so heavy work at the same moment can make them stutter. That's why tabs are all built at startup (`lazy: false`). Usually, though, a glitch has turned out to be our code, not "just the web".
+
+---
+
+## 9. Git: saving your progress
+
+After each working step:
+
+```bash
+git add .
+git commit -m "Add <the thing you built>"
+```
+
+- A **commit** is a save point. If you break something, you can go back.
+- Write messages as "Add X" / "Fix Y" / "Polish Z", describing what changed.
+- Commit *working* code. If it's half-done and broken, finish or undo first.
+- `git status` shows what's changed since the last commit.
+- `git log --oneline` shows your history.
+
+---
+
+## 10. How to describe the next thing
+
+Things that work well:
+- "Build the **[screen name]** from `design/[screenshot].png`."
+- "On the Home screen, the **[thing]** feels **[too slow / too bouncy / too small]**."
+- "I'm seeing **[what you see]** when I **[what you did]**." (Describe, don't diagnose.)
+- "Explain what **[file]** does."
+
+---
+
+## 11. What's done and what's next
+
+**Done (with fake data):**
+- Theme, fonts, island tab bar
+- Home: roommates, vibe banner, my status card, + menu, pull to refresh
+- Change Status sheet
+- Roommate detail (schedule + weekly free grid)
+- Shared shopping list (check off, swipe to delete, undo)
+- Onboarding: Welcome → Profile → Find/start a suite → Invite
+- Invite sheet (code, QR, share link)
+
+**Not yet:**
+- Map tab (placeholder)
+- Plans (dinner night, movie night)
+- A real backend so roommates actually see each other. **This is a big, hard-to-undo
+  choice** (Supabase vs Firebase), so we'll stop and compare them before starting.
+- Real sign-in (Google / email buttons don't do anything real yet)
+- Building an installable Android app (EAS Build)
