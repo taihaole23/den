@@ -7,8 +7,8 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 |---|---|---|
 | 0 | Dashboard tour, `.env.local`, email sign-in on | ✅ done |
 | 1 | Database file (`supabase/migrations/0001_init.sql`, `0002_lock_rls_auto_enable.sql`) | ✅ done |
-| 2 | Prove the RLS rules work in the SQL Editor | 👉 next |
-| 3 | Connect the app (`src/lib/supabase.ts`) | not started |
+| 2 | Prove the RLS rules work in the SQL Editor | ✅ done |
+| 3 | Connect the app (`src/lib/supabase.ts`) | 👉 built, your test |
 | 4 | Sign in with email code | not started |
 | 4b | Custom SMTP (before real roommates) | not started |
 | 5 | Save the profile | not started |
@@ -236,14 +236,25 @@ dashboard's **SQL Editor** and run it. Keeping it as a file in git means we alwa
 the database looks like.
 *Test:* Table Editor shows 5 tables, each with "RLS enabled"; Security Advisor shows no warnings.
 
-**Step 2 — Prove the bouncer works, before any app code. 👉 Next.** In the SQL Editor, pretend to be two
+**Step 2 — Prove the bouncer works, before any app code. ✅ Done 2026-12-04** (every check PASS, including one you added). In the SQL Editor, pretend to be two
 different users in two different suites and check each sees only their own. If this fails, we stop here.
 Script: `supabase/tests/rls_check.sql` (paste, run, every line must say PASS).
 
-**Step 3 — Connect the app.** Install `@supabase/supabase-js` plus whatever session-storage package
-the current Supabase Expo guide recommends (I'll check, not guess). Create `src/lib/supabase.ts` that
-makes one shared client from the `.env.local` values.
-*Test:* app still runs exactly as before, no errors.
+**Step 3 — Connect the app. 👉 Built, waiting for your test.** Installed `@supabase/supabase-js` and
+`@react-native-async-storage/async-storage` (the pair the Supabase Expo tutorial installs, checked 2026-12-04).
+`src/lib/supabase.ts` makes one shared client from the `.env.local` values.
+- **Session storage: AsyncStorage** (Supabase's default for Expo). On Android it's the app's private
+  storage, which other apps can't read. On web it's the browser's localStorage, so it works in the
+  browser view too. The docs also offer an encrypted option (`LargeSecureStore`: `expo-secure-store` +
+  `aes-js` + `react-native-get-random-values`). We skipped it for now because it doesn't work on web and
+  the docs warn that hand-modified crypto code is easy to get subtly wrong. Revisit before a public release.
+  Switching later is easy: everyone just signs in once more.
+- No `react-native-url-polyfill`: Expo already installs `URL` itself (`expo/src/winter`).
+- `AppState` listener: start/stop the token auto-refresh when the app is opened/backgrounded
+  (phone only), as the `supabase-js` docs comment recommends.
+- Temporary `checkSupabaseConnection()` (called from `src/app/_layout.tsx` in dev). Remove in Step 4.
+*Test:* app runs exactly as before. Console shows `[den] Supabase connected ✅`. (Checked from the terminal:
+signed-out requests get `permission denied` on all 5 tables and on `join_suite`.)
 
 **Step 4 — Sign in with email** on the Welcome screen (`src/app/onboarding/index.tsx`), a
 one-time code sent to your inbox. *Test:* you get an email, enter the code, and you're signed in.

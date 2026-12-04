@@ -91,7 +91,7 @@ den/
     ├── components/      ← REUSABLE PIECES used by screens (buttons, rows, cards)
     ├── state/           ← SHARED MEMORY that many screens read (my status, the list, the suite)
     ├── data/mock.ts     ← FAKE DATA (roommates, suite name, invite code)
-    ├── lib/             ← HELPERS (fun copy text, small utilities)
+    ├── lib/             ← HELPERS (fun copy text, small utilities, the Supabase connection)
     └── theme.ts         ← ALL colours, fonts, sizes, radii, animation timings
 ```
 
@@ -277,4 +277,14 @@ for each. It then undoes everything, so no test data is left behind.
 - **RLS policies** decide which *rows*: basically "only your own stuff, or your suite's".
 - Joining or creating a suite only happens through `create_suite` / `join_suite`, so nobody
   can add themselves to someone else's suite.
+
+**How the app connects: `src/lib/supabase.ts`.** One shared Supabase "client" that every part of
+the app imports. It reads the URL and publishable key from `.env.local`, so after editing that file
+restart Expo with `npx expo start -c`.
+- **Staying signed in:** the login "session" is saved with **AsyncStorage**, the app's own private
+  storage on the phone (localStorage in the browser). That's why you won't have to sign in every time.
+- **Fresh tokens:** the login token is short-lived. The client quietly swaps it for a new one while
+  the app is open, and pauses that when the app goes to the background.
+- **Dev check (temporary):** in dev, the app asks for `profiles` while signed out on launch. The
+  database should refuse, and the console says `[den] Supabase connected ✅`.
 
