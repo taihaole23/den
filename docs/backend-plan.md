@@ -1,0 +1,290 @@
+# den. × Supabase — backend plan
+
+Supabase project: `den-dev`. Plan approved 2026-12-03.
+
+## Progress
+| step | what | status |
+|---|---|---|
+| 0 | Dashboard tour, `.env.local`, email sign-in on | ✅ done |
+| 1 | Database file (`supabase/migrations/0001_init.sql`) | 👉 next |
+| 2 | Prove the RLS rules work in the SQL Editor | not started |
+| 3 | Connect the app (`src/lib/supabase.ts`) | not started |
+| 4 | Sign in with email code | not started |
+| 4b | Custom SMTP (before real roommates) | not started |
+| 5 | Save the profile | not started |
+| 6 | Create / join a suite | not started |
+| 7 | Real Home screen | not started |
+| 8 | Real status changes | not started |
+| 8b | Expired-status look | not started |
+| 9 | Real shopping list | not started |
+| 10 | Live updates (Realtime) | not started |
+
+## Context
+Right now everything in den. is fake: `src/data/mock.ts` holds the suite, roommates and list, and three
+"state" files (`src/state/MyStatus.tsx`, `Suite.tsx`, `ShoppingList.tsx`) keep changes in memory only.
+Close the app and it's all gone, and your roommates never see your status. We're connecting the
+`den-dev` Supabase project so data is real, shared, and **only visible to the people in your suite**.
+The good news: the screens were built so they only talk to those state files. Most of the work happens
+inside those files, and the screens barely change.
+
+---
+
+## 1. What Supabase is (beginner version)
+- **A database in the cloud.** It's Postgres, a very common database. Think of it as a set of
+  spreadsheets (called *tables*) living on a server instead of on your phone.
+- **Sign-in built in ("Auth").** It handles accounts (email, Google). Each person gets a
+  permanent ID (a long random string called a UUID), and the database always knows *who* is asking.
+- **An automatic API.** The app doesn't need its own server. It talks straight to the database
+  using the `supabase-js` library: "give me my suite's list items", "set my status to sleeping".
+- **Live updates ("Realtime").** The app can subscribe to changes, so when Jordan goes to sleep,
+  your Home screen updates without refreshing.
+- **The catch:** since the app talks *straight* to the database, the database itself has to be the
+  bouncer. That's what Row Level Security (section 3) is for.
+
+---
+
+## 2. The tables
+
+Everything uses UUIDs for IDs. "auth.users" is Supabase's own hidden table of accounts; our tables
+point at it.
+
+### `profiles`: one row per person
+| column | type | what it's for |
+|---|---|---|
+| `id` | uuid, primary key, references `auth.users` | Same ID as the person's login. One profile per account. |
+| `name` | text, 1–30 characters | Shown on Home, the list ("added by"), invites. |
+| `color` | text, must be one of the avatar colour keys (butter, lavender, mint, pink, grey…) | Avatar colour picked in onboarding. |
+| `created_at` | timestamp, set automatically | Bookkeeping. |
+
+### `suites`: one row per suite
+| column | type | what it's for |
+|---|---|---|
+| `id` | uuid, primary key | The suite's internal ID. |
+| `name` | text, 1–40 characters | "Suite 4B". |
+| `code` | text, 6 characters, **unique** | The invite code (e.g. `K7Q2MX`). Made by the database, not the app, so it can't clash. Uses letters/numbers that don't look alike (no 0/O, 1/I). |
+| `created_by` | uuid → profiles, **optional**, `on delete set null` | Who started it (history only). If that account is deleted this becomes empty, and the suite carries on. Ownership lives in `suite_members.role`, not here. |
+| `created_at` | timestamp | Bookkeeping. |
+
+### `suite_members`: who belongs to which suite
+| column | type | what it's for |
+|---|---|---|
+| `suite_id` | uuid → suites | Which suite. |
+| `user_id` | uuid → profiles, **unique** | Which person. Unique = **one suite per person** (see decision below). |
+| `role` | text, `'owner'` or `'member'`, default `'member'` | Who runs the suite. `create_suite` makes the creator `owner`. Nobody can change roles from the app (no UPDATE grant). Later, "remove member" and "regenerate code" will check for `owner`. |
+| `joined_at` | timestamp | Order people on Home, and decides who inherits ownership. |
+| primary key | (`suite_id`, `user_id`) | Can't join the same suite twice. |
+| extra rule | at most one `owner` per suite (a "partial unique index") | The database itself refuses a second owner. |
+
+**Passing ownership on (change 2).** A database *trigger* (code that runs automatically when a row
+changes) runs whenever a `suite_members` row is deleted. That happens when someone leaves *and* when
+their account is deleted, because the delete cascades down from `auth.users` → `profiles` → `suite_members`.
+If the departing person was the owner, the trigger promotes the remaining member with the earliest `joined_at`
+(ties broken by ID, so it's always predictable). If **nobody is left**, the suite and its list are deleted
+so an empty suite with a working invite code doesn't hang around. Separately, `suites.created_by` is
+set to empty by `on delete set null`, so nothing breaks.
+
+This "joining table" is the heart of the security rules: *"are you and this row in the same suite?"*
+is always answered by looking here.
+
+### `statuses`: each person's current status (one row per person, overwritten on change)
+| column | type | what it's for |
+|---|---|---|
+| `user_id` | uuid, primary key → profiles | Whose status. Primary key = only one current status each. |
+| `status` | text, must be one of `home, sleeping, studying, guests, out, hang` | Matches `StatusKey` in `src/theme.ts`. The database refuses anything else. |
+| `ends_at` | timestamp, optional | "until 11:00 pm". We store the real time and let the app write the friendly words (`noteFor` in `src/lib/statusCopy.ts` already does this). Empty = no end time. |
+| `note` | text, optional, max 60 characters | Free text like "2 friends over". |
+| `updated_at` | timestamp | "since 8:40 pm", and lets Realtime/refresh know what's newest. |
+
+What `ends_at` gets set to: 30 min / 1 hour → now + that; **Tonight → 9:00 am the next morning**;
+Custom → empty for now (until there's a time picker).
+
+**Expired statuses (change 3).** Nothing is deleted. The app compares `ends_at` with the clock
+when drawing the screen. A status counts as **expired** when `ends_at` has passed, **or** when
+there's no `ends_at` and `updated_at` is more than 12 hours old (so "custom" can't stay "current" forever).
+A small `useNow()` hook re-draws Home once a minute, so things expire without you refreshing.
+Proposed look on Home (matches the design rules: colour only where it means something):
+- **Roommate row:** the pill switches to the neutral "Out" greys (`#ECEDEF` / `#50535B`) with a
+  *hollow* dot outlined in the old status colour. Name stays black, note line goes muted.
+- **Copy:** "was studying · ended 11:00 pm", or for the 12-hour case "last seen studying · 14h ago".
+- **Order:** expired people sort below everyone with a current status, and don't count in the
+  "who's home" banner (`VibeBanner`).
+- **My own card:** "your status ran out. still studying?" with two pills: **still** (one tap, same
+  status, fresh time) and **change** (opens the status screen). The centre island button shows a hollow dot.
+- **Motion:** fade from colour to grey over ~250 ms with eased timing (no bounce, which is reserved for
+  *setting* a status).
+
+Why not put status inside `profiles`? Status changes many times a day, profile almost never. Keeping
+them apart makes the live-update subscription tidy (we listen to `statuses` only).
+
+### `shopping_items`: the shared list
+| column | type | what it's for |
+|---|---|---|
+| `id` | uuid, primary key | Item ID. |
+| `suite_id` | uuid → suites | Which suite's list. **Every item belongs to exactly one suite.** |
+| `name` | text, 1–80 characters | "Dish soap". |
+| `added_by` | uuid → profiles, defaults to whoever is signed in | "added by Sam". |
+| `done` | boolean, default false | Need vs Got it. |
+| `done_at` | timestamp, optional | Sorting the Got-it section (newest on top). |
+| `created_at` | timestamp | Sorting the Need section (newest on top). |
+
+Not in this round: schedules / week grid and plans. They stay as fake data and get their own tables later.
+
+**Deleting:** if a suite is deleted, its members and list items go with it ("on delete cascade").
+If an account is deleted, its profile, status and membership go too.
+
+---
+
+## 3. Row Level Security (RLS), the bouncer
+
+**The idea:** RLS is a rule attached to each table that the database checks on *every single row*,
+for *every request*. If the rule says no, that row simply doesn't exist as far as that person
+is concerned. It doesn't matter what the app code asks for, or whether someone pulls the key out of the app
+and writes their own requests. The database itself is enforcing it.
+
+You turned on "RLS on new tables" ✅. With RLS on and **no rules**, nobody can read anything. So we
+start from "locked" and open exactly the doors we need.
+
+**Two layers, because you turned off automatic API access** (also good):
+1. **GRANT**: "is this kind of user allowed to touch this table *at all*?" We grant only to the
+   `authenticated` role (signed-in users). We grant **nothing** to `anon` (not signed in), so a
+   stranger with the app key can't even try.
+2. **RLS policy**: "...and *which rows*?" That's the suite rules below.
+
+Both must say yes. If we forget a GRANT, you get a "permission denied" error (safe, just annoying).
+If we forget a policy, you get no rows (also safe).
+
+### A helper the rules share
+`private.my_suite_id()` returns the suite ID of whoever is asking (or nothing).
+It lives in a `private` schema the API can't see, and runs with elevated rights (`security definer`)
+only so it can read `suite_members` without the rule checking itself in a loop. It can only ever answer
+about *you* (it uses `auth.uid()`, the signed-in person's ID, which can't be faked from the app).
+
+### The exact rules
+| table | read (SELECT) | add (INSERT) | change (UPDATE) | delete |
+|---|---|---|---|---|
+| `profiles` | me, **or** anyone in my suite | only my own row (`id = auth.uid()`) | only my own row; only `name`, `color` | nobody |
+| `suites` | only the suite I'm in | nobody directly (via `create_suite`) | only `name`, only if I'm a member | nobody (for now) |
+| `suite_members` | rows of my suite | nobody directly (via `create_suite` / `join_suite`) | nobody | only my own row (= leave suite) |
+| `statuses` | mine, or anyone in my suite | only my own row | only my own row; `status`, `ends_at`, `note` | nobody |
+| `shopping_items` | items whose `suite_id` is my suite | only into my suite, and `added_by` must be me | items in my suite; only `name`, `done`, `done_at` | items in my suite |
+
+"Only these columns" is done with a column-level GRANT, e.g. `grant update (name, done, done_at) on shopping_items to authenticated`.
+That stops sneaky stuff like moving an item into another suite or claiming someone else added it.
+
+### Why joining/creating a suite goes through two special functions
+Problem: to join by code you'd need to look up a suite you *can't see yet* (you're not a member).
+And if we let people insert into `suite_members` directly, someone could insert themselves into
+*any* suite ID. So instead we write two small database functions the app calls by name:
+- **`create_suite(name)`**: makes the suite, generates a unique code, adds you as a member, returns
+  the suite. All in one step, so you can't end up with a half-made suite.
+- **`join_suite(code)`**: finds the suite with that exact code and adds you. Returns nothing
+  useful if the code is wrong, so it can't be used to browse other suites. Refuses if you're already
+  in a suite or the suite is full (cap of 8 people).
+
+These are the only ways into `suite_members`, which is why that table has no INSERT rule.
+
+**One honest limit:** anyone who learns your invite code can join. That's how invite codes work.
+6 characters from 31 symbols is ~887 million combinations, so guessing is impractical, but later
+we can add "regenerate code" and a rate limit.
+
+---
+
+## 4. The keys: which goes in the app, which never leaves the dashboard
+Dashboard → **Project Settings → API Keys** (Supabase renamed these in 2025; I'll confirm the
+exact menu names against the docs with you when we get there).
+
+| What | Looks like | Where it goes |
+|---|---|---|
+| **Project URL** | `https://xxxx.supabase.co` | ✅ In the app. |
+| **Publishable key** (older projects call it the **`anon` key**) | `sb_publishable_…` | ✅ In the app. It's *meant* to be public: anyone can dig it out of an installed app. It only lets people knock on the door. RLS decides what they get, which is why section 3 matters so much. |
+| **Secret key** (older name: **`service_role` key**) | `sb_secret_…` | ❌ **Never.** Not in the app, not in git, not in a chat message (including to me), not in a screenshot. It **skips RLS entirely**, so it's a master key to every suite. |
+| **Database password** (set when you made the project) | | ❌ Never. Same deal. |
+
+Where they live in the repo: a file called **`.env.local`** at the project root:
+```
+EXPO_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
+EXPO_PUBLIC_SUPABASE_KEY=sb_publishable_...
+```
+Your `.gitignore` already ignores `.env*.local` (checked), so it won't be committed. The
+`EXPO_PUBLIC_` prefix tells Expo "bake this into the app", so **only ever put the publishable key
+behind that prefix**. If a secret key ever leaks: rotate it in the dashboard immediately.
+
+---
+
+## 5. The steps, in order (one small thing each, test, commit, then the next)
+
+**Step 0 — Dashboard tour (no code). ✅ Done.** Find the URL + publishable key, paste them into `.env.local`
+yourself. Turn on Email sign-in under Authentication → Sign In / Providers. (Google sign-in on Android
+needs extra Google Cloud setup, so it comes later as its own step.)
+
+**Email limits while testing (change 4, from the Supabase docs as of today).** With the built-in
+email sender:
+- **2 auth emails per hour for the whole project** (Supabase says this "can change without notice").
+- **Only addresses on your Supabase team get mail.** Anyone else gets the error "Email address not
+  authorized". For a second test account, invite your second email address to your organization under
+  **Organization settings → Team**.
+- **60 seconds** minimum between codes for the same address.
+- It's best-effort, meant for testing, and has no delivery guarantee.
+→ So: test sign-in sparingly (stay signed in rather than signing out over and over), and **before any
+real roommate signs up we must set up custom SMTP** (e.g. Resend or Postmark), which starts at 30/hour
+and is adjustable under **Authentication → Rate Limits**. I've added this as Step 4b.
+
+**Step 1 — The database (SQL only). 👉 Next.** I write `supabase/migrations/0001_init.sql` in the repo
+containing: the 5 tables, constraints, the `private.my_suite_id()` helper, `create_suite` /
+`join_suite`, GRANTs, and every RLS policy from section 3. You read it with me, then paste it into the
+dashboard's **SQL Editor** and run it. Keeping it as a file in git means we always know exactly what
+the database looks like.
+*Test:* Table Editor shows 5 tables, each with "RLS enabled"; Security Advisor shows no warnings.
+
+**Step 2 — Prove the bouncer works, before any app code.** In the SQL Editor, pretend to be two
+different users in two different suites and check each sees only their own. If this fails, we stop here.
+
+**Step 3 — Connect the app.** Install `@supabase/supabase-js` plus whatever session-storage package
+the current Supabase Expo guide recommends (I'll check, not guess). Create `src/lib/supabase.ts` that
+makes one shared client from the `.env.local` values.
+*Test:* app still runs exactly as before, no errors.
+
+**Step 4 — Sign in with email** on the Welcome screen (`src/app/onboarding/index.tsx`), a
+one-time code sent to your inbox. *Test:* you get an email, enter the code, and you're signed in.
+
+**Step 4b — Custom SMTP (before real roommates).** Can wait until the app's ready to share.
+
+**Step 5 — Save the profile** (`src/app/onboarding/profile.tsx` → `updateProfile` in
+`src/state/MyStatus.tsx`). *Test:* row appears in `profiles` in the Table Editor.
+
+**Step 6 — Create / join a suite** (`name-suite.tsx`, `suite.tsx`, `src/state/Suite.tsx` calls
+`create_suite` / `join_suite`). Invite screens show the real code. *Test:* second account (a second
+email) joins with the code.
+
+**Step 7 — Real Home screen.** Load suite members + profiles + statuses, replacing `roommates` from
+`mock.ts`. `refreshSuite()` (pull-to-refresh) does a real fetch. *Test:* both accounts appear.
+
+**Step 8 — Real status changes** (`updateMyStatus` saves to `statuses` with `ends_at`). *Test:* change on one,
+pull to refresh on the other.
+
+**Step 8b — Expired look** (the change-3 design above). *Test:* set a 30-min status, temporarily
+set `ends_at` to the past in the Table Editor, and watch it fade to grey within a minute.
+
+**Step 9 — Real shopping list** (`src/state/ShoppingList.tsx`: add / toggle / delete / undo write to
+`shopping_items`). Keeps the instant-feeling animations by updating the screen first, then saving
+("optimistic update"); if the save fails, it rolls back and shows a toast.
+
+**Step 10 — Live updates** with Realtime on `statuses` and `shopping_items` (Realtime respects RLS,
+so you still only hear about your own suite).
+
+Each step: I explain first, you run it, I tell you what you should see, you commit, and
+`HOW-IT-WORKS.md` gets a "Backend" section updated as we go.
+
+## Decisions I've assumed (tell me if you disagree, these are hard to undo later)
+- **One suite per person.** Simpler rules and screens. Allowing several later means a migration.
+- **Suite cap of 8.**
+- **Email code first, Google later.**
+- **Status is "current only"** (no history kept).
+
+## Verification (overall)
+- Step 2 SQL checks: user A cannot see suite B's members, statuses, or list items, and cannot insert into suite B.
+- Step 2 ownership checks: deleting the owner's test user promotes the longest-standing member and leaves
+  `created_by` empty. Deleting the last member removes the suite. A member can't make themselves owner.
+- Two real accounts in two different suites on two devices/browsers: each sees only their own suite.
+- Dashboard **Advisors → Security** shows no "RLS disabled" or "exposed" warnings.
+- `git status` never shows `.env.local`.
