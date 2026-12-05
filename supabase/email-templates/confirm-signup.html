@@ -5,49 +5,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta name="supported-color-schemes" content="light">
-<title>Your den. code</title>
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;600;700;800&display=swap" rel="stylesheet">
+<title>Welcome to den.</title>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700&display=swap" rel="stylesheet">
 </head>
-<body style="margin:0;padding:0;background-color:#F2F3F5;">
-<!-- Inbox preview text (hidden in the email itself) -->
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;">Your den. code is {{ .Token }}&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F2F3F5;">
-<tr><td align="center" style="padding:40px 16px;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:440px;font-family:'Figtree',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<body style="margin:0;padding:0;background-color:#FFFFFF;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">Your code is {{ .Token }}&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td style="padding:48px 28px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:440px;font-family:'Figtree',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111114;">
 
-    <!-- Wordmark: "den" + a green status dot for the period -->
-    <tr><td style="padding:0 8px 20px 8px;">
-      <span style="font-size:30px;line-height:34px;font-weight:800;letter-spacing:-0.9px;color:#111114;">den</span><span style="display:inline-block;width:10px;height:10px;border-radius:999px;background-color:#3DBE6A;margin-left:2px;"></span>
-    </td></tr>
+  <tr><td style="font-size:30px;line-height:34px;font-weight:700;letter-spacing:-0.9px;padding-bottom:36px;">
+    den<span style="color:#3DBE6A;">.</span>
+  </td></tr>
 
-    <!-- Card -->
-    <tr><td style="background-color:#FFFFFF;border-radius:30px;padding:32px 28px;box-shadow:0 4px 16px rgba(17,17,20,0.06);">
-      <h1 style="margin:0 0 8px 0;font-size:32px;line-height:36px;font-weight:800;letter-spacing:-0.8px;color:#111114;">welcome to den.</h1>
-      <p style="margin:0 0 24px 0;font-size:17px;line-height:24px;font-weight:500;color:#6B6E76;">Here&rsquo;s your code to finish signing up.</p>
+  <tr><td style="padding-bottom:16px;">
+    <span style="display:inline-block;padding:6px 12px;border-radius:999px;background-color:#E3F6E8;color:#1E7A3C;font-size:13px;line-height:16px;font-weight:700;"><span style="color:#3DBE6A;">&#9679;</span>&nbsp;new face at the door</span>
+  </td></tr>
 
-      <!-- The code, in a pill like the app's code box -->
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-        <tr><td align="center" style="background-color:#F2F3F5;border-radius:999px;padding:18px 12px;">
-          <span style="font-size:36px;line-height:40px;font-weight:800;letter-spacing:10px;padding-left:10px;color:#111114;-webkit-user-select:all;user-select:all;">{{ .Token }}</span>
-        </td></tr>
-      </table>
+  <tr><td style="font-size:16px;line-height:24px;font-weight:500;color:#45474E;padding-bottom:20px;">
+    Welcome in. Here's your code to finish signing up:
+  </td></tr>
 
-      <p style="margin:20px 0 0 0;font-size:15px;line-height:22px;font-weight:500;color:#6B6E76;text-align:center;">It works once, for the next hour.</p>
-    </td></tr>
+  <tr><td style="font-size:44px;line-height:48px;font-weight:700;letter-spacing:6px;padding-bottom:20px;-webkit-user-select:all;user-select:all;">
+    {{ .Token }}<span style="color:#3DBE6A;">.</span>
+  </td></tr>
 
-    <!-- Status pills, like the welcome screen -->
-    <tr><td align="center" style="padding:28px 8px 0 8px;">
-      <span style="display:inline-block;margin:0 3px 6px 3px;padding:6px 12px;border-radius:999px;background-color:#E3F6E8;color:#1E7A3C;font-size:13px;line-height:16px;font-weight:700;"><span style="color:#3DBE6A;">&#9679;</span>&nbsp;home</span>
-      <span style="display:inline-block;margin:0 3px 6px 3px;padding:6px 12px;border-radius:999px;background-color:#FFF1D6;color:#8A5200;font-size:13px;line-height:16px;font-weight:700;"><span style="color:#F5B342;">&#9679;</span>&nbsp;studying</span>
-      <span style="display:inline-block;margin:0 3px 6px 3px;padding:6px 12px;border-radius:999px;background-color:#FFE6E0;color:#B8391F;font-size:13px;line-height:16px;font-weight:700;"><span style="color:#FF7A59;">&#9679;</span>&nbsp;down to hang</span>
-    </td></tr>
+  <tr><td style="font-size:14px;line-height:21px;font-weight:500;color:#6B6E76;padding-bottom:40px;">
+    expires in an hour.
+  </td></tr>
 
-    <!-- Footer -->
-    <tr><td align="center" style="padding:14px 24px 0 24px;">
-      <p style="margin:0;font-size:13px;line-height:19px;font-weight:500;color:#6B6E76;">den. &middot; your suite, in sync.<br>Didn't ask for this? You can ignore it. Someone probably typed your email by mistake.</p>
-    </td></tr>
+  <tr><td style="border-top:1px solid #ECEDEF;padding-top:20px;font-size:13px;line-height:20px;color:#9A9DA5;">
+    Didn't sign up? Ignore this and no account is made.
+  </td></tr>
 
-  </table>
+</table>
 </td></tr>
 </table>
 </body>
