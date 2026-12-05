@@ -25,7 +25,7 @@ import { PressableScale } from '../../components/PressableScale';
 import { Toast, useToast } from '../../components/Toast';
 import { getRoommate } from '../../data/mock';
 import type { Person } from '../../data/mock';
-import { useMyStatus } from '../../state/MyStatus';
+import { useMyProfile } from '../../state/MyStatus';
 import { useShoppingList } from '../../state/ShoppingList';
 import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../../theme';
 
@@ -94,7 +94,7 @@ export default function ListScreen() {
 // ─── Everything that scrolls ─────────────────────────────────────────────────
 function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
   const { items, addItem, toggleItem, consumeInputFocus } = useShoppingList();
-  const { me } = useMyStatus();
+  const { me } = useMyProfile();
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);

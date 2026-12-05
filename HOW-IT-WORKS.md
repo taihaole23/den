@@ -161,7 +161,13 @@ In a screen it looks like this:
 
 ```tsx
 const { me, updateMyStatus } = useMyStatus();   // read + get the "change it" function
+const { me } = useMyProfile();                  // just my name + colour
 ```
+
+**Two hooks for "me", on purpose.** Every screen that reads a context re-draws whenever anything
+in it changes. My status changes often, my name hardly ever. So screens that only need my name and
+colour (the List, invite sheets, onboarding) use `useMyProfile()`, and don't re-draw (the List's
+every row!) each time my status changes. Only Home, the island and the status sheet use `useMyStatus()`.
 
 When `updateMyStatus(...)` runs, React automatically redraws every screen that
 uses `me`. That's why tapping "Sleeping" on the status sheet instantly updates
@@ -257,6 +263,9 @@ Things that work well:
 - **Real** Leave suite (Settings → Account)
 - **Real** status changes: yours is saved to Supabase (roommates see it when they refresh)
 - Invite sheet (code, QR, share link)
+
+**Built but not checked yet (not committed):**
+- "Your status ran out" card: keep going for 30 min / 1 hour / 2 hours / a custom time (Step 8b)
 
 **Not yet:**
 - Map tab (placeholder)
@@ -459,3 +468,34 @@ restart Expo with `npx expo start -c`.
 - A copy is kept on the device (`den.myStatus`), so your card is right the moment the app opens.
 - *Test it:* "Pretend I'm offline", then change your status: it changes, then bounces back with the toast.
 
+**When my status runs out (Step 8b, built but not checked yet).** Matches `design/Status ran out — still studying@2x.png`.
+- `describeStatus` now also says *when* it ran out (`endedAt`): the end time, or 12 hours after it was set.
+- My card (`src/components/home/MyStatusCard.tsx`) has two looks. Once my status runs out it shows
+  `RanOutContent.tsx`: a hollow ring in the old colour, "your status ran out at 11:00 pm",
+  "still studying?", and **keep going for** 30 min / 1 hour / 2 hours / Custom.
+- Tapping a time calls `extendMyStatus(until)`: the same status, ending that long from *now*, saved
+  with Step 8's instant-save-then-roll-back. Failed → back to the ran-out card with the toast.
+- **Custom** opens a row inside the card: − / "until 11:45 pm" / + (15 minutes a step, at least 15
+  minutes away, at most a day) and **Set**. Tap Custom again to close it.
+- That − / + pill is one shared piece, `src/components/TimeStepper.tsx` (dark on the card, light on the
+  sheet). Its limits (15-minute steps, soonest, latest, starting ~1 hour away) are the numbers at its top.
+- **Custom on the Change status sheet works now too.** Tapping it glides open the same pill under the time
+  pills, and the sentence reads "I'm studying **until 11:45 pm**". Update status saves that exact time
+  (`updateMyStatus` takes an `until`). Reopen the sheet and it starts on the time you picked last.
+  Before this, Custom saved no end time at all, so it just ran out after 12 hours.
+- **Type your own time** (in both places): the time is shown as boxes, "until [ 9 ] : [ 30 ] [pm]".
+  Tap the hour and type; 3–9 (or any two digits, or a ":") hops you to the minutes by itself. 1 and 2
+  wait, since they could become 11 or 21. Typing a 24-hour hour like 21 sets pm for you. Tap am/pm to flip it.
+  The time updates as you type; anything unreadable goes back to the last good time when you leave the box.
+- `src/lib/typedTime.ts` (`readTimeBoxes`) turns the boxes into a time, always the *next* time that clock
+  time comes round, so it's never in the past (at 11 pm, 1:00 am means tonight).
+- **Doing something else** opens the Change status sheet. It already starts on your current status,
+  which is the one that ran out.
+- **No snapping:** the old content fades out, the card's height glides to fit (`src/components/AutoHeight.tsx`),
+  and the new content fades in. AutoHeight measures what's inside and animates the box's height
+  itself, because Reanimated's ready-made layout animation stretches the content on the web.
+- Words live in `ranOutCopy` (`statusCopy.ts`). Change the quick-pick times there too (`options`).
+- The island keeps a solid dot when it's run out, like the design (the plan had suggested a hollow one).
+- *Test it:* set a 30 min status, then in Supabase's Table Editor change your `ends_at` in `statuses` to a
+  minute ago, then reload the app (pull-to-refresh only re-checks roommates). Or set a 30 min status and wait:
+  within a minute of it ending, the card turns into "still studying?" on its own.

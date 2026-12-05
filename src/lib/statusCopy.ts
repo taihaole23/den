@@ -38,7 +38,7 @@ export const durations: { key: DurationKey; chip: string; lead: string; word: st
   { key: '30m', chip: '30 min', lead: 'for', word: '30 min' },
   { key: '1h', chip: '1 hour', lead: 'for', word: 'an hour' },
   { key: 'tonight', chip: 'Tonight', lead: 'for', word: 'the night' },
-  // A real time picker for Custom comes in a later step.
+  // Custom's lead/word are only a fallback: the sheet says "until 11:45 pm" with the picked time.
   { key: 'custom', chip: 'Custom', lead: 'for', word: 'a while' },
 ];
 
@@ -49,6 +49,31 @@ export const noStatusCopy = {
   lead: (name: string) => `${name}, what's up?`,
   word: 'no status yet',
   line: 'tap change to set one',
+};
+
+// ─── My card, once my status has run out ────────────────────────────────────
+export const ranOutCopy = {
+  endedAt: (time: string) => `your status ran out at ${time}`,
+  // The big question. Guests reads better the other way round.
+  still: {
+    home: 'still home?',
+    sleeping: 'still sleeping?',
+    studying: 'still studying?',
+    guests: 'guests still over?',
+    out: 'still out?',
+    hang: 'still down to hang?',
+  } satisfies Record<StatusKey, string>,
+  keepGoing: 'keep going for',
+  // The quick picks (minutes from now). Custom opens the − / + row instead.
+  options: [
+    { label: '30 min', minutes: 30 },
+    { label: '1 hour', minutes: 60 },
+    { label: '2 hours', minutes: 120 },
+  ],
+  custom: 'Custom',
+  until: (time: string) => `until ${time}`,
+  set: 'Set',
+  somethingElse: 'Doing something else',
 };
 
 // ─── Saving my status didn't work ───────────────────────────────────────────
@@ -77,7 +102,7 @@ type StatusAt = { key: StatusKey; endsAt: string | null; note: string | null; up
 
 export type StatusView =
   | { kind: 'current'; key: StatusKey; line: string }
-  | { kind: 'expired'; key: StatusKey; line: string }
+  | { kind: 'expired'; key: StatusKey; line: string; endedAt: Date }
   | { kind: 'none'; line: string };
 
 const STALE_AFTER_HOURS = 12;
@@ -91,17 +116,20 @@ export function describeStatus(status: StatusAt | null, now: Date): StatusView {
 
   if (endsAt) {
     const end = new Date(endsAt);
-    if (end <= now) return { kind: 'expired', key, line: `was ${word} · ended ${formatTime(end)}` };
+    if (end <= now) return { kind: 'expired', key, line: `was ${word} · ended ${formatTime(end)}`, endedAt: end };
     return { kind: 'current', key, line: note || `until ${formatTime(end)}` };
   }
 
   const hours = Math.floor((now.getTime() - setAt.getTime()) / 3_600_000);
-  if (hours >= STALE_AFTER_HOURS) return { kind: 'expired', key, line: `last seen ${word} · ${hours}h ago` };
+  if (hours >= STALE_AFTER_HOURS) {
+    const endedAt = new Date(setAt.getTime() + STALE_AFTER_HOURS * 3_600_000);
+    return { kind: 'expired', key, line: `last seen ${word} · ${hours}h ago`, endedAt };
+  }
   return { kind: 'current', key, line: note || `since ${formatTime(setAt)}` };
 }
 
 // 22:05 → "10:05 pm" (lowercase, to match the rest of the app's copy)
-function formatTime(date: Date): string {
+export function formatTime(date: Date): string {
   const h = date.getHours();
   const m = String(date.getMinutes()).padStart(2, '0');
   return `${h % 12 === 0 ? 12 : h % 12}:${m} ${h < 12 ? 'am' : 'pm'}`;

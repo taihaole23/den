@@ -13,26 +13,94 @@
 // swap with a little fade instead of snapping.
 //
 // Never set a status? Grey circle with a dashed ring: "Maya, what's up? / no status yet".
+//
+// Status ran out? The card becomes "still studying?" with "keep going for" buttons
+// (RanOutContent.tsx). Switching between the two never snaps: the old content fades out,
+// the card's height glides to fit (AutoHeight), and the new content fades in.
 
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { CircleDashed } from 'lucide-react-native';
 
 import type { Person } from '../../data/mock';
 import { noStatusCopy, statusPhrases } from '../../lib/statusCopy';
 import type { StatusView } from '../../lib/statusCopy';
-import { avatarColors, colors, fonts, radius, shadow, space, statusColors, touchTarget } from '../../theme';
+import { avatarColors, colors, fonts, motion, radius, shadow, space, statusColors, touchTarget } from '../../theme';
+import { AutoHeight } from '../AutoHeight';
 import { PressableScale } from '../PressableScale';
 import { statusIcons } from '../statusIcons';
 import { SwapText } from '../SwapText';
+import { RanOutContent } from './RanOutContent';
 
 type Props = {
   me: Person; // name + colour
   view: StatusView; // my status, and what it means right now
-  onChange: () => void;
+  onChange: () => void; // opens the Change status sheet
+  onExtend: (until: Date) => void; // "keep going for…"
 };
 
-export function MyStatusCard({ me, view, onChange }: Props) {
+type Mode = 'normal' | 'ranOut';
+const modeOf = (view: StatusView): Mode => (view.kind === 'expired' ? 'ranOut' : 'normal');
+
+export function MyStatusCard({ me, view, onChange, onExtend }: Props) {
+  // What the card is drawing. It trails `view` while the old content fades out,
+  // so the outgoing words don't change mid-fade.
+  const [shownView, setShownView] = useState(view);
+  const mode = modeOf(view);
+  const shownMode = modeOf(shownView);
+  const drawn = mode === shownMode ? view : shownView;
+
+  const opacity = useSharedValue(1);
+  const latestView = useRef(view);
+  const swapping = useRef(false);
+  useEffect(() => {
+    latestView.current = view;
+  });
+
+  useEffect(() => {
+    if (mode === shownMode || swapping.current) return;
+    swapping.current = true;
+
+    const swapAndShow = () => {
+      swapping.current = false;
+      setShownView(latestView.current); // the card's height glides to fit this
+      opacity.set(withTiming(1, { duration: motion.normal, easing: Easing.out(Easing.cubic) }));
+    };
+
+    // Fade the old content out first. Once it's gone, swap and fade the new one in.
+    opacity.set(
+      withTiming(0, { duration: motion.fast, easing: Easing.in(Easing.quad) }, (finished) => {
+        if (finished) scheduleOnRN(swapAndShow);
+      }),
+    );
+  }, [mode, shownMode, opacity]);
+
+  const fade = useAnimatedStyle(() => ({ opacity: opacity.value }));
+
+  return (
+    <View style={styles.card}>
+      <AutoHeight style={styles.clip} contentStyle={styles.padding}>
+        <Animated.View style={fade}>
+          {drawn.kind === 'expired' ? (
+            <RanOutContent
+              statusKey={drawn.key}
+              endedAt={drawn.endedAt}
+              onExtend={onExtend}
+              onSomethingElse={onChange}
+            />
+          ) : (
+            <NormalContent me={me} view={drawn} onChange={onChange} />
+          )}
+        </Animated.View>
+      </AutoHeight>
+    </View>
+  );
+}
+
+// The everyday card: "(icon) Maya, you're / studying / until 11:00 pm  [Change]".
+function NormalContent({ me, view, onChange }: { me: Person; view: StatusView; onChange: () => void }) {
   const none = view.kind === 'none';
   const c = statusColors[none ? 'out' : view.key];
   const Icon = none ? CircleDashed : statusIcons[view.key];
@@ -43,7 +111,7 @@ export function MyStatusCard({ me, view, onChange }: Props) {
   const initial = Array.from(me.name)[0]?.toUpperCase() ?? '?'; // Array.from keeps emoji whole
 
   return (
-    <View style={styles.card}>
+    <View style={styles.row}>
       {/* A CSS-style transition (Reanimated 4): the colour fades whenever it changes. */}
       <Animated.View
         style={[
@@ -84,14 +152,23 @@ export function MyStatusCard({ me, view, onChange }: Props) {
 }
 
 const styles = StyleSheet.create({
+  // The shadow sits on the outside; the inside clips, so content never pokes out
+  // while the height glides (clipping the same box would clip the shadow on iOS).
   card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.lg,
-    padding: space.lg + 2,
     borderRadius: radius.cardLg,
     backgroundColor: colors.primary,
     ...shadow.floating,
+  },
+  clip: {
+    borderRadius: radius.cardLg,
+  },
+  padding: {
+    padding: space.lg + 2,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.lg,
   },
   iconCircle: {
     width: 54,

@@ -15,7 +15,7 @@ import { useRouter } from 'expo-router';
 import { InvitePanel } from '../../components/invite/InvitePanel';
 import { OnboardingHeader } from '../../components/onboarding/OnboardingHeader';
 import { PressableScale } from '../../components/PressableScale';
-import { useMyStatus } from '../../state/MyStatus';
+import { useMyProfile } from '../../state/MyStatus';
 import { useSuite } from '../../state/Suite';
 import { colors, fonts, motion, space, touchTarget, type } from '../../theme';
 
@@ -25,7 +25,7 @@ const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
 export default function InviteScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { me } = useMyStatus();
+  const { me } = useMyProfile();
   const { suite } = useSuite(); // just created on the step before
 
   // Replace, so "back" from Home doesn't land in onboarding.

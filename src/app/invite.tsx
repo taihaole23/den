@@ -13,7 +13,7 @@ import { InvitePanel } from '../components/invite/InvitePanel';
 import { PressableScale } from '../components/PressableScale';
 import { Sheet } from '../components/Sheet';
 import type { SheetHandle } from '../components/Sheet';
-import { useMyStatus } from '../state/MyStatus';
+import { useMyProfile } from '../state/MyStatus';
 import { useSession } from '../state/Session';
 import { useSuite } from '../state/Suite';
 import { colors, fonts, radius, shadow, space, type } from '../theme';
@@ -22,7 +22,7 @@ export default function InviteSheetScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const sheet = useRef<SheetHandle>(null);
-  const { me } = useMyStatus();
+  const { me } = useMyProfile();
   const { suite, members } = useSuite();
   const { userId } = useSession();
   // Me first (with my name as I see it), then everyone else in joining order.

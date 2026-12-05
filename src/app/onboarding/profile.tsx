@@ -18,7 +18,7 @@ import { ProfileAvatar } from '../../components/onboarding/ProfileAvatar';
 import { ReadyButton } from '../../components/onboarding/ReadyButton';
 import { Toast, useToast } from '../../components/Toast';
 import { saveErrorCopy } from '../../lib/profileCopy';
-import { useMyStatus } from '../../state/MyStatus';
+import { useMyProfile } from '../../state/MyStatus';
 import { useSuite } from '../../state/Suite';
 import { colors, fonts, motion, pickableAvatarColors, radius, shadow, space, type } from '../../theme';
 import type { AvatarColorKey } from '../../theme';
@@ -33,7 +33,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { me, savedProfile, updateProfile } = useMyStatus();
+  const { me, savedProfile, updateProfile } = useMyProfile();
   const { savedSuite } = useSuite();
   const [name, setName] = useState(savedProfile?.name ?? '');
   const [color, setColor] = useState<AvatarColorKey>(savedProfile?.color ?? me.color);

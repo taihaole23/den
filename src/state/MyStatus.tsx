@@ -1,4 +1,10 @@
-// Shared app state for MY status (the person holding the phone).
+// Shared app state for ME (the person holding the phone): my profile and my status.
+//
+// Two hooks, so screens only re-draw when what they use changes:
+//   useMyProfile()  → my name + colour (+ saving them). Changes rarely.
+//   useMyStatus()   → my status, plus everything above. Changes every time my status does.
+// The List tab, invite sheets and onboarding only need my name and colour, so they use
+// useMyProfile() and don't re-draw (expensively, the List's every row) on each status change.
 //
 // How it works (React Context):
 //   - <MyStatusProvider> sits at the very top of the app (in src/app/_layout.tsx)
@@ -25,10 +31,12 @@
 //       save failed  → pending is dropped, so my card and the centre button animate back
 //                      to what I had, with an error buzz and a toast (shown by the tabs,
 //                      src/app/(tabs)/_layout.tsx, since the status sheet has closed by then)
+//   - extendMyStatus() is the "keep going for…" on the ran-out card: same status, new end time,
+//     saved the same way.
 //   - Change it twice quickly and the saves race. Each save gets a number, and only the
 //     newest one decides what's on screen.
 
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import * as Haptics from 'expo-haptics';
 
@@ -48,6 +56,7 @@ import { useSession } from './Session';
 type StatusUpdate = {
   status: StatusKey;
   duration: DurationKey;
+  until?: Date; // only for Custom: the end time picked in the sheet
   letSuiteKnow: boolean;
 };
 
@@ -60,6 +69,7 @@ type MyStatusState = {
   duration: DurationKey; // remembered so the picker opens on what I chose last time
   letSuiteKnow: boolean;
   updateMyStatus: (update: StatusUpdate) => void;
+  extendMyStatus: (until: Date) => void; // same status, new end time ("keep going for…")
   updateProfile: (update: Profile) => Promise<SaveResult>; // name + colour, from onboarding
   statusToast: ReturnType<typeof useToast>['current']; // "couldn't reach den…", drawn by the tabs
   hideStatusToast: () => void;
@@ -72,6 +82,13 @@ type Pending = { userId: string; saveId: number; status: SavedStatus };
 const isNewer = (a: SavedStatus, b: SavedStatus) => new Date(a.updatedAt) > new Date(b.updatedAt);
 
 const MyStatusContext = createContext<MyStatusState | null>(null);
+
+// Just who I am: no status. (`id` is the stand-in the fake list data uses for "me".)
+export type MyProfileView = Pick<Person, 'id' | 'name' | 'color'>;
+type MyProfileState = Pick<MyStatusState, 'savedProfile' | 'profileChecked' | 'updateProfile'> & {
+  me: MyProfileView;
+};
+const MyProfileContext = createContext<MyProfileState | null>(null);
 
 export function MyStatusProvider({ children }: { children: ReactNode }) {
   const [duration, setDuration] = useState<DurationKey>('1h');
@@ -104,10 +121,15 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
     note: myView.line,
   };
 
-  const updateMyStatus = ({ status, duration, letSuiteKnow }: StatusUpdate) => {
+  const updateMyStatus = ({ status, duration, until, letSuiteKnow }: StatusUpdate) => {
     setDuration(duration);
     setLetSuiteKnow(letSuiteKnow); // does nothing yet: pings come later
-    saveStatus(status, endsAtFor(duration));
+    saveStatus(status, until ? until.toISOString() : endsAtFor(duration));
+  };
+
+  // "keep going for 1 hour": the same status, ending at `until`. Same instant save + rollback.
+  const extendMyStatus = (until: Date) => {
+    if (myStatus) saveStatus(myStatus.key, until.toISOString());
   };
 
   const saveStatus = async (key: StatusKey, endsAt: string | null) => {
@@ -142,11 +164,26 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const updateProfile = async ({ name, color }: Profile) => {
-    const result = await saveMyProfile({ name, color });
-    if (result.ok && userId) setFound({ userId, profile: { name: name.trim(), color } }); // failed? keep the old one
-    return result;
-  };
+  const updateProfile = useCallback(
+    async ({ name, color }: Profile) => {
+      const result = await saveMyProfile({ name, color });
+      if (result.ok && userId) setFound({ userId, profile: { name: name.trim(), color } }); // failed? keep the old one
+      return result;
+    },
+    [userId]
+  );
+
+  // The profile-only box. useMemo keeps it the very same object until the profile
+  // really changes, so screens reading it aren't re-drawn by status changes.
+  const profileValue = useMemo<MyProfileState>(
+    () => ({
+      me: { id: initialMe.id, name: savedProfile?.name ?? initialMe.name, color: savedProfile?.color ?? initialMe.color },
+      savedProfile,
+      profileChecked,
+      updateProfile,
+    }),
+    [savedProfile, profileChecked, updateProfile]
+  );
 
   // Each time the signed-in person changes (app opens, sign in, sign out):
   // show the on-device copy (fast), then check the database (slower).
@@ -199,24 +236,33 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
   }, [userId]);
 
   return (
-    <MyStatusContext
-      value={{
-        me,
-        myStatus,
-        myView,
-        savedProfile,
-        profileChecked,
-        duration,
-        letSuiteKnow,
-        updateMyStatus,
-        updateProfile,
-        statusToast: toast.current,
-        hideStatusToast: toast.hide,
-      }}
-    >
-      {children}
-    </MyStatusContext>
+    <MyProfileContext value={profileValue}>
+      <MyStatusContext
+        value={{
+          me,
+          myStatus,
+          myView,
+          savedProfile,
+          profileChecked,
+          duration,
+          letSuiteKnow,
+          updateMyStatus,
+          extendMyStatus,
+          updateProfile,
+          statusToast: toast.current,
+          hideStatusToast: toast.hide,
+        }}
+      >
+        {children}
+      </MyStatusContext>
+    </MyProfileContext>
   );
+}
+
+export function useMyProfile() {
+  const value = useContext(MyProfileContext);
+  if (!value) throw new Error('useMyProfile must be used inside <MyStatusProvider>');
+  return value;
 }
 
 export function useMyStatus() {

@@ -18,9 +18,23 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 7b | Leave suite (Settings) | ✅ done |
 | 7c | Dev "Pretend I'm offline" switch (error testing) | ✅ done |
 | 8 | Real status changes (optimistic save, rollback + toast, server time) | ✅ built, needs your test |
-| 8b | Expired-status look | roommate rows done in Step 7; my card + island left |
+| 8b | Expired-status look + "still studying?" card (keep going for…) | 🟡 built, **not checked yet**, not committed |
 | 9 | Real shopping list | not started |
 | 10 | Live updates (Realtime) | not started |
+
+## Where we stopped (2026-12-05)
+- **Step 8 is done and committed** (`1425b8d`).
+- **Step 8b is built but NOT checked yet**, and **not committed**: the changes are sitting in the
+  working folder (`git status` lists them). Nothing in Supabase was changed for 8b.
+- **Next time, first:** check 8b (how-to below, and in `HOW-IT-WORKS.md` → "When my status runs out"),
+  fix anything that feels off, *then* commit and mark it ✅. Only then start Step 9.
+- What 8b changed: the ran-out card (`src/components/home/RanOutContent.tsx`), the fade + height glide
+  (`MyStatusCard.tsx`, `src/components/AutoHeight.tsx`), `extendMyStatus()` in `src/state/MyStatus.tsx`,
+  and a new `useMyProfile()` hook that List / invite / onboarding now use instead of `useMyStatus()`.
+- Things to look at while checking: the card switching to "still studying?" (fade, no snap); the four
+  pills; Custom's − / + row and Set; a pick while "Pretend I'm offline" is on (bounces back + toast);
+  "Doing something else" opening the sheet on the old status; a small hitch on the very first switch
+  (seen only in the test browser, which has no graphics card).
 
 ## Context
 Right now everything in den. is fake: `src/data/mock.ts` holds the suite, roommates and list, and three
@@ -416,8 +430,13 @@ pill no longer flashes "pull to check in…" while it fades out.
 **Step 8 — Real status changes** (`updateMyStatus` saves to `statuses` with `ends_at`). *Test:* change on one,
 pull to refresh on the other.
 
-**Step 8b — Expired look** (the change-3 design above). Roommate rows already done in Step 7; what's left
-is my own card ("your status ran out. still studying?" + still / change) and the island's hollow dot.
+**Step 8b — Expired look** (the change-3 design above). Roommate rows already done in Step 7. My own card
+follows the newer design instead (`design/Status ran out — still studying@2x.png`): "your status ran out at
+11:00 pm / still studying?" + keep going for 30 min / 1 hour / 2 hours / Custom (− / + row) + "Doing something
+else". The island keeps a solid dot, as in that design. *Built 2026-12-05, not checked yet.*
+Also in 8b (added 2026-12-05 while checking): **Custom on the Change status sheet** now opens the same
+− / + time row (shared `TimeStepper`) and saves the picked end time, instead of saving no end time.
+The time is typeable boxes, [h] : [mm] [am/pm] (`src/lib/typedTime.ts`: never in the past, rolls to the next time it comes round).
 *Test:* set a 30-min status, temporarily set `ends_at` to the past in the Table Editor, and watch it fade
 to grey within a minute.
 

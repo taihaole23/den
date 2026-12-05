@@ -10,7 +10,7 @@
 // `loading` means we're still checking (usually only the first moment after signing in,
 // since the copies saved on the device answer instantly when the app opens).
 
-import { useMyStatus } from './MyStatus';
+import { useMyProfile } from './MyStatus';
 import { useSession } from './Session';
 import { useSuite } from './Suite';
 
@@ -19,7 +19,7 @@ export type StartRoute = { loading: true } | { loading: false; href: StartHref }
 
 export function useStartRoute(): StartRoute {
   const { userId } = useSession();
-  const { savedProfile, profileChecked } = useMyStatus();
+  const { savedProfile, profileChecked } = useMyProfile();
   const { savedSuite, suiteChecked } = useSuite();
 
   if (!userId) return { loading: false, href: '/onboarding' };

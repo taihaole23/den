@@ -1,31 +1,38 @@
 // Change status: "what are you up to?"
 // Opens from the centre button in the island, or "Change" on the home card.
 //
+// Custom opens a "( −  until 11:45 pm  + )" row under the time pills (TimeStepper);
+// the row's height glides open and shut (AutoHeight).
+//
 // Picks are kept on this screen until "Update status" is tapped. Closing any
 // other way (X, swipe down, back button) throws them away.
 
 import { useEffect, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, LinearTransition } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { X } from 'lucide-react-native';
 
+import { AutoHeight } from '../components/AutoHeight';
 import { Chip } from '../components/Chip';
 import { PressableScale } from '../components/PressableScale';
 import { Sheet } from '../components/Sheet';
 import type { SheetHandle } from '../components/Sheet';
 import { SwapText } from '../components/SwapText';
+import { TimeStepper, startingTime } from '../components/TimeStepper';
 import { Toggle } from '../components/Toggle';
-import { durationInfo, durations, statusChipLabels, statusOrder, statusPhrases } from '../lib/statusCopy';
+import { durationInfo, durations, formatTime, statusChipLabels, statusOrder, statusPhrases } from '../lib/statusCopy';
 import type { DurationKey } from '../lib/statusCopy';
 import { useMyStatus } from '../state/MyStatus';
-import { colors, fonts, radius, shadow, space, statusColors, type } from '../theme';
+import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../theme';
 import type { StatusKey } from '../theme';
 
 // When a word in the sentence changes width, the words after it glide over.
 const glide = LinearTransition.duration(180).easing(Easing.out(Easing.cubic));
+// The Custom row fading in as it opens. (Plain preset only: see memory note on web entering animations.)
+const appear = FadeIn.duration(motion.normal).delay(motion.fast).easing(Easing.bezier(0.33, 1, 0.68, 1));
 
 export default function StatusScreen() {
   const router = useRouter();
@@ -37,6 +44,11 @@ export default function StatusScreen() {
   const [status, setStatus] = useState<StatusKey>(myStatus?.key ?? 'home');
   const [duration, setDuration] = useState<DurationKey>(savedDuration);
   const [letSuiteKnow, setLetSuiteKnow] = useState(savedLetSuiteKnow);
+  // Custom's end time. Starts on my current end time if I picked Custom last time, else ~an hour away.
+  const [customUntil, setCustomUntil] = useState(() =>
+    startingTime(savedDuration === 'custom' && myStatus?.endsAt ? new Date(myStatus.endsAt) : null),
+  );
+  const custom = duration === 'custom';
 
   // Leave the screen (called once the sheet has slid away). If there's nothing
   // to go back to (e.g. the page was refreshed in a browser), go Home instead.
@@ -60,11 +72,14 @@ export default function StatusScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     // Change the status only after the sheet is gone, so the centre button's
     // bounce happens where you can see it.
-    sheet.current?.close(() => updateMyStatus({ status, duration, letSuiteKnow }));
+    sheet.current?.close(() => updateMyStatus({ status, duration, until: custom ? customUntil : undefined, letSuiteKnow }));
   };
 
   const phrase = statusPhrases[status];
   const time = durationInfo(duration);
+  // "for an hour", or with Custom: "until 11:45 pm".
+  const timeLead = custom ? 'until' : time.lead;
+  const timeWord = custom ? formatTime(customUntil) : time.word;
 
   return (
     <Sheet ref={sheet} onClosed={leave}>
@@ -87,7 +102,7 @@ export default function StatusScreen() {
             style={styles.sentence}
             accessible
             accessibilityLiveRegion="polite"
-            accessibilityLabel={`${phrase.me} ${phrase.word} ${time.lead} ${time.word}`}
+            accessibilityLabel={`${phrase.me} ${phrase.word} ${timeLead} ${timeWord}`}
           >
             <Animated.View layout={glide}>
               <SwapText style={styles.muted}>{phrase.me}</SwapText>
@@ -96,10 +111,10 @@ export default function StatusScreen() {
               <SwapText style={styles.bold}>{phrase.word}</SwapText>
             </Animated.View>
             <Animated.View layout={glide}>
-              <SwapText style={styles.muted}>{time.lead}</SwapText>
+              <SwapText style={styles.muted}>{timeLead}</SwapText>
             </Animated.View>
             <Animated.View layout={glide}>
-              <SwapText style={styles.bold}>{time.word}</SwapText>
+              <SwapText style={styles.bold}>{timeWord}</SwapText>
             </Animated.View>
           </View>
         </View>
@@ -116,16 +131,26 @@ export default function StatusScreen() {
           ))}
         </View>
 
-        <View style={styles.durations} accessibilityRole="radiogroup">
-          {durations.map((d) => (
-            <Chip
-              key={d.key}
-              size="small"
-              label={d.chip}
-              selected={duration === d.key}
-              onPress={() => setDuration(d.key)}
-            />
-          ))}
+        <View>
+          <View style={styles.durations} accessibilityRole="radiogroup">
+            {durations.map((d) => (
+              <Chip
+                key={d.key}
+                size="small"
+                label={d.chip}
+                selected={duration === d.key}
+                onPress={() => setDuration(d.key)}
+              />
+            ))}
+          </View>
+          {/* Custom's time picker. Zero tall when closed; glides open when Custom is picked. */}
+          <AutoHeight>
+            {custom && (
+              <Animated.View entering={appear} style={styles.customRow}>
+                <TimeStepper value={customUntil} onChange={setCustomUntil} tone="light" />
+              </Animated.View>
+            )}
+          </AutoHeight>
         </View>
 
         <View style={styles.toggleCard}>
@@ -205,6 +230,10 @@ const styles = StyleSheet.create({
   durations: {
     flexDirection: 'row',
     gap: space.sm,
+  },
+  customRow: {
+    flexDirection: 'row',
+    paddingTop: space.sm + 2,
   },
   toggleCard: {
     flexDirection: 'row',
