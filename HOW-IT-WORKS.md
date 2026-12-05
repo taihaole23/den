@@ -254,6 +254,7 @@ Things that work well:
 - **Real** routing on open (Welcome / Profile / Find your suite / Home) and Sign out in Settings
 - **Real** suites: create one (real invite code + QR) or join one with a code
 - **Real** Home roommates: names, colours and statuses from Supabase, with pull to refresh
+- **Real** Leave suite (Settings → Account)
 - Invite sheet (code, QR, share link)
 
 **Not yet:**
@@ -396,4 +397,22 @@ restart Expo with `npx expo start -c`.
   "can't reach den. right now. Pull down to try again." All these words are in `homeCopy` (`suiteCopy.ts`).
 - The roommate page and the Invite sheet use the same real list. Schedules are still fake, so real
   people's pages don't show one yet.
+
+**Leaving a suite (Step 7b).** Settings → Suite → "Hold to leave".
+- **Press and hold for 3 seconds** (`src/components/HoldToConfirmRow.tsx`). While you hold, the warning
+  shows, a fill sweeps across (pale pink deepening to strong red, with the words darkening to match),
+  haptic ticks speed up and the row shakes harder as it fills. Full →
+  a strong buzz and you leave. Let go early → the fill eases back with a soft tap and nothing happens.
+  If leaving fails (offline), the fill eases back and the row says so in red.
+- **Screen readers** (TalkBack / VoiceOver) get the tap-twice version instead, like Sign out
+  (`ConfirmRow.tsx`), because holding is awkward there. Phones only: on web we can't tell if one is on.
+- **Sign out** (Settings → Account) stays tap twice.
+- **The warning fits the situation** (`leaveWarning` in `suiteCopy.ts`, worked out when you first tap):
+  last one in → "Room 12 and its list will be deleted."; owner → "Jordan becomes the owner."; otherwise
+  → "You'll need a new code to get back in."
+- **What leaving does:** deletes your row in `suite_members`. The database does the rest (the
+  `handle_member_left` trigger): the earliest-joined member becomes owner, or, if nobody's left, the suite
+  and its list are deleted. Your status and the list items you added stay put.
+- **Afterwards:** the saved suite and roommates are wiped from the device, and the tabs notice you're in no
+  suite and send you to Find your suite. No screen has to navigate itself.
 - **Security Advisor** shows 3 warnings, all expected. See "Security Advisor" in `docs/backend-plan.md`.

@@ -5,6 +5,7 @@
 //                               to go the instant it opens
 //   createSuite(name)         → start a new suite (I'm its owner), get its invite code
 //   joinSuite(code)           → join a roommate's suite with their invite code
+//   leaveSuite()              → leave the suite I'm in (and forget it on this device)
 //
 // No filter needed when fetching: the database's security rules (supabase/migrations/
 // 0001_init.sql) only ever show me the ONE suite I belong to, so "give me suites" means
@@ -38,6 +39,7 @@ export type SuiteActionResult =
   | { ok: false; reason: Exclude<SuiteActionProblem, 'alreadyInSuite'> };
 
 const CACHE_KEY = 'den.mySuite';
+const MEMBERS_CACHE_KEY = 'den.suiteMembers'; // saved by members.ts; cleared here on leaving
 
 export const readCachedSuite = (userId: string) => readCache<MySuite>(CACHE_KEY, userId);
 
@@ -99,6 +101,29 @@ async function callSuiteFunction(
   const suite = { id: row.id, name: row.name, code: row.code };
   await writeCache(CACHE_KEY, userId, suite);
   return { ok: true, suite };
+}
+
+// Leaving = deleting my own row in suite_members (the one kind of delete the rules allow
+// there). The database takes care of the rest (handle_member_left in 0001_init.sql): if I
+// was the owner, the longest-standing member becomes owner; if nobody's left, the suite and
+// its list are deleted. If it worked, the saved copies of the suite are wiped from the device.
+export type LeaveResult = { ok: true } | { ok: false; reason: SuiteProblem };
+
+export async function leaveSuite(): Promise<LeaveResult> {
+  const { data: auth } = await supabase.auth.getSession();
+  const userId = auth.session?.user.id;
+  if (!userId) return { ok: false, reason: 'signedOut' };
+
+  const { error, status } = await supabase.from('suite_members').delete().eq('user_id', userId);
+  if (error) {
+    if (status === 0) return { ok: false, reason: 'offline' };
+    if (__DEV__) console.warn('[den] leaveSuite failed:', error.code, error.message);
+    return { ok: false, reason: 'unknown' };
+  }
+  // (Deleting nothing isn't an error: if I'd already left, I'm out either way.)
+  await writeCache(CACHE_KEY, userId, null);
+  await writeCache(MEMBERS_CACHE_KEY, userId, null);
+  return { ok: true };
 }
 
 function reasonFrom(error: PostgrestError, status: number, fn: string): SuiteActionProblem {

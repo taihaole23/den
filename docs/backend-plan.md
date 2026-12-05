@@ -14,8 +14,8 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 5 | Save the profile | ✅ done |
 | 6a | Routing on open + sign-out | ✅ done |
 | 6b | Create / join a suite (real codes) | ✅ built, needs your real test |
-| 7 | Real Home screen | ✅ built, needs your real test |
-| 7b | Leave suite (Settings) | not started |
+| 7 | Real Home screen | ✅ built, needs your real test (expiry fade) |
+| 7b | Leave suite (Settings) | ✅ built, needs your real test |
 | 8 | Real status changes | not started |
 | 8b | Expired-status look | roommate rows done in Step 7; my card + island left |
 | 9 | Real shopping list | not started |
@@ -386,6 +386,22 @@ Needs Step 7 first, because the warning names your roommates.
 - *Test:* two accounts in one suite. (1) The member leaves → owner's Home loses them. (2) The owner leaves with
   the warning naming the other person → in `suite_members` that person is now `owner`. (3) The last person
   leaves with the "will be deleted" warning → the suite and its `shopping_items` rows are gone.
+- **Built 2026-12-04.** `leaveSuite()` in `src/lib/suite.ts` (delete my `suite_members` row, then remove
+  `den.mySuite` + `den.suiteMembers`); `leaveSuite()` in `Suite.tsx` forgets the suite only if that worked, and the
+  tabs' redirect does the navigating. Warning: `leaveWarning()` + `leaveCopy` in `suiteCopy.ts`. The next owner is
+  the first other person in `members`, which `members.ts` already loads in the trigger's order. Members not loaded
+  yet → the general "new code" line.
+- Shared tap-twice row: `src/components/ConfirmRow.tsx` (Sign out uses it too). New: a failure calms the row and
+  shows the problem in red until the next tap.
+- No `.select()` after the delete on purpose: returning the deleted row would also need the SELECT rule to pass.
+  We only need to know there was no error.
+- Checked: type check, lint, web bundle, `leaveWarning` for 5 situations (all PASS). Not yet against the real database.
+- **Changed same day (your request): hold to leave instead of tap twice**, in its own "Suite" section below Account.
+  `src/components/HoldToConfirmRow.tsx`: hold ~3 s; a pink fill sweeps across, haptic ticks go from 320 ms to
+  60 ms apart, the shake grows with the fill (amplitude × fill²); full → success + heavy buzz → leave. Letting go
+  early → fill eases back (250 ms, no spring, per the no-wobble rule) + soft haptic. Sign out stays tap-twice.
+- **Screen readers** get the tap-twice row instead (`ConfirmRow`), on phones only: react-native-web's
+  `isScreenReaderEnabled()` always answers `true`, so on web we don't ask and always show the hold row.
 
 **Step 8 — Real status changes** (`updateMyStatus` saves to `statuses` with `ends_at`). *Test:* change on one,
 pull to refresh on the other.

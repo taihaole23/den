@@ -1,7 +1,8 @@
 // Turns suite data into the short, friendly lines shown on the Home screen,
 // plus what den. says when creating or joining a suite doesn't work (at the bottom).
 
-import type { SuiteActionProblem } from './suite';
+import type { Member } from './members';
+import type { SuiteProblem, SuiteActionProblem } from './suite';
 import type { StatusKey } from '../theme';
 
 // Someone with a CURRENT status. Home only passes these in: run-out statuses and
@@ -77,4 +78,33 @@ export const suiteErrorCopy: ProblemCopy = {
   signedOut: "You're not signed in. Head back and sign in with your email.",
   offline: "Can't reach den. right now. Check your connection and try again?",
   unknown: "That didn't work. Give it another tap?",
+};
+
+// ─── Leaving the suite (Settings) ─────────────────────────────────────────────
+// The warning under "Tap again to leave", worked out the moment you tap, from the people
+// Home has loaded. It picks the next owner the same way the database does
+// (handle_member_left in 0001_init.sql): the earliest to join, ties broken by id. members.ts
+// already loads people in exactly that order, so it's simply the first one who isn't me.
+export function leaveWarning(members: Member[] | null, myId: string | null, suiteName: string): string {
+  const others = members?.filter((m) => m.id !== myId) ?? null;
+  const meMember = members?.find((m) => m.id === myId);
+
+  if (others === null || !meMember) return "You'll need a new code to get back in."; // not loaded: keep it general
+  if (others.length === 0) return `You're the last one here. ${suiteName} and its list will be deleted.`;
+  if (meMember.role === 'owner') return `${others[0].name} becomes the owner.`;
+  return "You'll need a new code to get back in.";
+}
+
+export const leaveCopy = {
+  title: 'Hold to leave',
+  // The tap-twice version, used instead when a screen reader is on (holding is awkward there).
+  screenReaderTitle: 'Leave suite',
+  confirmTitle: 'Tap again to leave',
+  busyTitle: 'Leaving…',
+  subtitle: (suiteName: string) => `You're in ${suiteName}`,
+  problems: {
+    offline: "Can't reach den. right now. You're still in.",
+    signedOut: "You're signed out. Sign in and try again.",
+    unknown: "That didn't work. You're still in.",
+  } satisfies Record<SuiteProblem, string>,
 };

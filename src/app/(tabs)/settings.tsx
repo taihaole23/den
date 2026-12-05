@@ -1,24 +1,26 @@
 // Settings. Mostly a placeholder for now, plus:
-//   - Account: who you're signed in as, and "Sign out" (tap twice, so a stray tap
-//     doesn't cost you a new email code). Signing out sends you to Welcome by itself:
-//     the tabs notice you're signed out (src/app/(tabs)/_layout.tsx).
+//   - Account: who you're signed in as, and "Sign out" (tap twice: ConfirmRow), so a stray
+//     tap doesn't cost you a new email code.
+//   - Suite: "Hold to leave" (press and hold ~3 s: HoldToConfirmRow), so leaving is never an accident.
+//     Neither navigates anywhere itself: the tabs notice you're signed out (→ Welcome) or
+//     in no suite (→ Find your suite) and go there (src/app/(tabs)/_layout.tsx).
 //   - For development: shortcuts that are handy while building the app.
 
-import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import * as Haptics from 'expo-haptics';
-import { ChevronRight, LogOut, RotateCcw } from 'lucide-react-native';
+import { ChevronRight, DoorOpen, LogOut, RotateCcw } from 'lucide-react-native';
 
+import { ConfirmRow } from '../../components/ConfirmRow';
+import { HoldToConfirmRow } from '../../components/HoldToConfirmRow';
 import { PressableScale } from '../../components/PressableScale';
-import { SwapText } from '../../components/SwapText';
+import { leaveCopy, leaveWarning } from '../../lib/suiteCopy';
 import { useSession } from '../../state/Session';
-import { colors, fonts, motion, radius, shadow, space, statusColors, touchTarget, type } from '../../theme';
+import { useSuite } from '../../state/Suite';
+import { colors, fonts, motion, radius, shadow, space, touchTarget, type } from '../../theme';
 
 const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
-const CONFIRM_MS = 3000; // how long "Tap again to sign out" waits before calming down
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
@@ -40,6 +42,11 @@ export default function SettingsScreen() {
       </Animated.View>
 
       <Animated.View entering={enter(180)} style={styles.section}>
+        <Text style={styles.sectionLabel}>Suite</Text>
+        <LeaveSuiteRow />
+      </Animated.View>
+
+      <Animated.View entering={enter(240)} style={styles.section}>
         <Text style={styles.sectionLabel}>For development</Text>
         <PressableScale
           style={[styles.card, styles.row]}
@@ -62,48 +69,42 @@ export default function SettingsScreen() {
   );
 }
 
-// First tap: "Tap again to sign out". Second tap (within 3 seconds): signed out.
 function SignOutRow() {
   const { email, signOut } = useSession();
-  const [confirming, setConfirming] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  return (
+    <ConfirmRow
+      icon={LogOut}
+      title="Sign out"
+      confirmTitle="Tap again to sign out"
+      busyTitle="Signing out…"
+      subtitle={`Signed in as ${email ?? 'you'}`}
+      warning={() => "You'll need a new code to get back in."}
+      onConfirm={signOut} // the tabs then swap themselves for Welcome
+    />
+  );
+}
 
-  const press = async () => {
-    if (signingOut) return;
-    clearTimeout(timer.current);
-    if (!confirming) {
-      setConfirming(true);
-      timer.current = setTimeout(() => setConfirming(false), CONFIRM_MS);
-      return;
-    }
-    setSigningOut(true);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    await signOut(); // the tabs then swap themselves for Welcome
+// The warning depends on who's left (see leaveWarning in src/lib/suiteCopy.ts).
+function LeaveSuiteRow() {
+  const { userId } = useSession();
+  const { suite, members, leaveSuite } = useSuite();
+
+  const leave = async () => {
+    const result = await leaveSuite(); // worked → the tabs swap themselves for Find your suite
+    if (!result.ok) return leaveCopy.problems[result.reason];
   };
 
-  const title = signingOut ? 'Signing out…' : confirming ? 'Tap again to sign out' : 'Sign out';
-  const subtitle = confirming ? "You'll need a new code to get back in." : `Signed in as ${email ?? 'you'}`;
-
   return (
-    <PressableScale
-      style={[styles.card, styles.row]}
-      onPress={press}
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      accessibilityHint={subtitle}
-    >
-      <View style={[styles.rowIcon, confirming && styles.rowIconWarn]}>
-        <LogOut size={20} color={confirming ? statusColors.hang.tagText : colors.text} strokeWidth={2.2} />
-      </View>
-      <View style={styles.rowText}>
-        <SwapText style={[styles.rowTitle, confirming && styles.rowTitleWarn]}>{title}</SwapText>
-        <SwapText style={styles.rowSubtitle} numberOfLines={1}>
-          {subtitle}
-        </SwapText>
-      </View>
-    </PressableScale>
+    <HoldToConfirmRow
+      icon={DoorOpen}
+      title={leaveCopy.title}
+      screenReaderTitle={leaveCopy.screenReaderTitle}
+      screenReaderConfirmTitle={leaveCopy.confirmTitle}
+      busyTitle={leaveCopy.busyTitle}
+      subtitle={leaveCopy.subtitle(suite.name)}
+      warning={() => leaveWarning(members, userId, suite.name)}
+      onConfirm={leave}
+    />
   );
 }
 
@@ -145,9 +146,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rowIconWarn: {
-    backgroundColor: statusColors.hang.tagBg,
-  },
   rowText: {
     flex: 1,
     gap: 2,
@@ -156,9 +154,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
     fontSize: 16,
     color: colors.text,
-  },
-  rowTitleWarn: {
-    color: statusColors.hang.tagText,
   },
   rowSubtitle: {
     fontFamily: fonts.medium,

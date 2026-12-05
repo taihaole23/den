@@ -7,6 +7,8 @@
 //   - "name your suite." calls createSuite(); "find your suite." calls joinSuite().
 //     When either works, the app knows straight away (no reload), so it lets you in.
 //   - Pull-to-refresh on Home calls refreshMembers().
+//   - Settings → "Leave suite" calls leaveSuite(). Once the database says yes, the suite is
+//     forgotten here too, and the tabs (src/app/(tabs)/_layout.tsx) send you to Find your suite.
 //
 // `savedSuite` is the suite I'm in, or null if I'm not in one. It loads the same way as
 // my profile: the on-device copy first, then the database, each time the signed-in person
@@ -23,8 +25,14 @@ import type { ReactNode } from 'react';
 import type { Suite } from '../data/mock';
 import { fetchSuiteMembers, readCachedMembers } from '../lib/members';
 import type { Member } from '../lib/members';
-import { createSuite as createOnServer, fetchMySuite, joinSuite as joinOnServer, readCachedSuite } from '../lib/suite';
-import type { MySuite, SuiteActionResult } from '../lib/suite';
+import {
+  createSuite as createOnServer,
+  fetchMySuite,
+  joinSuite as joinOnServer,
+  leaveSuite as leaveOnServer,
+  readCachedSuite,
+} from '../lib/suite';
+import type { LeaveResult, MySuite, SuiteActionResult } from '../lib/suite';
 import { useSession } from './Session';
 
 // What screens draw if there's no suite. They're only shown once you're in one,
@@ -40,6 +48,7 @@ type SuiteState = {
   refreshMembers: () => Promise<boolean>; // true if it worked
   createSuite: (name: string) => Promise<SuiteActionResult>;
   joinSuite: (code: string) => Promise<SuiteActionResult>;
+  leaveSuite: () => Promise<LeaveResult>;
 };
 
 // Members, tagged with whose and which suite they're for (same idea as `found` below).
@@ -75,6 +84,16 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
   };
   const createSuite = async (name: string) => remember(await createOnServer(name));
   const joinSuite = async (code: string) => remember(await joinOnServer(code));
+
+  // Only forgets the suite if the database said yes. Failed? Nothing changes.
+  const leaveSuite = async () => {
+    const result = await leaveOnServer();
+    if (result.ok && userId) {
+      setFound({ userId, suite: null }); // "checked, and in no suite" → the tabs redirect
+      setMembersFound(null);
+    }
+    return result;
+  };
 
   // Ask the database again. If it fails, whatever's on screen stays (just marked as failed).
   const loadMembers = async (forUser: string, forSuite: string) => {
@@ -132,7 +151,17 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
 
   return (
     <SuiteContext
-      value={{ suite, savedSuite, suiteChecked, members, membersFailed, refreshMembers, createSuite, joinSuite }}
+      value={{
+        suite,
+        savedSuite,
+        suiteChecked,
+        members,
+        membersFailed,
+        refreshMembers,
+        createSuite,
+        joinSuite,
+        leaveSuite,
+      }}
     >
       {children}
     </SuiteContext>
