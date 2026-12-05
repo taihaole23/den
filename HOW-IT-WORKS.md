@@ -168,6 +168,10 @@ the Home card and the centre button.
 files in `src/state/` (e.g. `updateMyStatus` also sends to the server). The
 screens won't need to change.
 
+**This has started:** `updateProfile` and `loadProfile` in `MyStatus.tsx` now talk to Supabase.
+`updateProfile` is *async* (it waits for the server), and returns `{ ok: true }` or
+`{ ok: false, reason }`, so the screen can show a spinner and then react.
+
 ---
 
 ## 7. How to run the app
@@ -242,15 +246,17 @@ Things that work well:
 - Shared shopping list (check off, swipe to delete, undo)
 - Onboarding: Welcome → Profile → Find/start a suite → Invite
 - **Real** email sign-in with a 6-digit code, sent by Resend from den.ericzhong.ca (see section 12)
+- **Real** profile: your name + colour are saved to Supabase when you tap Continue (see section 12)
 - Invite sheet (code, QR, share link)
 
 **Not yet:**
 - Map tab (placeholder)
 - Plans (dinner night, movie night)
-- Connecting the app to the backend (Supabase, see section 12). The database exists; the app
-  still uses fake data.
+- Connecting the rest of the app to the backend (Supabase, see section 12). Sign-in and your
+  profile are real; the suite, roommates, statuses and list are still fake.
 - Google sign-in (the Google button still skips straight to Profile)
-- The app doesn't yet *check* whether you're signed in when it opens (comes with Steps 5–6)
+- The app doesn't yet *send you somewhere* based on whether you're signed in when it opens
+  (comes with Step 6). It does load your saved profile if you are.
 - Building an installable Android app (EAS Build)
 
 ---
@@ -310,4 +316,24 @@ restart Expo with `npx expo start -c`.
 - **Email templates:** Supabase sends a *link* unless the templates contain `{{ .Token }}`.
   Both "Magic link" and "Confirm signup" (Authentication → Emails) need it.
   Supabase only lets you edit templates after custom SMTP is set up, so SMTP comes first.
+
+**Your profile (Step 5).**
+- `src/lib/profile.ts` has two calls: `fetchMyProfile()` ("do I have a saved name + colour?") and
+  `saveMyProfile(...)`. Like `auth.ts`, they turn errors into a short list of reasons
+  (`signedOut`, `offline`, `unknown`), and `src/lib/profileCopy.ts` has the friendly toast for each.
+- **Saving = update, then insert if needed.** The security rules only let you *change* `name` and
+  `color`, never your `id`. Supabase's one-call "upsert" can try to rewrite `id` too and get refused,
+  so we do it in two plain steps instead.
+- **Tapping Continue:** the label fades into a spinner (`ReadyButton`'s `busy` option), shown for at
+  least half a second so it never just flickers. Saved → success buzz, on to "find your suite".
+  Failed → error buzz, a toast above the button, and your name + colour stay exactly as typed.
+- **Already have a profile?** Right after your code is accepted, `code.tsx` checks. If you have one,
+  it's loaded and the profile screen is skipped (Home for "Sign in", "find your suite" otherwise).
+  No profile (or no signal to check)? You go to the profile screen, even from "Sign in", because
+  the app needs your name. If you do land on it with a saved profile, it starts filled in.
+- **A copy on the device.** Every time your profile is saved or fetched, a copy goes into AsyncStorage
+  (tagged with your account id). When the app opens it shows that copy first, and draws nothing until
+  it's read (a few milliseconds, like waiting for the font). So you never see the fake "Maya" flash
+  before your real name. Then it quietly checks the database for anything newer.
+- *Check it worked:* Supabase dashboard → Table Editor → `profiles` shows a row with your name.
 

@@ -11,7 +11,7 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 3 | Connect the app (`src/lib/supabase.ts`) | ✅ done |
 | 4 | Sign in with email code | ✅ done |
 | 4b | Custom SMTP (Resend, `den.ericzhong.ca`) | ✅ done |
-| 5 | Save the profile | not started |
+| 5 | Save the profile | ✅ built, needs your real test |
 | 6 | Create / join a suite | not started |
 | 7 | Real Home screen | not started |
 | 8 | Real status changes | not started |
@@ -279,11 +279,30 @@ signed-out requests get `permission denied` on all 5 tables and on `join_suite`.
 - Templates "Magic link" and "Confirm signup" come from `supabase/email-templates/` (see its README).
 
 **Step 5 — Save the profile** (`src/app/onboarding/profile.tsx` → `updateProfile` in
-`src/state/MyStatus.tsx`). *Test:* row appears in `profiles` in the Table Editor.
+`src/state/MyStatus.tsx` → `saveMyProfile` in `src/lib/profile.ts`). *Test:* row appears in `profiles` in the Table Editor.
+- Save = `update` my row, then `insert` if there wasn't one. Not `upsert`: the grants allow updating
+  only `name`, `color`, and an upsert's `on conflict do update` can try to set `id` too.
+- After the code is accepted, `code.tsx` calls `loadProfile()`: profile found → skip the profile screen;
+  none (or the check failed) → profile screen, even from "Sign in". `MyStatusProvider` also loads the
+  profile once on app open if there's a saved session.
+- On-device copy (`den.myProfile` in AsyncStorage, tagged with the user id) is shown first on app open,
+  and `MyStatusProvider` renders nothing until it's read, so the mock name never flashes. Fixed after the
+  user saw "Maya" swap to their name on refresh.
+- Checked in the web view with faked Supabase replies (2026-12-04): new user (update finds nothing → insert),
+  offline save (toast, name kept, retry works), returning user with a profile (straight to Home),
+  "Sign in" without a profile (profile screen first).
 
 **Step 6 — Create / join a suite** (`name-suite.tsx`, `suite.tsx`, `src/state/Suite.tsx` calls
 `create_suite` / `join_suite`). Invite screens show the real code. *Test:* second account (a second
 email) joins with the code.
+Also in Step 6 (agreed 2026-12-04):
+- **Routing on app open, based on sign-in.** Signed out → Welcome. Signed in but no profile → Profile.
+  Profile but no suite → Find your suite. Otherwise → Home. Until this exists, a signed-out app still
+  opens on the fake Home ("Maya"). (`mock.ts` itself goes away in Step 7, so "me" starts empty, not "Maya".)
+- **Clear on-device data when the session ends.** Listen with `supabase.auth.onAuthStateChange` and,
+  on the signed-out event (check the exact event name in the docs first), remove `den.myProfile`
+  (and anything else den. caches later). Listening, not a button handler, so it also covers expired or
+  revoked sessions. No sign-out button yet: that's built separately, later.
 
 **Step 7 — Real Home screen.** Load suite members + profiles + statuses, replacing `roommates` from
 `mock.ts`. `refreshSuite()` (pull-to-refresh) does a real fetch. *Test:* both accounts appear.

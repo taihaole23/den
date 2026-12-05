@@ -6,6 +6,7 @@
 //
 // No button: the moment the last digit is in, we ask Supabase if it's right.
 //   right → boxes go green and hop, success buzz, then on to your profile
+//           (or, if you already made one, skip it: Home for "Sign in", else "find your suite")
 //   wrong → boxes go red and shake, error buzz, then clear for another go
 
 import { useEffect, useRef, useState } from 'react';
@@ -20,6 +21,7 @@ import { OnboardingHeader } from '../../components/onboarding/OnboardingHeader';
 import { SwapText } from '../../components/SwapText';
 import { checkCode, EMAIL_CODE_LENGTH, RESEND_SECONDS, sendCode } from '../../lib/auth';
 import { checkErrorCopy, sendErrorCopy } from '../../lib/authCopy';
+import { useMyStatus } from '../../state/MyStatus';
 import { colors, fonts, motion, space, statusColors, touchTarget, type } from '../../theme';
 
 const SCREEN_PADDING = 20;
@@ -37,6 +39,7 @@ export default function CodeScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ email: string; returning?: string; wait?: string }>();
   const email = params.email ?? '';
+  const { loadProfile } = useMyStatus();
 
   const [code, setCode] = useState('');
   const [tone, setTone] = useState<CodeTone>('idle');
@@ -64,11 +67,18 @@ export default function CodeScreen() {
       setTone('success');
       setBounceKey((n) => n + 1);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      timer.current = setTimeout(() => {
-        // replace, so "back" doesn't land on a used-up code screen.
-        if (params.returning) router.replace('/');
-        else router.replace('/onboarding/profile');
-      }, CELEBRATE_MS);
+
+      // While the boxes hop, check for a saved profile. Whichever takes longer
+      // (the hop or the check) decides when we move on.
+      const [profile] = await Promise.all([loadProfile(), new Promise((r) => setTimeout(r, CELEBRATE_MS))]);
+      const hasProfile = profile.ok && profile.profile !== null;
+
+      // replace, so "back" doesn't land on a used-up code screen.
+      // No profile yet (or couldn't check)? Make one first, even from "Sign in":
+      // the app needs your name.
+      if (!hasProfile) router.replace('/onboarding/profile');
+      else if (params.returning) router.replace('/');
+      else router.replace('/onboarding/suite');
       return;
     }
 
