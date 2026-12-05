@@ -425,6 +425,9 @@ restart Expo with `npx expo start -c`.
   is changed or deleted. Every screen then shows its real "offline" message (Home pull, sign-in,
   saving your profile, join/create suite, leave suite...).
 - The switch only lives in memory: **reloading the app turns it off.**
+- **Corner button:** a tiny faint wifi circle in the top-right of every screen (development only)
+  flips the switch from anywhere, even Welcome, so you can test "can't send a code" without signing
+  in first. It turns amber with a crossed-out wifi while offline is on.
 - While it's on, an amber "pretend offline · tap to stop" pill sits at the top of **every** screen
   (`src/components/FakeOfflineBadge.tsx`, placed once in `src/app/_layout.tsx`). Tap it to turn the
   switch off. It's there so you never get stuck: e.g. sign out while "offline" and you can't reach

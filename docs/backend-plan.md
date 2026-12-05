@@ -14,8 +14,9 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 5 | Save the profile | ✅ done |
 | 6a | Routing on open + sign-out | ✅ done |
 | 6b | Create / join a suite (real codes) | ✅ built, needs your real test |
-| 7 | Real Home screen | ✅ built, needs your real test (expiry fade) |
-| 7b | Leave suite (Settings) | ✅ built, needs your real test |
+| 7 | Real Home screen | ✅ done |
+| 7b | Leave suite (Settings) | ✅ done |
+| 7c | Dev "Pretend I'm offline" switch (error testing) | ✅ done |
 | 8 | Real status changes | not started |
 | 8b | Expired-status look | roommate rows done in Step 7; my card + island left |
 | 9 | Real shopping list | not started |
@@ -339,7 +340,7 @@ Also in Step 6 (agreed 2026-12-04):
 - Not covered: on **web**, refreshing the page on an onboarding address (e.g. `/onboarding/suite`) stays there
   even if that's the wrong step; only opening the app (`/`) routes. Phones always open at `/`.
 
-**Step 7 — Real Home screen.** Load suite members + profiles + statuses, replacing `roommates` from
+**Step 7 — Real Home screen. ✅ Done 2026-12-05.** Load suite members + profiles + statuses, replacing `roommates` from
 `mock.ts`. `refreshSuite()` (pull-to-refresh) does a real fetch. *Test:* both accounts appear.
 - **Built 2026-12-04.** `fetchSuiteMembers()` in `src/lib/members.ts`: three plain selects at once
   (`suite_members` ordered by `joined_at` then `user_id`, `profiles`, `statuses`), joined in the app by user id.
@@ -360,9 +361,10 @@ Also in Step 6 (agreed 2026-12-04):
   shows for no real person) and the Invite sheet's member list. `refreshSuite()` is gone from `mock.ts`;
   `roommates` stays there only for the fake list's "added by" names until Step 9.
 - Checked: type check, lint, web bundle, and `describeStatus` against 7 sample times (all PASS).
-  **Not yet checked against the real database / in the browser: that's your test.**
+  **Tested 2026-12-05, all passing:** real roommates, statuses edited in the Table Editor, "no status yet",
+  expiry, loading placeholders (shimmer), and offline pull-to-refresh (via the Step 7c switch).
 
-**Step 7b — Leave suite** (requested 2026-12-04). A "Leave suite" row in Settings → Account, under Sign out.
+**Step 7b — Leave suite. ✅ Done 2026-12-05.** (Requested 2026-12-04.) A "Leave suite" row in Settings → Account, under Sign out.
 Needs Step 7 first, because the warning names your roommates.
 - **Same tap-twice confirmation as Sign out** (`SignOutRow` in `settings.tsx`): first tap turns the row red with a
   warning, second tap within 3 seconds leaves. Worth pulling the shared part into one small component.
@@ -402,6 +404,14 @@ Needs Step 7 first, because the warning names your roommates.
   early → fill eases back (250 ms, no spring, per the no-wobble rule) + soft haptic. Sign out stays tap-twice.
 - **Screen readers** get the tap-twice row instead (`ConfirmRow`), on phones only: react-native-web's
   `isScreenReaderEnabled()` always answers `true`, so on web we don't ask and always show the hold row.
+
+**Step 7c — Dev "Pretend I'm offline" switch. ✅ Done 2026-12-05.** Development only (`__DEV__`), never in a
+release build. `src/lib/devNetwork.ts` gives Supabase its own `fetch` (`global.fetch` in `createClient`); when the
+switch is on, every request waits 0.6 s and fails like a phone with no signal, so every screen shows its real
+offline message. In memory only: reloading turns it off. Switch it from Settings → For development, or the tiny
+wifi button in the top-right of every screen; an amber "pretend offline · tap to stop" pill shows while it's on
+(`src/components/FakeOfflineBadge.tsx`), so you can't get stuck after signing out. Same commit: the pull-to-refresh
+pill no longer flashes "pull to check in…" while it fades out.
 
 **Step 8 — Real status changes** (`updateMyStatus` saves to `statuses` with `ends_at`). *Test:* change on one,
 pull to refresh on the other.
