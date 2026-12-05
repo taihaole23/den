@@ -3,7 +3,8 @@
 // Then the code screen (code.tsx) takes over.
 //
 // Both "Continue with email" and "Already in a suite? Sign in" come here.
-// `returning=1` means the second one: after the code, go straight into the app.
+// `returning=1` means the second one: it only changes the words on this screen. Where
+// you go after the code depends on your account (src/state/startRoute.ts).
 
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
@@ -44,7 +45,7 @@ export default function EmailScreen() {
   const goToCode = (wait?: number) =>
     router.push({
       pathname: '/onboarding/code',
-      params: { email: email.trim(), returning, ...(wait ? { wait: String(wait) } : {}) },
+      params: { email: email.trim(), ...(wait ? { wait: String(wait) } : {}) },
     });
 
   const send = async () => {

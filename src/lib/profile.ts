@@ -2,7 +2,7 @@
 //
 //   fetchMyProfile()        → my saved name + colour, or null if I haven't made one yet
 //   saveMyProfile(profile)  → writes it: updates my row if it exists, otherwise adds it
-//   readCachedProfile()     → the copy kept on this device, so the app can show my real
+//   readCachedProfile(id)   → the copy kept on this device, so the app can show my real
 //                             name the instant it opens, before the database answers
 //
 // Like auth.ts, both return a plain result the screens can switch on, so no screen
@@ -11,10 +11,10 @@
 // The database's security rules (supabase/migrations/0001_init.sql) make sure I can
 // only ever read or write MY OWN row, whatever this code asks for.
 
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { PostgrestError } from '@supabase/supabase-js';
 
 import { supabase } from './supabase';
+import { readCache, writeCache } from './deviceCache';
 import type { AvatarColorKey } from '../theme';
 
 export type Profile = { name: string; color: AvatarColorKey };
@@ -30,32 +30,11 @@ async function myId(): Promise<string | null> {
   return data.session?.user.id ?? null;
 }
 
-// ─── The copy on this device ──────────────────────────────────────────────────
-// Kept in AsyncStorage (the app's private storage; localStorage on web), next to
-// the sign-in session. It's tagged with the account id, so if someone else signs
-// in on this device they never see the last person's name.
+// The copy on this device (see deviceCache.ts): tagged with my account id, so if
+// someone else signs in here they never see the last person's name.
 const CACHE_KEY = 'den.myProfile';
-type Cached = Profile & { userId: string };
 
-async function writeCache(userId: string, profile: Profile | null) {
-  try {
-    if (profile) await AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ userId, ...profile } satisfies Cached));
-    else await AsyncStorage.removeItem(CACHE_KEY);
-  } catch {
-    // Couldn't write the copy? No harm: the database still has the real thing.
-  }
-}
-
-export async function readCachedProfile(): Promise<Profile | null> {
-  try {
-    const [id, raw] = await Promise.all([myId(), AsyncStorage.getItem(CACHE_KEY)]);
-    if (!id || !raw) return null;
-    const cached = JSON.parse(raw) as Cached;
-    return cached.userId === id ? { name: cached.name, color: cached.color } : null;
-  } catch {
-    return null;
-  }
-}
+export const readCachedProfile = (userId: string) => readCache<Profile>(CACHE_KEY, userId);
 
 // supabase-js reports "couldn't reach the server at all" as status 0.
 function problemFrom(error: PostgrestError, status: number, what: string): ProfileProblem {
@@ -76,7 +55,7 @@ export async function fetchMyProfile(): Promise<FetchResult> {
 
   if (error) return { ok: false, reason: problemFrom(error, status, 'fetchMyProfile') };
   const profile = data ? { name: data.name, color: data.color as AvatarColorKey } : null;
-  await writeCache(id, profile);
+  await writeCache(CACHE_KEY, id, profile);
   return { ok: true, profile };
 }
 
@@ -94,6 +73,6 @@ export async function saveMyProfile({ name, color }: Profile): Promise<SaveResul
     const inserted = await supabase.from('profiles').insert({ id, ...row });
     if (inserted.error) return { ok: false, reason: problemFrom(inserted.error, inserted.status, 'saveMyProfile') };
   }
-  await writeCache(id, row);
+  await writeCache(CACHE_KEY, id, row);
   return { ok: true };
 }

@@ -15,6 +15,7 @@ import {
 } from '@expo-google-fonts/figtree';
 
 import { MyStatusProvider } from '../state/MyStatus';
+import { SessionProvider } from '../state/Session';
 import { ShoppingListProvider } from '../state/ShoppingList';
 import { SuiteProvider } from '../state/Suite';
 import { colors } from '../theme';
@@ -33,42 +34,46 @@ export default function RootLayout() {
   return (
     // Needed once at the root so gestures (like pull-to-refresh) work anywhere.
     <GestureHandlerRootView style={{ flex: 1 }}>
-      {/* Shared state (the suite, my status, the shopping list), readable from every screen below. */}
-      <SuiteProvider>
-        <MyStatusProvider>
-          <ShoppingListProvider>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                contentStyle: { backgroundColor: colors.background },
-              }}
-            >
-              <Stack.Screen name="(tabs)" />
-              {/* Swapped in for the tabs (router.replace), so there's no "back" into the app. */}
-              <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
-              {/* See-through, with no built-in animation: the screen draws its own
-                sheet that slides up over the tabs (and can be swiped down). */}
-              <Stack.Screen
-                name="status"
-                options={{
-                  presentation: 'transparentModal',
-                  animation: 'none',
-                  contentStyle: { backgroundColor: 'transparent' },
+      {/* Shared state, readable from every screen below. Session (who's signed in) comes
+          first, because the suite and my profile load for whoever that is. */}
+      <SessionProvider>
+        <SuiteProvider>
+          <MyStatusProvider>
+            <ShoppingListProvider>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: colors.background },
                 }}
-              />
-              {/* Same as status: a see-through screen that draws its own sheet. */}
-              <Stack.Screen
-                name="invite"
-                options={{
-                  presentation: 'transparentModal',
-                  animation: 'none',
-                  contentStyle: { backgroundColor: 'transparent' },
-                }}
-              />
-            </Stack>
-          </ShoppingListProvider>
-        </MyStatusProvider>
-      </SuiteProvider>
+              >
+                {/* The tabs send you to onboarding first if you're signed out or not set up yet. */}
+                <Stack.Screen name="(tabs)" />
+                {/* Swapped in for the tabs (router.replace), so there's no "back" into the app. */}
+                <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+                {/* See-through, with no built-in animation: the screen draws its own
+                  sheet that slides up over the tabs (and can be swiped down). */}
+                <Stack.Screen
+                  name="status"
+                  options={{
+                    presentation: 'transparentModal',
+                    animation: 'none',
+                    contentStyle: { backgroundColor: 'transparent' },
+                  }}
+                />
+                {/* Same as status: a see-through screen that draws its own sheet. */}
+                <Stack.Screen
+                  name="invite"
+                  options={{
+                    presentation: 'transparentModal',
+                    animation: 'none',
+                    contentStyle: { backgroundColor: 'transparent' },
+                  }}
+                />
+              </Stack>
+            </ShoppingListProvider>
+          </MyStatusProvider>
+        </SuiteProvider>
+      </SessionProvider>
       <StatusBar style="dark" />
     </GestureHandlerRootView>
   );

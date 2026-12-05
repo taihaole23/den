@@ -5,8 +5,8 @@
 //   Resend code in 0:42     ← Supabase allows one email a minute
 //
 // No button: the moment the last digit is in, we ask Supabase if it's right.
-//   right → boxes go green and hop, success buzz, then on to your profile
-//           (or, if you already made one, skip it: Home for "Sign in", else "find your suite")
+//   right → boxes go green and hop, success buzz, then on to wherever you're up to
+//           (src/state/startRoute.ts): Profile, Find your suite, or straight Home
 //   wrong → boxes go red and shake, error buzz, then clear for another go
 
 import { useEffect, useRef, useState } from 'react';
@@ -21,7 +21,7 @@ import { OnboardingHeader } from '../../components/onboarding/OnboardingHeader';
 import { SwapText } from '../../components/SwapText';
 import { checkCode, EMAIL_CODE_LENGTH, RESEND_SECONDS, sendCode } from '../../lib/auth';
 import { checkErrorCopy, sendErrorCopy } from '../../lib/authCopy';
-import { useMyStatus } from '../../state/MyStatus';
+import { useStartRoute } from '../../state/startRoute';
 import { colors, fonts, motion, space, statusColors, touchTarget, type } from '../../theme';
 
 const SCREEN_PADDING = 20;
@@ -37,9 +37,9 @@ type Hint = { text: string; problem: boolean };
 export default function CodeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const params = useLocalSearchParams<{ email: string; returning?: string; wait?: string }>();
+  const params = useLocalSearchParams<{ email: string; wait?: string }>();
   const email = params.email ?? '';
-  const { loadProfile } = useMyStatus();
+  const start = useStartRoute();
 
   const [code, setCode] = useState('');
   const [tone, setTone] = useState<CodeTone>('idle');
@@ -47,6 +47,7 @@ export default function CodeScreen() {
   const [bounceKey, setBounceKey] = useState(0);
   const [hint, setHint] = useState<Hint>({ text: IDLE_HINT, problem: false });
   const [resending, setResending] = useState(false);
+  const [celebrated, setCelebrated] = useState(false); // has the green hop finished?
 
   // Counts down to when you're next allowed to ask for a code. Usually 60s, but if
   // the email screen was told "wait 42 seconds", we start from that instead.
@@ -55,6 +56,19 @@ export default function CodeScreen() {
   const checking = useRef(false); // stops a double-submit
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []); // leaving the screen cancels pending steps
+
+  // Signed in: once the hop has finished AND the app knows where you're up to
+  // (it loads your profile and suite by itself after sign-in), move on.
+  // Whichever takes longer decides when. '/onboarding' means the sign-in hasn't
+  // reached the rest of the app yet, so keep waiting a moment.
+  const next = start.loading ? null : start.href;
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!celebrated || !next || next === '/onboarding' || moved.current) return;
+    moved.current = true;
+    // replace, so "back" doesn't land on a used-up code screen.
+    router.replace(next);
+  }, [celebrated, next, router]);
 
   const submit = async (full: string) => {
     if (checking.current) return;
@@ -68,17 +82,7 @@ export default function CodeScreen() {
       setBounceKey((n) => n + 1);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
 
-      // While the boxes hop, check for a saved profile. Whichever takes longer
-      // (the hop or the check) decides when we move on.
-      const [profile] = await Promise.all([loadProfile(), new Promise((r) => setTimeout(r, CELEBRATE_MS))]);
-      const hasProfile = profile.ok && profile.profile !== null;
-
-      // replace, so "back" doesn't land on a used-up code screen.
-      // No profile yet (or couldn't check)? Make one first, even from "Sign in":
-      // the app needs your name.
-      if (!hasProfile) router.replace('/onboarding/profile');
-      else if (params.returning) router.replace('/');
-      else router.replace('/onboarding/suite');
+      timer.current = setTimeout(() => setCelebrated(true), CELEBRATE_MS); // the effect above moves on
       return;
     }
 

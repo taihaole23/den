@@ -1,7 +1,7 @@
 // Onboarding step 1 of 2: "what should your roommates call you?"
 // Name + colour. Continue saves them to Supabase (via src/state/MyStatus.tsx):
 //   saving → the button's label fades into a spinner
-//   saved  → success buzz, on to "find your suite"
+//   saved  → success buzz, on to "find your suite" (or Home, if you're already in one)
 //   failed → a friendly toast, and everything you typed stays put
 // If you already have a saved profile, the boxes start out filled in with it.
 
@@ -19,6 +19,7 @@ import { ReadyButton } from '../../components/onboarding/ReadyButton';
 import { Toast, useToast } from '../../components/Toast';
 import { saveErrorCopy } from '../../lib/profileCopy';
 import { useMyStatus } from '../../state/MyStatus';
+import { useSuite } from '../../state/Suite';
 import { colors, fonts, motion, pickableAvatarColors, radius, shadow, space, type } from '../../theme';
 import type { AvatarColorKey } from '../../theme';
 
@@ -33,6 +34,7 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { me, savedProfile, updateProfile } = useMyStatus();
+  const { savedSuite } = useSuite();
   const [name, setName] = useState(savedProfile?.name ?? '');
   const [color, setColor] = useState<AvatarColorKey>(savedProfile?.color ?? me.color);
   const [saving, setSaving] = useState(false);
@@ -58,7 +60,9 @@ export default function ProfileScreen() {
 
     if (result.ok) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      router.push('/onboarding/suite');
+      // Already in a suite (e.g. signed back in on a new phone)? Nothing left to set up.
+      if (savedSuite) router.replace('/');
+      else router.push('/onboarding/suite');
     } else {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       toast.show(saveErrorCopy[result.reason]);

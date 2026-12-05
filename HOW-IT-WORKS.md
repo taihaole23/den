@@ -122,7 +122,9 @@ Expo Router turns **files into screens**. The file path is the address:
 Some special names:
 - **`_layout.tsx`** isn't a screen. It's the "frame" around the screens in that folder.
   - `src/app/_layout.tsx` is the outermost frame: loads the Figtree font and wraps everything in the shared state.
-  - `src/app/(tabs)/_layout.tsx` puts the floating island tab bar under the four tabs.
+  - `src/app/(tabs)/_layout.tsx` puts the floating island tab bar under the four tabs. Before that,
+    it checks you belong there (signed in, profile, suite) and sends you to onboarding if not.
+    See "Where the app opens" in section 12.
 - **Folders in `( )`** like `(tabs)` are just for grouping. They don't appear in the address.
 - **`[id]`** means "fill in anything here". `/roommate/jordan` opens that file with `id = "jordan"`.
 
@@ -148,10 +150,11 @@ screen can read or change it.
 
 ```
 src/app/_layout.tsx
-  └── SuiteProvider          (suite name, invite code)
-       └── MyStatusProvider  (my name, colour, status)
-            └── ShoppingListProvider  (the list items)
-                 └── all the screens
+  └── SessionProvider            (who's signed in, sign out)
+       └── SuiteProvider          (suite name, invite code, am I in one?)
+            └── MyStatusProvider  (my name, colour, status)
+                 └── ShoppingListProvider  (the list items)
+                      └── all the screens
 ```
 
 In a screen it looks like this:
@@ -168,7 +171,8 @@ the Home card and the centre button.
 files in `src/state/` (e.g. `updateMyStatus` also sends to the server). The
 screens won't need to change.
 
-**This has started:** `updateProfile` and `loadProfile` in `MyStatus.tsx` now talk to Supabase.
+**This has started:** `MyStatus.tsx` loads and saves your profile in Supabase, and `Suite.tsx`
+checks which suite you're in. Both reload by themselves whenever the signed-in person changes.
 `updateProfile` is *async* (it waits for the server), and returns `{ ok: true }` or
 `{ ok: false, reason }`, so the screen can show a spinner and then react.
 
@@ -247,6 +251,7 @@ Things that work well:
 - Onboarding: Welcome → Profile → Find/start a suite → Invite
 - **Real** email sign-in with a 6-digit code, sent by Resend from den.ericzhong.ca (see section 12)
 - **Real** profile: your name + colour are saved to Supabase when you tap Continue (see section 12)
+- **Real** routing on open (Welcome / Profile / Find your suite / Home) and Sign out in Settings
 - Invite sheet (code, QR, share link)
 
 **Not yet:**
@@ -255,8 +260,6 @@ Things that work well:
 - Connecting the rest of the app to the backend (Supabase, see section 12). Sign-in and your
   profile are real; the suite, roommates, statuses and list are still fake.
 - Google sign-in (the Google button still skips straight to Profile)
-- The app doesn't yet *send you somewhere* based on whether you're signed in when it opens
-  (comes with Step 6). It does load your saved profile if you are.
 - Building an installable Android app (EAS Build)
 
 ---
@@ -295,7 +298,7 @@ restart Expo with `npx expo start -c`.
   the app is open, and pauses that when the app goes to the background.
 **Sign-in: email + one-time code (Step 4).**
 - Welcome → "Continue with email" (or "Sign in") → `onboarding/email.tsx` → `onboarding/code.tsx`
-  → Profile (or straight Home for "Sign in").
+  → wherever you're up to (see "Where the app opens" below).
 - `src/lib/auth.ts` has the two calls: `sendCode(email)` (Supabase emails a code, and makes the
   account the first time) and `checkCode(email, code)`. They turn Supabase errors into a short
   list of reasons (`wrong`, `tooSoon`, `hourlyLimit`, `offline`...). `src/lib/authCopy.ts` has the
@@ -327,13 +330,32 @@ restart Expo with `npx expo start -c`.
 - **Tapping Continue:** the label fades into a spinner (`ReadyButton`'s `busy` option), shown for at
   least half a second so it never just flickers. Saved → success buzz, on to "find your suite".
   Failed → error buzz, a toast above the button, and your name + colour stay exactly as typed.
-- **Already have a profile?** Right after your code is accepted, `code.tsx` checks. If you have one,
-  it's loaded and the profile screen is skipped (Home for "Sign in", "find your suite" otherwise).
+- **Already have a profile?** The profile screen is skipped (see "Where the app opens" below).
   No profile (or no signal to check)? You go to the profile screen, even from "Sign in", because
   the app needs your name. If you do land on it with a saved profile, it starts filled in.
 - **A copy on the device.** Every time your profile is saved or fetched, a copy goes into AsyncStorage
-  (tagged with your account id). When the app opens it shows that copy first, and draws nothing until
-  it's read (a few milliseconds, like waiting for the font). So you never see the fake "Maya" flash
-  before your real name. Then it quietly checks the database for anything newer.
+  (tagged with your account id, see `src/lib/deviceCache.ts`). The app shows that copy first, then
+  quietly checks the database for anything newer. So you never see the fake "Maya" flash before your name.
 - *Check it worked:* Supabase dashboard → Table Editor → `profiles` shows a row with your name.
 
+**Where the app opens, and signing out (Step 6a).**
+- **One rule** (`src/state/startRoute.ts`): signed out → Welcome. Signed in, no profile → Profile.
+  Profile, no suite → Find your suite. Otherwise → Home. The tabs check it before drawing anything
+  and redirect (`<Redirect>` in `src/app/(tabs)/_layout.tsx`). The code screen uses the same rule
+  after you sign in, so "Sign in" and "Continue with email" both land wherever you're up to.
+- **Who's signed in** (`src/state/Session.tsx`): listens to Supabase's `onAuthStateChange`, which
+  reports every sign-in, sign-out and expired session. Nothing is drawn until it has read the saved
+  session (a few milliseconds), so no screen ever has to guess.
+- **Am I in a suite?** (`src/lib/suite.ts`): asks the `suites` table for "my suite". The security
+  rules only ever show the one you're in, so a row = yes, nothing = no. Like the profile, a copy is
+  kept on the device, so opening the app is instant and works offline.
+- **"Whose data is this?"** `MyStatus.tsx` and `Suite.tsx` tag what they load with the account id.
+  If a different person is signed in, it doesn't count. So right after a new sign-in, the app knows
+  it hasn't checked yet (instead of briefly using the last person's answer).
+- **Sign out** (Settings → Account): tap once, it turns red and says "Tap again to sign out"
+  (so a stray tap doesn't cost you a new email code); tap again within 3 seconds. It signs out
+  **this device only** (`scope: 'local'`; Supabase's default would sign you out everywhere).
+  The tabs notice you're signed out and swap themselves for Welcome.
+- **Clean-up:** whenever the session ends (sign out, or Supabase finding it expired/revoked),
+  `Session.tsx` wipes every saved item starting with `den.` (`clearDeviceCache()`), and does the same
+  if the app opens signed out. The sign-in session itself is removed by Supabase.

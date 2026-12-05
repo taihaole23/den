@@ -11,8 +11,9 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 3 | Connect the app (`src/lib/supabase.ts`) | ✅ done |
 | 4 | Sign in with email code | ✅ done |
 | 4b | Custom SMTP (Resend, `den.ericzhong.ca`) | ✅ done |
-| 5 | Save the profile | ✅ built, needs your real test |
-| 6 | Create / join a suite | not started |
+| 5 | Save the profile | ✅ done |
+| 6a | Routing on open + sign-out | ✅ built, needs your real test |
+| 6b | Create / join a suite (real codes) | not started |
 | 7 | Real Home screen | not started |
 | 8 | Real status changes | not started |
 | 8b | Expired-status look | not started |
@@ -292,7 +293,7 @@ signed-out requests get `permission denied` on all 5 tables and on `join_suite`.
   offline save (toast, name kept, retry works), returning user with a profile (straight to Home),
   "Sign in" without a profile (profile screen first).
 
-**Step 6 — Create / join a suite** (`name-suite.tsx`, `suite.tsx`, `src/state/Suite.tsx` calls
+**Step 6b — Create / join a suite** (`name-suite.tsx`, `suite.tsx`, `src/state/Suite.tsx` calls
 `create_suite` / `join_suite`). Invite screens show the real code. *Test:* second account (a second
 email) joins with the code.
 Also in Step 6 (agreed 2026-12-04):
@@ -302,7 +303,24 @@ Also in Step 6 (agreed 2026-12-04):
 - **Clear on-device data when the session ends.** Listen with `supabase.auth.onAuthStateChange` and,
   on the signed-out event (check the exact event name in the docs first), remove `den.myProfile`
   (and anything else den. caches later). Listening, not a button handler, so it also covers expired or
-  revoked sessions. No sign-out button yet: that's built separately, later.
+  revoked sessions.
+
+**Step 6a — built 2026-12-04** (split from 6b at your request; sign-out button added after all).
+- `src/state/Session.tsx`: `onAuthStateChange` (events checked in the installed auth-js: `INITIAL_SESSION`,
+  `SIGNED_IN`, `SIGNED_OUT`, `TOKEN_REFRESHED`, …). On `SIGNED_OUT`, or `INITIAL_SESSION` with no session,
+  removes every `den.*` key (`clearDeviceCache()` in `src/lib/deviceCache.ts`).
+- `src/lib/suite.ts`: `fetchMySuite()` = `select id, name, code from suites` (RLS returns only mine);
+  cached as `den.mySuite`.
+- `src/state/startRoute.ts`: the routing rule; `(tabs)/_layout.tsx` redirects with `<Redirect>`, `code.tsx`
+  navigates with it after sign-in (replaces the old `returning` branch; `returning` now only changes the
+  email screen's words).
+- Sign out = `supabase.auth.signOut({ scope: 'local' })` (default is `global` = every device). Two taps.
+- Checked in the web view with faked Supabase replies: signed out → `/onboarding` (leftover `den.` copy wiped);
+  no profile → `/onboarding/profile`; no suite → `/onboarding/suite`; all set → `/`; sign out → `/onboarding`
+  with `den.myProfile`, `den.mySuite` and the session gone and `logout?scope=local` called; sign in via
+  code → suite screen or straight Home.
+- Not covered: on **web**, refreshing the page on an onboarding address (e.g. `/onboarding/suite`) stays there
+  even if that's the wrong step; only opening the app (`/`) routes. Phones always open at `/`.
 
 **Step 7 — Real Home screen.** Load suite members + profiles + statuses, replacing `roommates` from
 `mock.ts`. `refreshSuite()` (pull-to-refresh) does a real fetch. *Test:* both accounts appear.
