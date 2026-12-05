@@ -18,23 +18,20 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 7b | Leave suite (Settings) | ✅ done |
 | 7c | Dev "Pretend I'm offline" switch (error testing) | ✅ done |
 | 8 | Real status changes (optimistic save, rollback + toast, server time) | ✅ built, needs your test |
-| 8b | Expired-status look + "still studying?" card (keep going for…) | 🟡 built, **not checked yet**, not committed |
+| 8b | Expired-status look + "still studying?" card (keep going for…) + Custom time picker | ✅ done 2026-12-05 |
 | 9 | Real shopping list | not started |
 | 10 | Live updates (Realtime) | not started |
 
 ## Where we stopped (2026-12-05)
-- **Step 8 is done and committed** (`1425b8d`).
-- **Step 8b is built but NOT checked yet**, and **not committed**: the changes are sitting in the
-  working folder (`git status` lists them). Nothing in Supabase was changed for 8b.
-- **Next time, first:** check 8b (how-to below, and in `HOW-IT-WORKS.md` → "When my status runs out"),
-  fix anything that feels off, *then* commit and mark it ✅. Only then start Step 9.
-- What 8b changed: the ran-out card (`src/components/home/RanOutContent.tsx`), the fade + height glide
+- **Steps 8 and 8b are done and committed** (`1425b8d`, `395c870`). Nothing in Supabase changed for 8b.
+- **Next: Step 9, the real shopping list.**
+- 8b ended up with: the ran-out card (`src/components/home/RanOutContent.tsx`), the fade + height glide
   (`MyStatusCard.tsx`, `src/components/AutoHeight.tsx`), `extendMyStatus()` in `src/state/MyStatus.tsx`,
-  and a new `useMyProfile()` hook that List / invite / onboarding now use instead of `useMyStatus()`.
-- Things to look at while checking: the card switching to "still studying?" (fade, no snap); the four
-  pills; Custom's − / + row and Set; a pick while "Pretend I'm offline" is on (bounces back + toast);
-  "Doing something else" opening the sheet on the old status; a small hitch on the very first switch
-  (seen only in the test browser, which has no graphics card).
+  a `useMyProfile()` hook (List / invite / onboarding use it instead of `useMyStatus()`), and a shared
+  time picker `src/components/TimeStepper.tsx` (− / + and typeable [h] : [mm] [am/pm] boxes, read by
+  `src/lib/typedTime.ts`) used by the ran-out card and by Custom on the Change status sheet.
+- Web gotchas found along the way: `PressableScale` styles its *inside*, so `flex: 1` on it doesn't stretch
+  it (wrap it in a View); react-native-web ignores `submitBehavior` on TextInput and only reads `blurOnSubmit`.
 
 ## Context
 Right now everything in den. is fake: `src/data/mock.ts` holds the suite, roommates and list, and three
@@ -118,6 +115,9 @@ Custom → empty for now (until there's a time picker).
 **Expired statuses (change 3).** Nothing is deleted. The app compares `ends_at` with the clock
 when drawing the screen. A status counts as **expired** when `ends_at` has passed, **or** when
 there's no `ends_at` and `updated_at` is more than 12 hours old (so "custom" can't stay "current" forever).
+**Changed 2026-12-05 (user's decision):** a status with no `ends_at` is now "Until I change" and **never**
+expires. Roommates see how old it is ("since yesterday", "since Tuesday"); after 24 hours only *my own*
+card asks "still home?" (ran-out style). Custom now always saves a real time, so nothing else writes a null.
 A small `useNow()` hook re-draws Home once a minute, so things expire without you refreshing.
 Proposed look on Home (matches the design rules: colour only where it means something):
 - **Roommate row:** the pill switches to the neutral "Out" greys (`#ECEDEF` / `#50535B`) with a
@@ -433,10 +433,12 @@ pull to refresh on the other.
 **Step 8b — Expired look** (the change-3 design above). Roommate rows already done in Step 7. My own card
 follows the newer design instead (`design/Status ran out — still studying@2x.png`): "your status ran out at
 11:00 pm / still studying?" + keep going for 30 min / 1 hour / 2 hours / Custom (− / + row) + "Doing something
-else". The island keeps a solid dot, as in that design. *Built 2026-12-05, not checked yet.*
+else". The island keeps a solid dot, as in that design. *✅ Done 2026-12-05 (`395c870`).*
 Also in 8b (added 2026-12-05 while checking): **Custom on the Change status sheet** now opens the same
 − / + time row (shared `TimeStepper`) and saves the picked end time, instead of saving no end time.
 The time is typeable boxes, [h] : [mm] [am/pm] (`src/lib/typedTime.ts`: never in the past, rolls to the next time it comes round).
+Also in 8b: end times on another day say "tomorrow"; `useNow` ticks on the minute; and an **Until I change**
+option (no end time, never expires, 24-hour "still home?" check-in on my own card only; see change 3 above).
 *Test:* set a 30-min status, temporarily set `ends_at` to the past in the Table Editor, and watch it fade
 to grey within a minute.
 

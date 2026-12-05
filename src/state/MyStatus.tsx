@@ -64,12 +64,13 @@ type MyStatusState = {
   me: Person; // my name + colour (+ status key and line, for screens that just want those)
   myStatus: SavedStatus | null; // what's on screen: pending if a save is on its way, else the saved one
   myView: StatusView; // what it means right now: current / expired / none (see describeStatus)
+  myCheckIn: boolean; // an "until I change" status over a day old: my card asks "still home?" (only I see this)
   savedProfile: Profile | null; // what's in the database (null = none, or not checked yet)
   profileChecked: boolean; // have we looked yet, for whoever is signed in now?
   duration: DurationKey; // remembered so the picker opens on what I chose last time
   letSuiteKnow: boolean;
   updateMyStatus: (update: StatusUpdate) => void;
-  extendMyStatus: (until: Date) => void; // same status, new end time ("keep going for…")
+  extendMyStatus: (until: Date | null) => void; // same status, new end time ("keep going…"); null = until I change
   updateProfile: (update: Profile) => Promise<SaveResult>; // name + colour, from onboarding
   statusToast: ReturnType<typeof useToast>['current']; // "couldn't reach den…", drawn by the tabs
   hideStatusToast: () => void;
@@ -78,6 +79,9 @@ type MyStatusState = {
 // Whose it is, so a different person signing in never sees it (same idea as `found` below).
 type StatusFound = { userId: string; status: SavedStatus | null };
 type Pending = { userId: string; saveId: number; status: SavedStatus };
+
+// An "until I change" status never runs out, but after this long my own card checks in.
+const CHECK_IN_AFTER_HOURS = 24;
 
 const isNewer = (a: SavedStatus, b: SavedStatus) => new Date(a.updatedAt) > new Date(b.updatedAt);
 
@@ -112,6 +116,10 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
   const saved = statusFound?.userId === userId ? statusFound.status : null;
   const myStatus = pending?.userId === userId ? pending.status : saved;
   const myView = describeStatus(myStatus, now);
+  const myCheckIn =
+    myView.kind === 'current' &&
+    myView.openSince !== undefined &&
+    now.getTime() - myView.openSince.getTime() >= CHECK_IN_AFTER_HOURS * 3_600_000;
 
   // What the app draws for me: my real name and colour once we have them, plus my status.
   const me: Person = {
@@ -127,9 +135,12 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
     saveStatus(status, until ? until.toISOString() : endsAtFor(duration));
   };
 
-  // "keep going for 1 hour": the same status, ending at `until`. Same instant save + rollback.
-  const extendMyStatus = (until: Date) => {
-    if (myStatus) saveStatus(myStatus.key, until.toISOString());
+  // "keep going for 1 hour": the same status, ending at `until` (null = until I change, which
+  // also restarts the day-old check-in's clock). Same instant save + rollback.
+  const extendMyStatus = (until: Date | null) => {
+    if (!myStatus) return;
+    setDuration(until ? 'custom' : 'open'); // so the sheet opens on what I picked here
+    saveStatus(myStatus.key, until ? until.toISOString() : null);
   };
 
   const saveStatus = async (key: StatusKey, endsAt: string | null) => {
@@ -242,6 +253,7 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
           me,
           myStatus,
           myView,
+          myCheckIn,
           savedProfile,
           profileChecked,
           duration,

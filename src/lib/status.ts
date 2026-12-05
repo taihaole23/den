@@ -91,7 +91,8 @@ export async function saveMyStatus(key: StatusKey, endsAt: string | null): Promi
 // When a duration runs out, as ISO text for the database. null = no end time.
 //   30 min / 1 hour → that long from now
 //   Tonight         → the next 9:00 am (at 2 am that's 9 am today; at 11 pm, tomorrow)
-//   Custom          → the sheet passes its own picked time instead; null here (runs out after 12 hours)
+//   Until I change  → null: no end time, never runs out
+//   Custom          → the sheet passes its own picked time instead (null here is only a fallback)
 export function endsAtFor(duration: DurationKey, now = new Date()): string | null {
   switch (duration) {
     case '30m':
@@ -104,6 +105,7 @@ export function endsAtFor(duration: DurationKey, now = new Date()): string | nul
       if (nineAm <= now) nineAm.setDate(nineAm.getDate() + 1);
       return nineAm.toISOString();
     }
+    case 'open':
     case 'custom':
       return null;
   }

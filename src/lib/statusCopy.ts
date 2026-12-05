@@ -32,9 +32,14 @@ export const statusChipLabels: Record<StatusKey, string> = {
 };
 
 // ─── Durations ──────────────────────────────────────────────────────────────
-export type DurationKey = '30m' | '1h' | 'tonight' | 'custom';
+export type DurationKey = 'open' | '30m' | '1h' | 'tonight' | 'custom';
+type Duration = { key: DurationKey; chip: string; lead: string; word: string };
 
-export const durations: { key: DurationKey; chip: string; lead: string; word: string }[] = [
+// "Until I change": no end time, never runs out. Its own full-width pill, above the timed ones.
+export const untilIChange: Duration = { key: 'open', chip: 'Until I change', lead: 'until', word: 'I change it' };
+
+// The timed ones, in a row.
+export const durations: Duration[] = [
   { key: '30m', chip: '30 min', lead: 'for', word: '30 min' },
   { key: '1h', chip: '1 hour', lead: 'for', word: 'an hour' },
   { key: 'tonight', chip: 'Tonight', lead: 'for', word: 'the night' },
@@ -42,7 +47,8 @@ export const durations: { key: DurationKey; chip: string; lead: string; word: st
   { key: 'custom', chip: 'Custom', lead: 'for', word: 'a while' },
 ];
 
-export const durationInfo = (key: DurationKey) => durations.find((d) => d.key === key) ?? durations[1];
+export const durationInfo = (key: DurationKey) =>
+  key === 'open' ? untilIChange : (durations.find((d) => d.key === key) ?? durations[1]);
 
 // ─── My card, before I've ever set a status ─────────────────────────────────
 export const noStatusCopy = {
@@ -52,8 +58,11 @@ export const noStatusCopy = {
 };
 
 // ─── My card, once my status has run out ────────────────────────────────────
+// Also used, gently, when an "until I change" status is over a day old (only I see that).
 export const ranOutCopy = {
   endedAt: (time: string) => `your status ran out at ${time}`,
+  // The small line for the day-old check-in: "home since yesterday".
+  checkIn: (word: string, since: string) => `${word} ${since}`,
   // The big question. Guests reads better the other way round.
   still: {
     home: 'still home?',
@@ -63,7 +72,7 @@ export const ranOutCopy = {
     out: 'still out?',
     hang: 'still down to hang?',
   } satisfies Record<StatusKey, string>,
-  keepGoing: 'keep going for',
+  keepGoing: 'keep going',
   // The quick picks (minutes from now). Custom opens the − / + row instead.
   options: [
     { label: '30 min', minutes: 30 },
@@ -72,6 +81,7 @@ export const ranOutCopy = {
   ],
   custom: 'Custom',
   until: (time: string) => `until ${time}`,
+  untilTomorrow: 'tmrw', // replaces "until" in the time picker when the time is tomorrow
   set: 'Set',
   somethingElse: 'Doing something else',
 };
@@ -89,8 +99,10 @@ export function saveFailedLine(kept: StatusView, reason: 'signedOut' | 'offline'
 // ─── A roommate's status, right now ─────────────────────────────────────────
 // Statuses are never deleted from the database, so the app decides when one is
 // over by comparing it with the clock:
-//   - it had an end time, and that's passed ("was studying · ended 11:00 pm"), or
-//   - it had no end time and was set more than 12 hours ago ("last seen studying · 14h ago").
+//   - it had an end time, and that's passed ("was studying · ended 11:00 pm").
+// No end time ("until I change") never runs out; the line says how old it is instead
+// ("since 4:30 pm", "since yesterday", "since Tuesday"), and `openSince` says when it was set.
+// (Until 2026-12-05 those went grey after 12 hours; the user chose "never" instead.)
 //
 //   current → coloured pill, sorted first, counts in the banner and headcount
 //   none    → no status set yet: calm, no pill
@@ -101,11 +113,9 @@ export function saveFailedLine(kept: StatusView, reason: 'signedOut' | 'offline'
 type StatusAt = { key: StatusKey; endsAt: string | null; note: string | null; updatedAt: string };
 
 export type StatusView =
-  | { kind: 'current'; key: StatusKey; line: string }
+  | { kind: 'current'; key: StatusKey; line: string; openSince?: Date } // openSince: "until I change" only
   | { kind: 'expired'; key: StatusKey; line: string; endedAt: Date }
   | { kind: 'none'; line: string };
-
-const STALE_AFTER_HOURS = 12;
 
 export function describeStatus(status: StatusAt | null, now: Date): StatusView {
   if (!status) return { kind: 'none', line: 'no status yet' };
@@ -117,15 +127,35 @@ export function describeStatus(status: StatusAt | null, now: Date): StatusView {
   if (endsAt) {
     const end = new Date(endsAt);
     if (end <= now) return { kind: 'expired', key, line: `was ${word} · ended ${formatTime(end)}`, endedAt: end };
-    return { kind: 'current', key, line: note || `until ${formatTime(end)}` };
+    return { kind: 'current', key, line: note || `until ${formatUntil(end, now)}` };
   }
 
-  const hours = Math.floor((now.getTime() - setAt.getTime()) / 3_600_000);
-  if (hours >= STALE_AFTER_HOURS) {
-    const endedAt = new Date(setAt.getTime() + STALE_AFTER_HOURS * 3_600_000);
-    return { kind: 'expired', key, line: `last seen ${word} · ${hours}h ago`, endedAt };
-  }
-  return { kind: 'current', key, line: note || `since ${formatTime(setAt)}` };
+  // No end time: until I change it. Never runs out; just says how old it is.
+  return { kind: 'current', key, line: note || formatSince(setAt, now), openSince: setAt };
+}
+
+// How long ago something was set: "since 4:30 pm" · "since yesterday" · "since Tuesday" · "since Dec 1".
+export function formatSince(date: Date, now = new Date()): string {
+  const daysAgo = -daysAfter(date, now);
+  if (daysAgo <= 0) return `since ${formatTime(date)}`;
+  if (daysAgo === 1) return 'since yesterday';
+  if (daysAgo < 7) return `since ${date.toLocaleDateString('en', { weekday: 'long' })}`;
+  return `since ${date.toLocaleDateString('en', { month: 'short', day: 'numeric' })}`;
+}
+
+// How many calendar days after `now` a time falls (0 = today, 1 = tomorrow).
+export function daysAfter(date: Date, now = new Date()): number {
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return Math.round((midnight(date) - midnight(now)) / 86_400_000);
+}
+
+// An end time, saying the day when it isn't today, so 4:35 am tomorrow never
+// looks like 5 minutes from now: "4:35 am" · "4:35 am tomorrow" · "4:35 am Mon".
+export function formatUntil(date: Date, now = new Date()): string {
+  const days = daysAfter(date, now);
+  if (days === 0) return formatTime(date);
+  if (days === 1) return `${formatTime(date)} tomorrow`;
+  return `${formatTime(date)} ${date.toLocaleDateString('en', { weekday: 'short' })}`;
 }
 
 // 22:05 → "10:05 pm" (lowercase, to match the rest of the app's copy)

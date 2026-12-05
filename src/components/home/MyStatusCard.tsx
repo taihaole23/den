@@ -14,8 +14,10 @@
 //
 // Never set a status? Grey circle with a dashed ring: "Maya, what's up? / no status yet".
 //
-// Status ran out? The card becomes "still studying?" with "keep going for" buttons
-// (RanOutContent.tsx). Switching between the two never snaps: the old content fades out,
+// Status ran out? The card becomes "still studying?" with "keep going" buttons
+// (RanOutContent.tsx). Same look when an "until I change" status is over a day old
+// (`checkIn`): "home since yesterday / still home?". That one only shows here, for me.
+// Switching between the two never snaps: the old content fades out,
 // the card's height glides to fit (AutoHeight), and the new content fades in.
 
 import { useEffect, useRef, useState } from 'react';
@@ -25,7 +27,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { CircleDashed } from 'lucide-react-native';
 
 import type { Person } from '../../data/mock';
-import { noStatusCopy, statusPhrases } from '../../lib/statusCopy';
+import { formatTime, noStatusCopy, ranOutCopy, statusPhrases } from '../../lib/statusCopy';
 import type { StatusView } from '../../lib/statusCopy';
 import { avatarColors, colors, fonts, motion, radius, shadow, space, statusColors, touchTarget } from '../../theme';
 import { AutoHeight } from '../AutoHeight';
@@ -37,26 +39,29 @@ import { RanOutContent } from './RanOutContent';
 type Props = {
   me: Person; // name + colour
   view: StatusView; // my status, and what it means right now
+  checkIn: boolean; // "until I change" for over a day: ask "still home?"
   onChange: () => void; // opens the Change status sheet
-  onExtend: (until: Date) => void; // "keep going for…"
+  onExtend: (until: Date | null) => void; // "keep going…" (null = until I change)
 };
 
 type Mode = 'normal' | 'ranOut';
-const modeOf = (view: StatusView): Mode => (view.kind === 'expired' ? 'ranOut' : 'normal');
+type Shown = { view: StatusView; checkIn: boolean };
+const modeOf = ({ view, checkIn }: Shown): Mode => (view.kind === 'expired' || checkIn ? 'ranOut' : 'normal');
 
-export function MyStatusCard({ me, view, onChange, onExtend }: Props) {
-  // What the card is drawing. It trails `view` while the old content fades out,
+export function MyStatusCard({ me, view, checkIn, onChange, onExtend }: Props) {
+  // What the card is drawing. It trails the real thing while the old content fades out,
   // so the outgoing words don't change mid-fade.
-  const [shownView, setShownView] = useState(view);
-  const mode = modeOf(view);
-  const shownMode = modeOf(shownView);
-  const drawn = mode === shownMode ? view : shownView;
+  const current: Shown = { view, checkIn };
+  const [shown, setShown] = useState<Shown>(current);
+  const mode = modeOf(current);
+  const shownMode = modeOf(shown);
+  const drawn = mode === shownMode ? current : shown;
 
   const opacity = useSharedValue(1);
-  const latestView = useRef(view);
+  const latest = useRef(current);
   const swapping = useRef(false);
   useEffect(() => {
-    latestView.current = view;
+    latest.current = { view, checkIn };
   });
 
   useEffect(() => {
@@ -65,7 +70,7 @@ export function MyStatusCard({ me, view, onChange, onExtend }: Props) {
 
     const swapAndShow = () => {
       swapping.current = false;
-      setShownView(latestView.current); // the card's height glides to fit this
+      setShown(latest.current); // the card's height glides to fit this
       opacity.set(withTiming(1, { duration: motion.normal, easing: Easing.out(Easing.cubic) }));
     };
 
@@ -83,15 +88,22 @@ export function MyStatusCard({ me, view, onChange, onExtend }: Props) {
     <View style={styles.card}>
       <AutoHeight style={styles.clip} contentStyle={styles.padding}>
         <Animated.View style={fade}>
-          {drawn.kind === 'expired' ? (
+          {drawn.view.kind === 'expired' ? (
             <RanOutContent
-              statusKey={drawn.key}
-              endedAt={drawn.endedAt}
+              statusKey={drawn.view.key}
+              topLine={ranOutCopy.endedAt(formatTime(drawn.view.endedAt))}
+              onExtend={onExtend}
+              onSomethingElse={onChange}
+            />
+          ) : drawn.checkIn && drawn.view.kind === 'current' ? (
+            <RanOutContent
+              statusKey={drawn.view.key}
+              topLine={ranOutCopy.checkIn(statusPhrases[drawn.view.key].word, drawn.view.line)}
               onExtend={onExtend}
               onSomethingElse={onChange}
             />
           ) : (
-            <NormalContent me={me} view={drawn} onChange={onChange} />
+            <NormalContent me={me} view={drawn.view} onChange={onChange} />
           )}
         </Animated.View>
       </AutoHeight>

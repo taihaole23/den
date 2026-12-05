@@ -56,7 +56,7 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const islandClearance = useIslandClearance();
-  const { me, myView, extendMyStatus } = useMyStatus(); // shared, so it updates the moment "Update status" is tapped
+  const { me, myView, myCheckIn, extendMyStatus } = useMyStatus(); // shared, so it updates the moment "Update status" is tapped
   const { userId } = useSession();
   const { suite, members, membersFailed, refreshMembers } = useSuite();
   const { requestInputFocus } = useShoppingList();
@@ -221,7 +221,7 @@ export default function HomeScreen() {
         )}
 
         <Animated.View entering={enter(120)}>
-          <MyStatusCard me={me} view={myView} onChange={openStatus} onExtend={extendMyStatus} />
+          <MyStatusCard me={me} view={myView} checkIn={myCheckIn} onChange={openStatus} onExtend={extendMyStatus} />
         </Animated.View>
 
         {/* Roommates heading + headcount */}

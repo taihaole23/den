@@ -1,8 +1,10 @@
-// What my black card shows once my status has run out (design/Status ran out — still studying@2x.png).
+// What my black card shows once my status has run out (design/Status ran out — still studying@2x.png),
+// or when an "until I change" status is over a day old ("home since yesterday / still home?").
 //
 //   (◯)  your status ran out at 11:00 pm
 //        still studying?
-//   keep going for
+//   keep going
+//   [            Until I change            ]
 //   [ 30 min ] [ 1 hour ] [ 2 hours ] [ Custom ]
 //   ( −    until 11:45 pm    + )  [ Set ]        ← only after tapping Custom
 //   ───────────────────────────────────────────
@@ -17,7 +19,7 @@ import Animated, { Easing, FadeIn } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { ChevronRight } from 'lucide-react-native';
 
-import { formatTime, ranOutCopy } from '../../lib/statusCopy';
+import { formatUntil, ranOutCopy, untilIChange } from '../../lib/statusCopy';
 import type { StatusKey } from '../../theme';
 import { colors, fonts, motion, radius, space, statusColors, touchTarget } from '../../theme';
 import { PressableScale } from '../PressableScale';
@@ -30,18 +32,18 @@ const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60_0
 const appear = FadeIn.duration(motion.normal).delay(motion.fast).easing(Easing.bezier(0.33, 1, 0.68, 1));
 
 type Props = {
-  statusKey: StatusKey; // the status that ran out
-  endedAt: Date;
-  onExtend: (until: Date) => void;
+  statusKey: StatusKey; // the status that ran out (or is being checked on)
+  topLine: string; // "your status ran out at 11:00 pm", or "home since yesterday"
+  onExtend: (until: Date | null) => void; // null = until I change
   onSomethingElse: () => void;
 };
 
-export function RanOutContent({ statusKey, endedAt, onExtend, onSomethingElse }: Props) {
+export function RanOutContent({ statusKey, topLine, onExtend, onSomethingElse }: Props) {
   const c = statusColors[statusKey];
   const Icon = statusIcons[statusKey];
   const [customUntil, setCustomUntil] = useState<Date | null>(null); // null = Custom row closed
 
-  const extend = (until: Date) => {
+  const extend = (until: Date | null) => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     onExtend(until);
   };
@@ -57,7 +59,7 @@ export function RanOutContent({ statusKey, endedAt, onExtend, onSomethingElse }:
         </View>
         <View style={styles.topText}>
           <Text style={styles.small} numberOfLines={1}>
-            {ranOutCopy.endedAt(formatTime(endedAt))}
+            {topLine}
           </Text>
           <Text style={styles.question} numberOfLines={1}>
             {ranOutCopy.still[statusKey]}
@@ -67,6 +69,17 @@ export function RanOutContent({ statusKey, endedAt, onExtend, onSomethingElse }:
 
       <View style={styles.keepGoing}>
         <Text style={styles.small}>{ranOutCopy.keepGoing}</Text>
+        <PressableScale
+          onPress={() => extend(null)}
+          haptic={false}
+          style={styles.pill}
+          accessibilityRole="button"
+          accessibilityLabel={`Keep going until I change it`}
+        >
+          <Text style={styles.pillText} numberOfLines={1}>
+            {untilIChange.chip}
+          </Text>
+        </PressableScale>
         <View style={styles.pills}>
           {/* Each pill sits in an equal-width slot (PressableScale styles its inside, not its outside). */}
           {ranOutCopy.options.map((option) => (
@@ -107,7 +120,7 @@ export function RanOutContent({ statusKey, endedAt, onExtend, onSomethingElse }:
               haptic={false}
               style={styles.setButton}
               accessibilityRole="button"
-              accessibilityLabel={`Set, ${ranOutCopy.until(formatTime(customUntil))}`}
+              accessibilityLabel={`Set, ${ranOutCopy.until(formatUntil(customUntil))}`}
             >
               <Text style={styles.setText}>{ranOutCopy.set}</Text>
             </PressableScale>

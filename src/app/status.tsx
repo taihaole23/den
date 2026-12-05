@@ -23,7 +23,15 @@ import type { SheetHandle } from '../components/Sheet';
 import { SwapText } from '../components/SwapText';
 import { TimeStepper, startingTime } from '../components/TimeStepper';
 import { Toggle } from '../components/Toggle';
-import { durationInfo, durations, formatTime, statusChipLabels, statusOrder, statusPhrases } from '../lib/statusCopy';
+import {
+  durationInfo,
+  durations,
+  formatUntil,
+  statusChipLabels,
+  statusOrder,
+  statusPhrases,
+  untilIChange,
+} from '../lib/statusCopy';
 import type { DurationKey } from '../lib/statusCopy';
 import { useMyStatus } from '../state/MyStatus';
 import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../theme';
@@ -77,9 +85,9 @@ export default function StatusScreen() {
 
   const phrase = statusPhrases[status];
   const time = durationInfo(duration);
-  // "for an hour", or with Custom: "until 11:45 pm".
+  // "for an hour", or with Custom: "until 11:45 pm" (or "until 4:35 am tomorrow").
   const timeLead = custom ? 'until' : time.lead;
-  const timeWord = custom ? formatTime(customUntil) : time.word;
+  const timeWord = custom ? formatUntil(customUntil) : time.word;
 
   return (
     <Sheet ref={sheet} onClosed={leave}>
@@ -131,8 +139,17 @@ export default function StatusScreen() {
           ))}
         </View>
 
-        <View>
-          <View style={styles.durations} accessibilityRole="radiogroup">
+        <View accessibilityRole="radiogroup">
+          {/* "Until I change": its own full-width line, first. The timed ones sit below. */}
+          <View style={[styles.durations, styles.openRow]}>
+            <Chip
+              size="small"
+              label={untilIChange.chip}
+              selected={duration === 'open'}
+              onPress={() => setDuration('open')}
+            />
+          </View>
+          <View style={styles.durations}>
             {durations.map((d) => (
               <Chip
                 key={d.key}
@@ -230,6 +247,9 @@ const styles = StyleSheet.create({
   durations: {
     flexDirection: 'row',
     gap: space.sm,
+  },
+  openRow: {
+    marginBottom: space.sm,
   },
   customRow: {
     flexDirection: 'row',

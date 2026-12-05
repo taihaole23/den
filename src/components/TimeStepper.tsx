@@ -13,6 +13,7 @@ import type { ComponentRef } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Minus, Plus } from 'lucide-react-native';
 
+import { daysAfter, ranOutCopy } from '../lib/statusCopy';
 import { nextOccurrence, readTimeBoxes } from '../lib/typedTime';
 import { colors, fonts, radius, touchTarget } from '../theme';
 import { PressableScale } from './PressableScale';
@@ -61,10 +62,17 @@ export function TimeStepper({ value, onChange, tone }: Props) {
 
   const h24 = value.getHours();
   const half = h24 < 12 ? 'am' : 'pm';
-  const hourShown = hourDraft ?? String(h24 % 12 === 0 ? 12 : h24 % 12);
-  const minuteShown = minuteDraft ?? String(value.getMinutes()).padStart(2, '0');
+  const hourNow = String(h24 % 12 === 0 ? 12 : h24 % 12);
+  const minuteNow = String(value.getMinutes()).padStart(2, '0');
+  const hourShown = hourDraft ?? hourNow;
+  const minuteShown = minuteDraft ?? minuteNow;
 
   const digits = (text: string) => text.replace(/\D/g, '').slice(0, 2);
+
+  // A box empties the moment you tap into it (or hop into it), ready to type. Leave it
+  // empty and it goes back to what it was. (Not "select all on focus": on the web that
+  // happens a moment later, and a quick key would hit a full box and be dropped.)
+  const hopToMinutes = () => minuteBox.current?.focus();
 
   // Hour: update as you type, and hop to minutes once it can't be anything else:
   // two digits, or 3–9 (1 and 2 wait, they could become 11 or 21). Typing ":" hops too.
@@ -74,7 +82,7 @@ export function TimeStepper({ value, onChange, tone }: Props) {
     const picked = readTimeBoxes(hour, minuteShown, half);
     if (picked) onChange(picked);
     const done = hour.length === 2 || (hour.length === 1 && Number(hour) >= 3) || /\D/.test(text);
-    if (done) minuteBox.current?.focus();
+    if (done) hopToMinutes();
   };
   // Minutes: update once both digits are in. (One digit counts when you leave the box: 5 → 05.)
   const typeMinute = (text: string) => {
@@ -93,20 +101,24 @@ export function TimeStepper({ value, onChange, tone }: Props) {
   const flipHalf = () => onChange(nextOccurrence((h24 + 12) % 24, value.getMinutes()));
 
   const box = [styles.box, { color: ink, backgroundColor: boxFill }];
+  const faint = tone === 'dark' ? 'rgba(255, 255, 255, 0.35)' : colors.textMuted; // the old number, while a box is empty
 
   return (
     <View style={[styles.stepper, tone === 'dark' ? styles.dark : styles.light]}>
       <StepButton icon={Minus} label="15 minutes earlier" color={ink} enabled={canLess} onPress={() => nudge(-STEP_MIN)} />
       <View style={styles.middle}>
-        <Text style={[styles.text, { color: ink }]}>until</Text>
+        {/* "until", or "tmrw" when the time is tomorrow (no room for the whole word here). */}
+        <Text style={[styles.text, { color: ink }]}>{daysAfter(value) > 0 ? ranOutCopy.untilTomorrow : 'until'}</Text>
         <TextInput
           value={hourShown}
           onChangeText={typeHour}
+          onFocus={() => setHourDraft('')}
           onBlur={() => setHourDraft(null)}
-          onSubmitEditing={() => minuteBox.current?.focus()}
-          selectTextOnFocus
+          onSubmitEditing={hopToMinutes}
           inputMode="numeric"
           maxLength={2}
+          placeholder={hourNow}
+          placeholderTextColor={faint}
           accessibilityLabel="Hour"
           style={box}
         />
@@ -115,11 +127,13 @@ export function TimeStepper({ value, onChange, tone }: Props) {
           ref={minuteBox}
           value={minuteShown}
           onChangeText={typeMinute}
+          onFocus={() => setMinuteDraft('')}
           onBlur={leaveMinute}
-          selectTextOnFocus
           inputMode="numeric"
           returnKeyType="done"
           maxLength={2}
+          placeholder={minuteNow}
+          placeholderTextColor={faint}
           accessibilityLabel="Minutes"
           style={box}
         />

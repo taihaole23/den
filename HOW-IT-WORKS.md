@@ -451,7 +451,7 @@ restart Expo with `npx expo start -c`.
 - `src/lib/status.ts` has `fetchMyStatus()` and `saveMyStatus(status, endsAt)`. There's one row per
   person in `statuses`, and saving overwrites it (an "upsert": add the row the first time, replace it after).
 - **When it runs out** (`endsAtFor`): 30 min / 1 hour → that long from now. Tonight → the next 9:00 am.
-  Custom → no end time (no time picker yet), so it counts as run out after 12 hours.
+  Custom → the time you picked. Until I change → no end time (see "Until I change" below).
 - **"since 8:40 pm" is the server's time.** The database stamps `updated_at` itself (a trigger, and the
   app isn't even allowed to write that column). Saving asks for the row back, so the app shows the
   time the server recorded, the same one your roommates see, not your phone's clock.
@@ -468,8 +468,8 @@ restart Expo with `npx expo start -c`.
 - A copy is kept on the device (`den.myStatus`), so your card is right the moment the app opens.
 - *Test it:* "Pretend I'm offline", then change your status: it changes, then bounces back with the toast.
 
-**When my status runs out (Step 8b, built but not checked yet).** Matches `design/Status ran out — still studying@2x.png`.
-- `describeStatus` now also says *when* it ran out (`endedAt`): the end time, or 12 hours after it was set.
+**When my status runs out (Step 8b).** Matches `design/Status ran out — still studying@2x.png`.
+- `describeStatus` now also says *when* it ran out (`endedAt`): the end time.
 - My card (`src/components/home/MyStatusCard.tsx`) has two looks. Once my status runs out it shows
   `RanOutContent.tsx`: a hollow ring in the old colour, "your status ran out at 11:00 pm",
   "still studying?", and **keep going for** 30 min / 1 hour / 2 hours / Custom.
@@ -484,9 +484,29 @@ restart Expo with `npx expo start -c`.
   (`updateMyStatus` takes an `until`). Reopen the sheet and it starts on the time you picked last.
   Before this, Custom saved no end time at all, so it just ran out after 12 hours.
 - **Type your own time** (in both places): the time is shown as boxes, "until [ 9 ] : [ 30 ] [pm]".
-  Tap the hour and type; 3–9 (or any two digits, or a ":") hops you to the minutes by itself. 1 and 2
+  Tapping a box empties it (the old number shows faintly) and you type the new one; 3–9 (or any two digits, or a ":") hops you to the minutes by itself. 1 and 2
   wait, since they could become 11 or 21. Typing a 24-hour hour like 21 sets pm for you. Tap am/pm to flip it.
   The time updates as you type; anything unreadable goes back to the last good time when you leave the box.
+  (Why empty it instead of selecting the number? On the web "select all" happens a moment after the box
+  is focused, so a fast typist's next key hit a full box and was dropped: 440 came out as 4:45.)
+- **Times on another day say so.** `formatUntil()` in `statusCopy.ts` writes "4:35 am", "4:35 am tomorrow",
+  or "4:35 am Mon". My card, roommates' rows and the sheet's header use it, so 4:35 am tomorrow never looks
+  like 5 minutes from now. In the − / + pill there's no room for "tomorrow", so "until" turns into "tmrw".
+- **Running out on time.** `useNow()` (`src/lib/useNow.ts`) now ticks right as each minute starts (it used to
+  tick every 60 s from whenever the screen opened, so a status could hang on for up to a minute), and
+  re-checks the moment you come back to the app or browser tab.
+
+**Until I change.** A status with no end time.
+- On the sheet it's its own full-width pill above 30 min · 1 hour · Tonight · Custom. The sentence reads
+  "I'm home until I change it". It saves `ends_at` as empty (`endsAtFor('open')` → null).
+- **It never greys out.** (It used to, after 12 hours; you chose "never" so the button means what it says.)
+  Instead everyone sees how old it is: "since 4:30 pm", "since yesterday", "since Tuesday", "since Dec 1"
+  (`formatSince()` in `statusCopy.ts`).
+- **After 24 hours, only my own card checks in**: the ran-out look with "home since yesterday / still home?".
+  `myCheckIn` in `MyStatus.tsx` works that out (`CHECK_IN_AFTER_HOURS = 24`). Roommates see nothing different.
+- The ran-out card (and this check-in) also has an **Until I change** pill above the timed ones. Tapping it
+  saves the same status with no end time; that resets the clock, so the card goes back to normal.
+- Whatever you pick on the card is remembered, so the sheet opens on it next time.
 - `src/lib/typedTime.ts` (`readTimeBoxes`) turns the boxes into a time, always the *next* time that clock
   time comes round, so it's never in the past (at 11 pm, 1:00 am means tonight).
 - **Doing something else** opens the Change status sheet. It already starts on your current status,
