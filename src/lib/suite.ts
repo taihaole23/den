@@ -3,9 +3,18 @@
 //   fetchMySuite()            → the suite I'm in, or null if I'm not in one yet
 //   readCachedSuite(userId)   → the copy kept on this device, so the app knows where
 //                               to go the instant it opens
+//   createSuite(name)         → start a new suite (I'm its owner), get its invite code
+//   joinSuite(code)           → join a roommate's suite with their invite code
 //
-// No filter needed: the database's security rules (supabase/migrations/0001_init.sql)
-// only ever show me the ONE suite I belong to, so "give me suites" means "give me mine".
+// No filter needed when fetching: the database's security rules (supabase/migrations/
+// 0001_init.sql) only ever show me the ONE suite I belong to, so "give me suites" means
+// "give me mine". Creating and joining go through two database functions, create_suite
+// and join_suite, because those are the only ways into a suite (see the plan, section 3).
+//
+// Like auth.ts and profile.ts, everything returns a plain result the screens can switch on,
+// so no screen ever shows a raw Supabase error. Friendly words live in src/lib/suiteCopy.ts.
+
+import type { PostgrestError } from '@supabase/supabase-js';
 
 import { supabase } from './supabase';
 import { readCache, writeCache } from './deviceCache';
@@ -14,6 +23,19 @@ export type MySuite = { id: string; name: string; code: string };
 
 export type SuiteProblem = 'signedOut' | 'offline' | 'unknown';
 export type SuiteFetchResult = { ok: true; suite: MySuite | null } | { ok: false; reason: SuiteProblem };
+
+// Why creating or joining didn't work. Most come straight from the database functions,
+// which stop with a short word (e.g. raise exception 'bad_code').
+export type SuiteActionProblem =
+  | 'badCode' // join: no suite has that code
+  | 'suiteFull' // join: already 8 people
+  | 'alreadyInSuite' // you're in one already (one suite per person)
+  | 'noProfile' // the database has no name for you yet
+  | SuiteProblem;
+export type SuiteActionResult =
+  | { ok: true; suite: MySuite }
+  | { ok: false; reason: 'alreadyInSuite'; suite: MySuite | null } // + the one you're in, if we could get it
+  | { ok: false; reason: Exclude<SuiteActionProblem, 'alreadyInSuite'> };
 
 const CACHE_KEY = 'den.mySuite';
 
@@ -37,4 +59,52 @@ export async function fetchMySuite(): Promise<SuiteFetchResult> {
   }
   await writeCache(CACHE_KEY, userId, data);
   return { ok: true, suite: data };
+}
+
+export const createSuite = (name: string) => callSuiteFunction('create_suite', { suite_name: name.trim() });
+
+// Codes are stored in capitals; the database also tidies spaces and case itself.
+export const joinSuite = (code: string) => callSuiteFunction('join_suite', { invite_code: code.trim().toUpperCase() });
+
+// The database's error words → our reasons.
+const problemWords: Record<string, SuiteActionProblem> = {
+  bad_code: 'badCode',
+  suite_full: 'suiteFull',
+  already_in_suite: 'alreadyInSuite',
+  no_profile: 'noProfile',
+  not_signed_in: 'signedOut',
+};
+
+async function callSuiteFunction(
+  fn: 'create_suite' | 'join_suite',
+  args: Record<string, string>,
+): Promise<SuiteActionResult> {
+  const { data: auth } = await supabase.auth.getSession();
+  const userId = auth.session?.user.id;
+  if (!userId) return { ok: false, reason: 'signedOut' };
+
+  const { data, error, status } = await supabase.rpc(fn, args);
+  if (error) {
+    const reason = reasonFrom(error, status, fn);
+    if (reason === 'alreadyInSuite') {
+      // Not really a problem: look up the suite you're already in, so the app can take you there.
+      const mine = await fetchMySuite();
+      return { ok: false, reason, suite: mine.ok ? mine.suite : null };
+    }
+    return { ok: false, reason };
+  }
+
+  // Both functions hand back the whole suite row; we keep just what the app uses.
+  const row = data as MySuite;
+  const suite = { id: row.id, name: row.name, code: row.code };
+  await writeCache(CACHE_KEY, userId, suite);
+  return { ok: true, suite };
+}
+
+function reasonFrom(error: PostgrestError, status: number, fn: string): SuiteActionProblem {
+  if (status === 0) return 'offline'; // couldn't reach the server at all
+  const known = problemWords[error.message];
+  if (known) return known;
+  if (__DEV__) console.warn(`[den] ${fn} failed:`, error.code, error.message);
+  return 'unknown';
 }

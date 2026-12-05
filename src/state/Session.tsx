@@ -44,6 +44,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Kept quick and not async, as the supabase-js docs ask.
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      // Shown in the browser console / Expo terminal while developing, so you can see
+      // what Supabase thinks happened (e.g. "INITIAL_SESSION · signed out").
+      if (__DEV__) console.log(`[den] auth: ${event} · ${session ? 'signed in' : 'signed out'}`);
       setUserId(session?.user.id ?? null);
       setEmail(session?.user.email ?? null);
       setReady(true);

@@ -12,8 +12,8 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 4 | Sign in with email code | ✅ done |
 | 4b | Custom SMTP (Resend, `den.ericzhong.ca`) | ✅ done |
 | 5 | Save the profile | ✅ done |
-| 6a | Routing on open + sign-out | ✅ built, needs your real test |
-| 6b | Create / join a suite (real codes) | not started |
+| 6a | Routing on open + sign-out | ✅ done |
+| 6b | Create / join a suite (real codes) | ✅ built, needs your real test |
 | 7 | Real Home screen | not started |
 | 8 | Real status changes | not started |
 | 8b | Expired-status look | not started |
@@ -296,6 +296,22 @@ signed-out requests get `permission denied` on all 5 tables and on `join_suite`.
 **Step 6b — Create / join a suite** (`name-suite.tsx`, `suite.tsx`, `src/state/Suite.tsx` calls
 `create_suite` / `join_suite`). Invite screens show the real code. *Test:* second account (a second
 email) joins with the code.
+- **Built 2026-12-04.** `createSuite` / `joinSuite` in `src/lib/suite.ts` call `supabase.rpc(...)`. A
+  `raise exception 'bad_code'` comes back as HTTP 400 with `code: 'P0001'` and the word as `message`;
+  we map `bad_code` / `suite_full` / `already_in_suite` / `no_profile` / `not_signed_in`, and status 0 = offline.
+  Words in `suiteErrorCopy` (`src/lib/suiteCopy.ts`).
+- `already_in_suite` isn't treated as a failure: the app fetches the suite you're in and takes you Home.
+- After creating, Invite *replaces* Name-your-suite, and Invite's back arrow goes Home (no way back into setup).
+- `suite` in `Suite.tsx` is now the real name + code (Home subtitle, both invite screens). The Invite sheet's
+  member list is still the fake roommates until Step 7.
+- Checked in the web view with faked replies: create → Invite with the code → "later" → Home, and stays Home
+  after a refresh; Invite back arrow → Home; bad code (shake + red), full, already in one (→ Home),
+  offline (join line / create toast, name kept); join → Home with the joined suite's name.
+
+**Security Advisor: 3 warnings, all expected** (checked 2026-12-04).
+- "Signed-in users can execute SECURITY DEFINER function" on `create_suite` and `join_suite`: on purpose,
+  they're the only way into a suite and check everything themselves. Don't revoke.
+- "Leaked password protection disabled": den. has no passwords (email codes, Google later). Harmless.
 Also in Step 6 (agreed 2026-12-04):
 - **Routing on app open, based on sign-in.** Signed out → Welcome. Signed in but no profile → Profile.
   Profile but no suite → Find your suite. Otherwise → Home. Until this exists, a signed-out app still

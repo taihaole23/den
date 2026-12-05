@@ -1,6 +1,8 @@
-// Turns suite data into the short, friendly lines shown on the Home screen.
+// Turns suite data into the short, friendly lines shown on the Home screen,
+// plus what den. says when creating or joining a suite doesn't work (at the bottom).
 
 import type { Person } from '../data/mock';
+import type { SuiteActionProblem } from './suite';
 import type { StatusKey } from '../theme';
 
 export type Vibe = {
@@ -46,3 +48,20 @@ export function getDayLine(now: Date = new Date()): string {
     hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : hour < 21 ? 'evening' : 'night';
   return `${day} ${part}`;
 }
+
+// ─── When creating / joining a suite doesn't work ─────────────────────────────
+// Short, light, never a raw error. Change any line here to change what's shown.
+// (alreadyInSuite takes the suite's name, because the app then takes you there.)
+type ProblemCopy = { [K in Exclude<SuiteActionProblem, 'alreadyInSuite'>]: string } & {
+  alreadyInSuite: (suiteName: string | null) => string;
+};
+
+export const suiteErrorCopy: ProblemCopy = {
+  badCode: "Hmm, that code doesn't ring a bell. Double-check it?",
+  suiteFull: "That suite's full up (8 max). Ask them if there's room?",
+  alreadyInSuite: (name) => (name ? `You're already in ${name}. Taking you there…` : "You're already in a suite. Taking you there…"),
+  noProfile: "We don't have your name yet. Head back a step and add it?",
+  signedOut: "You're not signed in. Head back and sign in with your email.",
+  offline: "Can't reach den. right now. Check your connection and try again?",
+  unknown: "That didn't work. Give it another tap?",
+};

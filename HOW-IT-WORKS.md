@@ -252,13 +252,14 @@ Things that work well:
 - **Real** email sign-in with a 6-digit code, sent by Resend from den.ericzhong.ca (see section 12)
 - **Real** profile: your name + colour are saved to Supabase when you tap Continue (see section 12)
 - **Real** routing on open (Welcome / Profile / Find your suite / Home) and Sign out in Settings
+- **Real** suites: create one (real invite code + QR) or join one with a code
 - Invite sheet (code, QR, share link)
 
 **Not yet:**
 - Map tab (placeholder)
 - Plans (dinner night, movie night)
-- Connecting the rest of the app to the backend (Supabase, see section 12). Sign-in and your
-  profile are real; the suite, roommates, statuses and list are still fake.
+- Connecting the rest of the app to the backend (Supabase, see section 12). Sign-in, your
+  profile and your suite are real; roommates, statuses and the list are still fake.
 - Google sign-in (the Google button still skips straight to Profile)
 - Building an installable Android app (EAS Build)
 
@@ -359,3 +360,19 @@ restart Expo with `npx expo start -c`.
 - **Clean-up:** whenever the session ends (sign out, or Supabase finding it expired/revoked),
   `Session.tsx` wipes every saved item starting with `den.` (`clearDeviceCache()`), and does the same
   if the app opens signed out. The sign-in session itself is removed by Supabase.
+
+**Creating and joining a suite (Step 6b).**
+- `src/lib/suite.ts` has `createSuite(name)` and `joinSuite(code)`. They call the two database
+  functions by name (`supabase.rpc('create_suite', ...)`), because those are the only way into a suite.
+- When the database says no, it answers with a short word (`bad_code`, `suite_full`,
+  `already_in_suite`...). `suite.ts` turns those into reasons, and `suiteErrorCopy` in
+  `src/lib/suiteCopy.ts` has the friendly sentence for each. Change the words there.
+- **Name your suite → Create suite:** spinner, then the Invite screen with the real code and QR.
+  Failed? A toast, and your name stays typed. The Invite screen *replaces* the naming screen,
+  and its back arrow goes Home, so you can't wander back into setup for a suite that exists.
+- **Find your suite → Join suite:** spinner, then Home. Wrong code: the box shakes and goes red.
+  Full suite or no connection: a red line under the buttons. Already in a suite: "Taking you there…", then Home.
+- **Why there's no loop any more:** when creating or joining works, `Suite.tsx` remembers the suite right
+  away (and saves a copy on the device), so the tabs' "are you in a suite?" check says yes.
+- **What's still fake:** the people shown in the Invite sheet and on Home (Step 7).
+- **Security Advisor** shows 3 warnings, all expected. See "Security Advisor" in `docs/backend-plan.md`.

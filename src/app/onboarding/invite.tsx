@@ -1,9 +1,11 @@
 // Onboarding, last screen (after "name your suite."): "Suite 4B is live."
 //
 //   "<your suite's name> is live."
-//   [ QR + code + Copy, Share, In the suite ]   ← InvitePanel
+//   [ QR + code + Copy, Share, In the suite ]   ← InvitePanel, with the real code
 //
 //            I'll invite them later
+//
+// The suite exists now, so there's no going back into setup: the back arrow goes Home too.
 
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -24,7 +26,7 @@ export default function InviteScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { me } = useMyStatus();
-  const { suite } = useSuite(); // named on the step before
+  const { suite } = useSuite(); // just created on the step before
 
   // Replace, so "back" from Home doesn't land in onboarding.
   const finish = () => router.replace('/');
@@ -38,7 +40,7 @@ export default function InviteScreen() {
       ]}
       showsVerticalScrollIndicator={false}
     >
-      <OnboardingHeader />
+      <OnboardingHeader onBack={finish} />
 
       <Animated.View entering={enter(0)} style={styles.titleBlock}>
         <Text style={type.title}>{suite.name} is live.</Text>

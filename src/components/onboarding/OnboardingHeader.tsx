@@ -15,9 +15,10 @@ type Props = {
   // Leave both out for no dots (e.g. the Invite screen, after the numbered steps).
   step?: number; // 0-based
   count?: number;
+  onBack?: () => void; // instead of going to the previous step (e.g. Invite → Home)
 };
 
-export function OnboardingHeader({ step, count }: Props) {
+export function OnboardingHeader({ step, count, onBack }: Props) {
   const router = useRouter();
 
   // Back to the previous step. If there isn't one (e.g. the browser page was
@@ -31,7 +32,7 @@ export function OnboardingHeader({ step, count }: Props) {
     <View style={styles.row}>
       <PressableScale
         style={styles.back}
-        onPress={goBack}
+        onPress={onBack ?? goBack}
         accessibilityRole="button"
         accessibilityLabel="Back"
         hitSlop={8}

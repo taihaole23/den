@@ -8,9 +8,13 @@
 //   ─────────────── or ───────────────
 //   [■ (⌂+) Start a new suite        > ]   ← name it, then the Invite screen
 //
-// No backend yet, so the only code that works is ABC123. A wrong one shakes.
+// Join asks the database (join_suite, via src/state/Suite.tsx), with a spinner meanwhile:
+//   right code       → success buzz, Home
+//   wrong code       → the box shakes and goes red, "doesn't ring a bell"
+//   full / offline…  → a friendly line under the buttons (words in src/lib/suiteCopy.ts)
+//   already in one   → "Taking you there…", then Home
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,42 +27,58 @@ import { OnboardingHeader } from '../../components/onboarding/OnboardingHeader';
 import { ReadyButton } from '../../components/onboarding/ReadyButton';
 import { PressableScale } from '../../components/PressableScale';
 import { SwapText } from '../../components/SwapText';
+import { suiteErrorCopy } from '../../lib/suiteCopy';
+import { useSuite } from '../../state/Suite';
 import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../../theme';
 
 const SCREEN_PADDING = 20;
-const VALID_CODE = 'ABC123'; // pretend server: the one code that "exists"
 const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
+const MIN_SPINNER_MS = 500; // so a fast reply doesn't just flicker the spinner
+const TAKE_YOU_THERE_MS = 1400; // time to read "Taking you there…"
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The small line under the buttons changes to explain what just happened.
-const hints = {
-  idle: "Tapped an invite link? You'll skip this step.",
-  wrong: "Hmm, that code doesn't ring a bell. Double-check it?",
-  scan: 'QR scanning moves in soon. Type the code for now.',
-};
+// `problem` turns it red; `badCode` also turns the code box red.
+const IDLE_HINT = "Tapped an invite link? You'll skip this step.";
+const SCAN_HINT = 'QR scanning moves in soon. Type the code for now.';
+type Hint = { text: string; problem: boolean; badCode?: boolean };
 
 export default function FindSuiteScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { joinSuite } = useSuite();
   const [code, setCode] = useState('');
-  const [hint, setHint] = useState<keyof typeof hints>('idle');
+  const [hint, setHint] = useState<Hint>({ text: IDLE_HINT, problem: false });
   const [misses, setMisses] = useState(0); // goes up on each wrong code, which shakes the box
+  const [joining, setJoining] = useState(false);
   const full = code.length === CODE_LENGTH;
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   const changeCode = (next: string) => {
     setCode(next);
-    if (hint === 'wrong') setHint('idle'); // typing again clears the red
+    if (hint.problem) setHint({ text: IDLE_HINT, problem: false }); // typing again calms it down
   };
 
-  const join = () => {
-    if (!full) return;
-    if (code === VALID_CODE) {
+  const join = async () => {
+    if (!full || joining) return;
+    setJoining(true);
+    const [result] = await Promise.all([joinSuite(code), wait(MIN_SPINNER_MS)]);
+
+    if (result.ok) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       router.replace('/'); // replace, so "back" from Home doesn't land in onboarding
       return;
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
-    setMisses((n) => n + 1);
-    setHint('wrong');
+    if (result.reason === 'alreadyInSuite') {
+      setHint({ text: suiteErrorCopy.alreadyInSuite(result.suite?.name ?? null), problem: false });
+      timer.current = setTimeout(() => router.replace('/'), TAKE_YOU_THERE_MS);
+      return; // keep the spinner: we're on our way
+    }
+    if (result.reason === 'badCode') setMisses((n) => n + 1); // shake
+    setHint({ text: suiteErrorCopy[result.reason], problem: true, badCode: result.reason === 'badCode' });
+    setJoining(false);
   };
 
   return (
@@ -87,16 +107,16 @@ export default function FindSuiteScreen() {
           onChange={changeCode}
           onSubmit={join}
           shakeKey={misses}
-          error={hint === 'wrong'}
+          error={hint.badCode === true}
         />
 
         <View style={styles.joinRow}>
           <View style={styles.joinButton}>
-            <ReadyButton label="Join suite" enabled={full} onPress={join} />
+            <ReadyButton label="Join suite" enabled={full} busy={joining} onPress={join} />
           </View>
           <PressableScale
             style={styles.scanButton}
-            onPress={() => setHint('scan')}
+            onPress={() => setHint({ text: SCAN_HINT, problem: false })}
             accessibilityRole="button"
             accessibilityLabel="Scan a QR code"
           >
@@ -104,7 +124,7 @@ export default function FindSuiteScreen() {
           </PressableScale>
         </View>
 
-        <SwapText style={[styles.hint, hint === 'wrong' && styles.hintWrong]}>{hints[hint]}</SwapText>
+        <SwapText style={[styles.hint, hint.problem && styles.hintWrong]}>{hint.text}</SwapText>
       </Animated.View>
 
       {/* ─── or ─── */}
