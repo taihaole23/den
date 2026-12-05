@@ -17,14 +17,16 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 7 | Real Home screen | ✅ done |
 | 7b | Leave suite (Settings) | ✅ done |
 | 7c | Dev "Pretend I'm offline" switch (error testing) | ✅ done |
-| 8 | Real status changes (optimistic save, rollback + toast, server time) | ✅ built, needs your test |
+| 8 | Real status changes (optimistic save, rollback + toast, server time) | ✅ done 2026-12-05 |
 | 8b | Expired-status look + "still studying?" card (keep going for…) + Custom time picker | ✅ done 2026-12-05 |
-| 9 | Real shopping list | not started |
+| 9 | Real shopping list (+ `0003_hide_list_items.sql`) | ✅ built, needs your test |
 | 10 | Live updates (Realtime) | not started |
 
 ## Where we stopped (2026-12-05)
-- **Steps 8 and 8b are done and committed** (`1425b8d`, `395c870`). Nothing in Supabase changed for 8b.
-- **Next: Step 9, the real shopping list.**
+- **Steps 8 and 8b are done, tested and committed** (`1425b8d`, `395c870`, `a99c3bc` for "Until I change").
+  Nothing in Supabase changed for 8b.
+- **Step 9 (real shopping list) is built**, and needs you to run `0003_hide_list_items.sql`, re-run
+  `rls_check.sql`, and test it. Then Step 10 (live updates).
 - 8b ended up with: the ran-out card (`src/components/home/RanOutContent.tsx`), the fade + height glide
   (`MyStatusCard.tsx`, `src/components/AutoHeight.tsx`), `extendMyStatus()` in `src/state/MyStatus.tsx`,
   a `useMyProfile()` hook (List / invite / onboarding use it instead of `useMyStatus()`), and a shared
@@ -427,7 +429,7 @@ wifi button in the top-right of every screen; an amber "pretend offline · tap t
 (`src/components/FakeOfflineBadge.tsx`), so you can't get stuck after signing out. Same commit: the pull-to-refresh
 pill no longer flashes "pull to check in…" while it fades out.
 
-**Step 8 — Real status changes** (`updateMyStatus` saves to `statuses` with `ends_at`). *Test:* change on one,
+**Step 8 — Real status changes. ✅ Done 2026-12-05.** (`updateMyStatus` saves to `statuses` with `ends_at`). *Test:* change on one,
 pull to refresh on the other.
 
 **Step 8b — Expired look** (the change-3 design above). Roommate rows already done in Step 7. My own card
@@ -445,6 +447,32 @@ to grey within a minute.
 **Step 9 — Real shopping list** (`src/state/ShoppingList.tsx`: add / toggle / delete / undo write to
 `shopping_items`). Keeps the instant-feeling animations by updating the screen first, then saving
 ("optimistic update"); if the save fails, it rolls back and shows a toast.
+- **Built 2026-12-05.** `src/lib/list.ts` (fetch / add / setItemDone / setItemHidden, device copy
+  `den.shoppingList` tagged with the suite id), `src/lib/listCopy.ts` (toast words, worded so plural
+  names read right). "Added by" = `useSuite().members`; me = "You"; anyone not in the suite = "Someone" (grey).
+- **Delete = hide (your decision, 2026-12-05).** Undo must restore the same id and the same added-by, but
+  the insert rules only allow `added_by = me` and a fresh `created_at`. Options were: hide (chosen), a
+  recycle bin + `restore_shopping_item()` function, or delaying the delete until the Undo toast closes.
+  `supabase/migrations/0003_hide_list_items.sql` adds `deleted_at` + `grant update (deleted_at)`; the
+  existing UPDATE policy already limits it to my suite. The app fetches `deleted_at is null` only.
+  `rls_check.sql` gained lines 15–18 (Alice hides / un-hides in her suite), 38–39 (not Bob's) and 79 (not anon).
+- **Later: clean up old hidden rows.** They stay in the table for now (tiny). Some day: delete rows hidden
+  for more than, say, 30 days (a scheduled job, e.g. `pg_cron`, or a cleanup when someone opens the list).
+  Hidden rows still disappear with their suite (cascade).
+- Ids made on the phone (`expo-crypto` `randomUUID()`, installed this step), so optimistic rows keep their key.
+  `created_at` comes back from the insert, so sorting matches the server.
+- Saves for one item run in order (a per-item queue). A fetch that overlaps a local change is thrown away
+  and re-run after the saves finish. A new item whose insert failed is dropped, and later saves for it are skipped.
+- Order: Need by `created_at` newest first, Got it by `done_at` newest first; every change re-sorts (unchecking
+  now returns an item to its old spot instead of the top of Need). The List tab refetches on focus until Step 10.
+- `roommates`, `getRoommate`, `listItems` and `ListItem` removed from `mock.ts`.
+- Checked in the web view with faked REST replies: load (hidden row left out, "Someone" for a non-member), add
+  (POST has id / suite_id / name, no added_by), add offline (rolls back + toast), check, check offline (rolls
+  back), swipe → PATCH `deleted_at`, Undo → `deleted_at: null` with the row unchanged (same id, added_by Sam),
+  swipe offline (comes back + toast), reload. Type check + lint clean.
+- *Your test:* run `0003` in the SQL Editor, re-run `rls_check.sql` (all PASS), then with two accounts: add on
+  one, open the List tab on the other; swipe + Undo a roommate's item and check the Table Editor row keeps
+  its `id` and `added_by`; try each action with "Pretend I'm offline" on.
 
 **Step 10 — Live updates** with Realtime on `statuses` and `shopping_items` (Realtime respects RLS,
 so you still only hear about your own suite).

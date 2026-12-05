@@ -39,7 +39,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { Check, Trash2 } from 'lucide-react-native';
 
-import type { ListItem } from '../../data/mock';
+import type { ListItem } from '../../lib/list';
 import { avatarColors, colors, fonts, motion, radius, shadow, space, statusColors } from '../../theme';
 import type { AvatarColorKey } from '../../theme';
 

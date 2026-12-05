@@ -1,6 +1,7 @@
 // List: "shared list." — what the suite needs from the store.
-// The items live in shared state (src/state/ShoppingList.tsx), so other
-// screens can add to the list too.
+// The items are real (Supabase `shopping_items`) and live in shared state
+// (src/state/ShoppingList.tsx), so other screens can add to the list too.
+// "Added by" tags use the real people in the suite (useSuite().members).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentRef, ReactNode } from 'react';
@@ -22,11 +23,14 @@ import { Plus, Refrigerator } from 'lucide-react-native';
 import { useIslandClearance } from '../../components/IslandTabBar';
 import { ListItemRow } from '../../components/list/ListItemRow';
 import { PressableScale } from '../../components/PressableScale';
-import { Toast, useToast } from '../../components/Toast';
-import { getRoommate } from '../../data/mock';
-import type { Person } from '../../data/mock';
+import { SuiteNoteCard } from '../../components/home/SuiteNoteCard';
+import { Toast } from '../../components/Toast';
+import { listCopy } from '../../lib/listCopy';
 import { useMyProfile } from '../../state/MyStatus';
+import { useSession } from '../../state/Session';
 import { useShoppingList } from '../../state/ShoppingList';
+import { useSuite } from '../../state/Suite';
+import type { AvatarColorKey } from '../../theme';
 import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../../theme';
 
 const SCREEN_PADDING = 20;
@@ -51,24 +55,26 @@ const dropIn = FadeInUp.duration(motion.normal).easing(easeOutCubic);
 export default function ListScreen() {
   const insets = useSafeAreaInsets();
   const islandClearance = useIslandClearance();
-  const { deleteItem, restoreItem } = useShoppingList();
-  const toast = useToast();
+  const { deleteItem, restoreItem, refreshList, toast } = useShoppingList();
 
   // Tabs are built once at startup, so "slide in when the screen opens"
   // would only ever play off-screen. Bumping this each time the tab comes
   // into view rebuilds the content (via `key`), and its entrance plays again.
+  // Each visit also asks the database for anything roommates added meanwhile
+  // (until live updates arrive in Step 10).
   const [visit, setVisit] = useState(0);
   useFocusEffect(
     useCallback(() => {
       setVisit((n) => n + 1);
-    }, []),
+      refreshList();
+    }, [refreshList]),
   );
 
   const handleDelete = (id: string) => {
     const deleted = deleteItem(id);
     if (!deleted) return;
-    toast.show(`${deleted.item.name}'s off the list.`, {
-      action: { label: 'Undo', onPress: () => restoreItem(deleted) },
+    toast.show(listCopy.deleted(deleted.name), {
+      action: { label: listCopy.undo, onPress: () => restoreItem(deleted) },
     });
   };
 
@@ -93,8 +99,10 @@ export default function ListScreen() {
 
 // ─── Everything that scrolls ─────────────────────────────────────────────────
 function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
-  const { items, addItem, toggleItem, consumeInputFocus } = useShoppingList();
+  const { items, loaded, loadFailed, addItem, toggleItem, consumeInputFocus } = useShoppingList();
   const { me } = useMyProfile();
+  const { userId } = useSession();
+  const { members } = useSuite();
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
@@ -125,9 +133,13 @@ function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
   };
 
-  const personFor = (id: string): Pick<Person, 'name' | 'color'> =>
-    // My own items say "You" (in my colour), not my name.
-    id === me.id ? { name: 'You', color: me.color } : (getRoommate(id) ?? { name: 'Someone', color: 'grey' });
+  // Who added it: my own items say "You" (in my colour). Someone who's left the suite
+  // (or deleted their account) is just "Someone", in grey.
+  const personFor = (id: string | null): { name: string; color: AvatarColorKey } => {
+    if (id && id === userId) return { name: 'You', color: me.color };
+    const member = members?.find((m) => m.id === id);
+    return member ? { name: member.name, color: member.color } : { name: listCopy.someone, color: 'grey' };
+  };
 
   const need = items.filter((i) => !i.done);
   const got = items.filter((i) => i.done);
@@ -148,15 +160,24 @@ function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
     'need-heading',
     <>
       <Text style={styles.sectionTitle}>Need</Text>
-      <Text style={styles.count}>
-        {need.length} {need.length === 1 ? 'item' : 'items'}
-      </Text>
+      {loaded && (
+        <Text style={styles.count}>
+          {need.length} {need.length === 1 ? 'item' : 'items'}
+        </Text>
+      )}
     </>,
     0,
     styles.sectionHeader,
   );
 
-  if (need.length === 0) {
+  if (!loaded && loadFailed) {
+    // Nothing saved on this phone yet, and the database can't be reached.
+    rows.push(
+      <Animated.View key="offline" layout={glide} entering={enter(ROWS_START + ROW_STAGGER)}>
+        <SuiteNoteCard title={listCopy.offlineTitle} line={listCopy.offlineLine} />
+      </Animated.View>,
+    );
+  } else if (loaded && need.length === 0) {
     rows.push(
       <Animated.View
         key="empty"

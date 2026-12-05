@@ -1,6 +1,7 @@
 -- =====================================================================
 -- den. — supabase/tests/rls_check.sql
 -- Step 2: try to break our own security rules, and prove they hold.
+-- Needs migrations 0001–0003 (lines 15–18, 38, 39 and 79 test 0003's hide / un-hide).
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -45,6 +46,7 @@ declare
   suite_b constant uuid := '5a1e0000-0000-4000-8000-00000000000b';
   alice_item constant uuid := '17e10000-0000-4000-8000-0000000000a1';
   bob_item   constant uuid := '17e10000-0000-4000-8000-0000000000b1';
+  bob_hidden_item constant uuid := '17e10000-0000-4000-8000-0000000000b2';  -- already hidden (0003)
 
   report jsonb := '[]';   -- the PASS/FAIL lines (survives the rollback)
   t record;               -- the attempt being run
@@ -99,6 +101,10 @@ begin
       (alice_item, suite_a, 'oat milk',  alice),
       (bob_item,   suite_b, 'dish soap', bob);
 
+    -- An item Bob already swiped away (hidden, 0003), so Alice can try un-hiding it.
+    insert into public.shopping_items (id, suite_id, name, added_by, deleted_at) values
+      (bob_hidden_item, suite_b, 'bin bags', bob, now());
+
     ---------------------------------------------------------------
     -- THE ATTEMPTS, in order.
     -- expect:
@@ -126,6 +132,12 @@ begin
         (13, 'alice', 'suite members visible in total = 2',       'count:2', $q$select count(*) from public.suite_members$q$),
         (14, 'alice', 'list items visible in total = 2',          'count:2', $q$select count(*) from public.shopping_items$q$),
 
+        -- B2. Hide and un-hide (0003_hide_list_items) -----------------
+        (15, 'alice', 'hides oat milk on her suite''s list (swipe)', 'ok',      $q$update public.shopping_items set deleted_at = now() where id = {alice_item}$q$),
+        (16, 'alice', 'oat milk is now hidden',                   'count:1', $q$select count(*) from public.shopping_items where id = {alice_item} and deleted_at is not null$q$),
+        (17, 'alice', 'un-hides oat milk (undo)',                 'ok',      $q$update public.shopping_items set deleted_at = null where id = {alice_item}$q$),
+        (18, 'alice', 'oat milk is back: same id, still credited to her', 'count:1', $q$select count(*) from public.shopping_items where id = {alice_item} and deleted_at is null and added_by = {alice}$q$),
+
         -- C. Alice snooping on Bob ----------------------------------
         (20, 'alice', 'read Bob''s profile',                      'none', $q$select count(*) from public.profiles where id = {bob}$q$),
         (21, 'alice', 'read Bob''s status',                       'none', $q$select count(*) from public.statuses where user_id = {bob}$q$),
@@ -142,6 +154,8 @@ begin
         (35, 'alice', 'tick off Bob''s list item',                'none', $q$update public.shopping_items set done = true where id = {bob_item}$q$),
         (36, 'alice', 'delete Bob''s list item',                  'none', $q$delete from public.shopping_items where id = {bob_item}$q$),
         (37, 'alice', 'delete Bob''s profile',                    'none', $q$delete from public.profiles where id = {bob}$q$),
+        (38, 'alice', 'hide Bob''s list item',                    'none', $q$update public.shopping_items set deleted_at = now() where id = {bob_item}$q$),
+        (39, 'alice', 'un-hide Bob''s hidden list item',          'none', $q$update public.shopping_items set deleted_at = null where id = {bob_hidden_item}$q$),
 
         -- E. Alice faking who added something -----------------------
         (40, 'alice', 'add an item with added_by = Bob',          'none', $q$insert into public.shopping_items (suite_id, name, added_by) values ({suite_a}, 'test: framed', {bob})$q$),
@@ -176,6 +190,7 @@ begin
         (76, 'anon',  'join Bob''s suite with the right code',    'none', $q$select public.join_suite('TESTBB')$q$),
         (77, 'anon',  'create a suite',                           'none', $q$select public.create_suite('test: anon suite')$q$),
         (78, 'anon',  'call the private my_suite_id() helper',    'none', $q$select private.my_suite_id()$q$),
+        (79, 'anon',  'hide a list item',                         'none', $q$update public.shopping_items set deleted_at = now() where id = {bob_item}$q$),
 
         -- I. Ownership handover (admin deletes accounts) ------------
         (80, 'admin', 'delete Carol''s account (Suite A''s owner)', 'ok',      $q$delete from auth.users where id = {carol}$q$),
@@ -211,6 +226,7 @@ begin
       q := replace(q, '{suite_b}',    quote_literal(suite_b)    || '::uuid');
       q := replace(q, '{alice_item}', quote_literal(alice_item) || '::uuid');
       q := replace(q, '{bob_item}',   quote_literal(bob_item)   || '::uuid');
+      q := replace(q, '{bob_hidden_item}', quote_literal(bob_hidden_item) || '::uuid');
 
       -- 3. Try it, catching any error.
       rows_n := null; err_state := null; err_msg := null;
@@ -275,7 +291,7 @@ begin
   -- Proof nothing was left behind.
   select (select count(*) from auth.users where id in (alice, bob, carol, casey))
        + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTFK') or id in (suite_a, suite_b))
-       + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item))
+       + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item, bob_hidden_item))
     into leftovers;
   report := report || jsonb_build_object(
     'verdict', case when leftovers = 0 then 'PASS' else 'FAIL' end,

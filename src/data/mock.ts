@@ -1,10 +1,9 @@
 // Fake data, shrinking as each part moves to Supabase (see docs/backend-plan.md).
 //
-// Real already: sign-in, my profile, my suite, and the people in it (Home, the roommate
-// page and the Invite sheet use useSuite().members since Step 7).
+// Real already: sign-in, my profile, my suite, the people in it (Home, the roommate
+// page and the Invite sheet use useSuite().members since Step 7), and the shopping list (Step 9).
 // Still fake here:
 //   - `me`: the starting status for src/state/MyStatus.tsx (real in Step 8)
-//   - `listItems` + `roommates`: the shopping list and its "added by" names (real in Step 9)
 //   - `schedules`: the roommate page's schedule + week grid (later)
 
 import type { AvatarColorKey, StatusKey } from '../theme';
@@ -40,36 +39,6 @@ export const me: Person = {
   status: 'studying',
   note: 'until 11:00 pm',
 };
-
-// The pretend roommates. Only the fake shopping list's "added by" names use them now (Step 9).
-export const roommates: Person[] = [
-  { id: 'jordan', name: 'Jordan', color: 'lavender', status: 'sleeping', note: 'until 9:00 am' },
-  { id: 'sam', name: 'Sam', color: 'mint', status: 'home', note: 'since 8:40 pm' },
-  { id: 'priya', name: 'Priya', color: 'pink', status: 'guests', note: '2 friends over' },
-  { id: 'alex', name: 'Alex', color: 'grey', status: 'out', note: 'back around 1:00 am' },
-];
-
-export const getRoommate = (id: string) => roommates.find((p) => p.id === id);
-
-// ─── Shared shopping list ───────────────────────────────────────────────────
-// Starting items only: src/state/ShoppingList.tsx owns the list from then on.
-
-export type ListItem = {
-  id: string;
-  name: string;
-  addedBy: string; // a person's id ('me' for me)
-  done: boolean; // false = "Need", true = "Got it"
-};
-
-// Order matters: it's the order on screen within each section.
-export const listItems: ListItem[] = [
-  { id: 'item-1', name: 'Dish soap', addedBy: 'sam', done: false },
-  { id: 'item-2', name: 'Toilet paper', addedBy: 'priya', done: false },
-  { id: 'item-3', name: 'Pasta for dinner night', addedBy: 'me', done: false },
-  { id: 'item-4', name: 'Trash bags', addedBy: 'alex', done: false },
-  { id: 'item-5', name: 'Milk', addedBy: 'jordan', done: true },
-  { id: 'item-6', name: 'Paper towels', addedBy: 'sam', done: true },
-];
 
 // ─── Schedules ──────────────────────────────────────────────────────────────
 // Kept apart from Person on purpose: with a real backend this would be its own

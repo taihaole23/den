@@ -90,7 +90,7 @@ den/
     ├── app/             ← SCREENS. Every file here is a page you can visit.
     ├── components/      ← REUSABLE PIECES used by screens (buttons, rows, cards)
     ├── state/           ← SHARED MEMORY that many screens read (my status, the list, the suite)
-    ├── data/mock.ts     ← FAKE DATA still left (my starting status, the list, schedules)
+    ├── data/mock.ts     ← FAKE DATA still left (my starting status, schedules)
     ├── lib/             ← HELPERS (fun copy text, small utilities, the Supabase connection)
     └── theme.ts         ← ALL colours, fonts, sizes, radii, animation timings
 ```
@@ -99,7 +99,7 @@ A simple rule of thumb:
 - **"I want to change what a screen shows"** → `src/app/`
 - **"I want to change how a button/row/card looks everywhere"** → `src/components/`
 - **"I want to change a colour or font size"** → `src/theme.ts`
-- **"I want to change the fake list or schedules"** → `src/data/mock.ts` (roommates are real now)
+- **"I want to change the fake schedules"** → `src/data/mock.ts` (roommates and the list are real now)
 - **"I want to change the jokey text"** → `src/lib/` (e.g. `statusCopy.ts`)
 
 ---
@@ -253,7 +253,7 @@ Things that work well:
 - Home: roommates, vibe banner, my status card, + menu, pull to refresh
 - Change Status sheet
 - Roommate detail (schedule + weekly free grid)
-- Shared shopping list (check off, swipe to delete, undo)
+- **Real** shared shopping list: add, check off, swipe to delete, undo, saved to Supabase (see section 12)
 - Onboarding: Welcome → Profile → Find/start a suite → Invite
 - **Real** email sign-in with a 6-digit code, sent by Resend from den.ericzhong.ca (see section 12)
 - **Real** profile: your name + colour are saved to Supabase when you tap Continue (see section 12)
@@ -264,14 +264,13 @@ Things that work well:
 - **Real** status changes: yours is saved to Supabase (roommates see it when they refresh)
 - Invite sheet (code, QR, share link)
 
-**Built but not checked yet (not committed):**
 - "Your status ran out" card: keep going for 30 min / 1 hour / 2 hours / a custom time (Step 8b)
 
 **Not yet:**
 - Map tab (placeholder)
 - Plans (dinner night, movie night)
-- Connecting the rest of the app to the backend (Supabase, see section 12). Sign-in, your
-  profile, your suite, your roommates and your own status are real; the shopping list is still fake.
+- Live updates (Step 10): for now you see roommates' changes when you pull to refresh (Home)
+  or open the List tab.
 - Google sign-in (the Google button still skips straight to Profile)
 - Building an installable Android app (EAS Build)
 
@@ -287,6 +286,8 @@ dashboard's SQL Editor once, in order, and never edited afterwards. Changes go i
 - `0001_init.sql`: the 5 tables (`profiles`, `suites`, `suite_members`, `statuses`,
   `shopping_items`), the `create_suite` / `join_suite` functions, and all the security rules.
 - `0002_lock_rls_auto_enable.sql`: locks down a helper Supabase added for "auto-enable RLS".
+- `0003_hide_list_items.sql`: adds `deleted_at` to `shopping_items`, so swipe-delete can *hide*
+  an item and Undo can bring the very same one back (see "Shared list" below).
 
 **Security test: `supabase/tests/rls_check.sql`.** Paste it into the SQL Editor and run it any time
 the rules change. It makes fake users (Alice, Bob, Carol, Casey), *acts as* them by setting the
@@ -519,3 +520,27 @@ restart Expo with `npx expo start -c`.
 - *Test it:* set a 30 min status, then in Supabase's Table Editor change your `ends_at` in `statuses` to a
   minute ago, then reload the app (pull-to-refresh only re-checks roommates). Or set a 30 min status and wait:
   within a minute of it ending, the card turns into "still studying?" on its own.
+
+### Shared list (Step 9)
+The List tab reads and writes the `shopping_items` table.
+- **The pieces:** `src/lib/list.ts` talks to the database (fetch, add, check, hide, un-hide).
+  `src/state/ShoppingList.tsx` holds the list for every screen. `src/lib/listCopy.ts` has the words.
+- **Everything is instant ("optimistic").** Add, check off, swipe-delete and Undo change the screen
+  first (so the animations play right on the tap), then save in the background. If a save fails, just
+  that one change is put back, with an error buzz and a toast ("couldn't reach den. Eggs didn't make
+  the list."). Saves for the same item wait their turn, so check → uncheck reaches the database in order.
+- **Ids are made on the phone** (`Crypto.randomUUID()` from `expo-crypto`), so a new item has its final
+  id from the first frame and its row never restarts its animation when the save comes back.
+- **Delete = hide.** The security rules only let you add items *as yourself*, so a deleted "Dish soap
+  (Sam)" couldn't come back as Sam's. Instead, swiping sets `deleted_at`, and Undo clears it: same id,
+  same "added by", same spot. Hidden items are simply never fetched. (Cleaning up old hidden rows is a
+  later job.)
+- **"Added by" tags** use the real people in your suite (`useSuite().members`). Your own items say "You".
+  Someone who's left the suite shows as "Someone", in grey.
+- **Order:** Need = newest added on top; Got it = newest checked off on top. Every change re-sorts, so
+  unchecking puts an item back in its old spot in Need (it used to jump to the top).
+- **Loading:** the copy on the phone first (`den.shoppingList`), then the database. The List tab asks
+  again each time you open it. If you changed something while it was asking, the (now out of date)
+  answer is thrown away and it asks again once your saves are done.
+- *Test it:* add, check, swipe and undo with the "Pretend I'm offline" switch on and off. With it on,
+  each action happens, then slides back with a toast.
