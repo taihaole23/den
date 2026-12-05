@@ -13,8 +13,8 @@ import { InvitePanel } from '../components/invite/InvitePanel';
 import { PressableScale } from '../components/PressableScale';
 import { Sheet } from '../components/Sheet';
 import type { SheetHandle } from '../components/Sheet';
-import { roommates } from '../data/mock';
 import { useMyStatus } from '../state/MyStatus';
+import { useSession } from '../state/Session';
 import { useSuite } from '../state/Suite';
 import { colors, fonts, radius, shadow, space, type } from '../theme';
 
@@ -23,7 +23,10 @@ export default function InviteSheetScreen() {
   const insets = useSafeAreaInsets();
   const sheet = useRef<SheetHandle>(null);
   const { me } = useMyStatus();
-  const { suite } = useSuite();
+  const { suite, members } = useSuite();
+  const { userId } = useSession();
+  // Me first (with my name as I see it), then everyone else in joining order.
+  const roommates = (members ?? []).filter((m) => m.id !== userId);
 
   // Leave once the sheet has slid away. If there's nothing to go back to
   // (e.g. the page was refreshed in a browser), go Home instead.

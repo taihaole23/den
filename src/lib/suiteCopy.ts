@@ -1,9 +1,12 @@
 // Turns suite data into the short, friendly lines shown on the Home screen,
 // plus what den. says when creating or joining a suite doesn't work (at the bottom).
 
-import type { Person } from '../data/mock';
 import type { SuiteActionProblem } from './suite';
 import type { StatusKey } from '../theme';
+
+// Someone with a CURRENT status. Home only passes these in: run-out statuses and
+// "no status yet" don't count towards the banner or the headcount.
+export type Present = { name: string; status: StatusKey };
 
 export type Vibe = {
   status: StatusKey; // decides the banner's colour and icon
@@ -12,7 +15,7 @@ export type Vibe = {
 
 // The one thing everyone should know right now, most important first.
 // Returns null when there's nothing worth saying (the banner then hides).
-export function getVibe(people: Person[]): Vibe | null {
+export function getVibe(people: Present[]): Vibe | null {
   const sleeper = people.find((p) => p.status === 'sleeping');
   if (sleeper) return { status: 'sleeping', message: `${sleeper.name}'s asleep. Tiptoe mode.` };
 
@@ -26,7 +29,7 @@ export function getVibe(people: Person[]): Vibe | null {
 }
 
 // e.g. "2 home · 1 asleep · 1 out". Parts with zero people are left out.
-export function getHeadcount(people: Person[]): string {
+export function getHeadcount(people: Present[]): string {
   const asleep = people.filter((p) => p.status === 'sleeping').length;
   const out = people.filter((p) => p.status === 'out').length;
   const home = people.length - asleep - out; // studying, guests, hang all count as home
@@ -48,6 +51,16 @@ export function getDayLine(now: Date = new Date()): string {
     hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : hour < 21 ? 'evening' : 'night';
   return `${day} ${part}`;
 }
+
+// ─── Home, when there are no roommate rows to show ───────────────────────────
+export const homeCopy = {
+  justYouTitle: 'just you so far.',
+  justYouLine: 'Share your code and your roommates show up here.',
+  justYouButton: 'Invite roommates',
+  offlineTitle: "can't reach den. right now.",
+  offlineLine: 'Pull down to try again.',
+  refreshFailed: "couldn't check. try again?", // replaces "all caught up." when a refresh fails
+};
 
 // ─── When creating / joining a suite doesn't work ─────────────────────────────
 // Short, light, never a raw error. Change any line here to change what's shown.

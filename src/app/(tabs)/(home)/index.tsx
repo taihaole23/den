@@ -1,5 +1,14 @@
 // Home: "who's home." — everyone's status at a glance.
-// All data comes from src/data/mock.ts for now.
+//
+// The roommates are real (useSuite().members, loaded from Supabase; see src/state/Suite.tsx).
+// My own card is still the pretend status from MyStatus.tsx until Step 8.
+//
+// What the roommates section shows:
+//   first load, nothing saved yet   → shimmer rows
+//   couldn't load, nothing saved    → "can't reach den. right now." (pull to try again)
+//   nobody here but me              → "just you so far." + Invite button
+//   otherwise                       → one row each: current statuses first, then
+//                                     "no status yet", then run-out ones at the bottom
 
 import { useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
@@ -14,13 +23,19 @@ import { PlusButton } from '../../../components/home/PlusButton';
 import { PlusMenu } from '../../../components/home/PlusMenu';
 import type { Anchor, PlusMenuItem } from '../../../components/home/PlusMenu';
 import { RoommateRow } from '../../../components/home/RoommateRow';
+import { ShimmerRow } from '../../../components/home/ShimmerRow';
+import { SuiteNoteCard } from '../../../components/home/SuiteNoteCard';
 import { VibeBanner } from '../../../components/home/VibeBanner';
 import { useIslandClearance } from '../../../components/IslandTabBar';
 import { PressableScale } from '../../../components/PressableScale';
 import { PullToRefresh } from '../../../components/PullToRefresh';
-import { refreshSuite, roommates } from '../../../data/mock';
-import { getDayLine, getHeadcount, getVibe } from '../../../lib/suiteCopy';
+import { describeStatus } from '../../../lib/statusCopy';
+import type { StatusView } from '../../../lib/statusCopy';
+import { getDayLine, getHeadcount, getVibe, homeCopy } from '../../../lib/suiteCopy';
+import type { Present } from '../../../lib/suiteCopy';
+import { useNow } from '../../../lib/useNow';
 import { useMyStatus } from '../../../state/MyStatus';
+import { useSession } from '../../../state/Session';
 import { useShoppingList } from '../../../state/ShoppingList';
 import { useSuite } from '../../../state/Suite';
 import { colors, fonts, motion, radius, shadow, space, statusColors, touchTarget, type } from '../../../theme';
@@ -28,6 +43,11 @@ import { colors, fonts, motion, radius, shadow, space, statusColors, touchTarget
 const SCREEN_PADDING = 20;
 const ROW_STAGGER = 50; // ms between each roommate row appearing
 const ROWS_START = 200; // rows begin once the top of the screen has mostly arrived
+const SHIMMER_ROWS = 3;
+
+// Sort order: current statuses, then "no status yet", then run-out ones.
+// (sort() keeps people in the same group in joining order.)
+const RANK: Record<StatusView['kind'], number> = { current: 0, none: 1, expired: 2 };
 
 // Fade + slide up, starting after `delay` ms.
 const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
@@ -37,10 +57,23 @@ export default function HomeScreen() {
   const router = useRouter();
   const islandClearance = useIslandClearance();
   const { me } = useMyStatus(); // shared, so it updates after "Update status"
-  const { suite } = useSuite(); // shared, so a newly named suite shows here
+  const { userId } = useSession();
+  const { suite, members, membersFailed, refreshMembers } = useSuite();
   const { requestInputFocus } = useShoppingList();
-  const vibe = getVibe(roommates);
+  const now = useNow(); // ticks every minute, so statuses run out on their own
   const openStatus = () => router.push('/status');
+  const openInvite = () => router.push('/invite');
+
+  // Everyone but me, each with what their status means right now.
+  const rows = (members ?? [])
+    .filter((person) => person.id !== userId)
+    .map((person) => ({ person, view: describeStatus(person.status, now) }))
+    .sort((a, b) => RANK[a.view.kind] - RANK[b.view.kind]);
+  // Only current statuses count towards the banner and the headcount.
+  const present: Present[] = rows.flatMap(({ person, view }) =>
+    view.kind === 'current' ? [{ name: person.name, status: view.key }] : []
+  );
+  const vibe = getVibe(present);
 
   // Open a roommate's page. `avatar` is where their little avatar sits right
   // now, so the page can fly it from there into the big one at the top.
@@ -97,17 +130,51 @@ export default function HomeScreen() {
       tint: { bg: statusColors.sleeping.tagBg, fg: statusColors.sleeping.tagText },
       onPress: () => {
         closeMenu();
-        router.push('/invite');
+        openInvite();
       },
     },
   ];
 
-  // Bumped after each refresh. Rows are keyed on it, so they re-stagger in.
+  // Bumped after each refresh that worked. Rows are keyed on it, so they re-stagger in.
+  // If it didn't work, the rows stay as they were and the pull message says so.
   const [refreshCount, setRefreshCount] = useState(0);
   const handleRefresh = async () => {
-    await refreshSuite();
+    const ok = await refreshMembers();
+    if (!ok) return homeCopy.refreshFailed;
     setRefreshCount((n) => n + 1);
   };
+
+  // What goes under the "Roommates" heading (see the top of this file).
+  let roommatesSection;
+  if (members === null && !membersFailed) {
+    roommatesSection = Array.from({ length: SHIMMER_ROWS }, (_, i) => (
+      <Animated.View key={i} entering={enter(ROWS_START + i * ROW_STAGGER)}>
+        <ShimmerRow index={i} />
+      </Animated.View>
+    ));
+  } else if (members === null) {
+    roommatesSection = (
+      <Animated.View entering={enter(ROWS_START)}>
+        <SuiteNoteCard title={homeCopy.offlineTitle} line={homeCopy.offlineLine} />
+      </Animated.View>
+    );
+  } else if (rows.length === 0) {
+    roommatesSection = (
+      <Animated.View entering={enter(ROWS_START)}>
+        <SuiteNoteCard
+          title={homeCopy.justYouTitle}
+          line={homeCopy.justYouLine}
+          action={{ label: homeCopy.justYouButton, icon: UserPlus, onPress: openInvite }}
+        />
+      </Animated.View>
+    );
+  } else {
+    roommatesSection = rows.map(({ person, view }, i) => (
+      <Animated.View key={person.id} entering={enter(ROWS_START + i * ROW_STAGGER)}>
+        <RoommateRow person={person} view={view} onPress={(avatar) => openRoommate(person.id, avatar)} />
+      </Animated.View>
+    ));
+  }
 
   return (
     <>
@@ -128,7 +195,7 @@ export default function HomeScreen() {
           <View style={styles.headerText}>
             <Text style={type.title}>who&apos;s home.</Text>
             <Text style={styles.subtitle}>
-              {suite.name} · {getDayLine()}
+              {suite.name} · {getDayLine(now)}
             </Text>
           </View>
 
@@ -160,16 +227,12 @@ export default function HomeScreen() {
         {/* Roommates heading + headcount */}
         <Animated.View entering={enter(160)} style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Roommates</Text>
-          <Text style={styles.headcount}>{getHeadcount(roommates)}</Text>
+          <Text style={styles.headcount}>{getHeadcount(present)}</Text>
         </Animated.View>
 
         {/* One row per roommate, each arriving ROW_STAGGER ms after the last */}
         <View key={refreshCount} style={styles.rows}>
-          {roommates.map((person, i) => (
-            <Animated.View key={person.id} entering={enter(ROWS_START + i * ROW_STAGGER)}>
-              <RoommateRow person={person} onPress={(avatar) => openRoommate(person.id, avatar)} />
-            </Animated.View>
-          ))}
+          {roommatesSection}
         </View>
       </PullToRefresh>
 

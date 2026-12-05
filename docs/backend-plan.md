@@ -14,9 +14,10 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 5 | Save the profile | ✅ done |
 | 6a | Routing on open + sign-out | ✅ done |
 | 6b | Create / join a suite (real codes) | ✅ built, needs your real test |
-| 7 | Real Home screen | not started |
+| 7 | Real Home screen | ✅ built, needs your real test |
+| 7b | Leave suite (Settings) | not started |
 | 8 | Real status changes | not started |
-| 8b | Expired-status look | not started |
+| 8b | Expired-status look | roommate rows done in Step 7; my card + island left |
 | 9 | Real shopping list | not started |
 | 10 | Live updates (Realtime) | not started |
 
@@ -340,12 +341,59 @@ Also in Step 6 (agreed 2026-12-04):
 
 **Step 7 — Real Home screen.** Load suite members + profiles + statuses, replacing `roommates` from
 `mock.ts`. `refreshSuite()` (pull-to-refresh) does a real fetch. *Test:* both accounts appear.
+- **Built 2026-12-04.** `fetchSuiteMembers()` in `src/lib/members.ts`: three plain selects at once
+  (`suite_members` ordered by `joined_at` then `user_id`, `profiles`, `statuses`), joined in the app by user id.
+  No suite filter: RLS only returns my suite. Cached as `den.suiteMembers`, tagged with the suite id.
+  (Not PostgREST embedding: `statuses` has no foreign key to `suite_members`, and three plain queries are easier to read.)
+- `Suite.tsx` now also holds `members` (null until there's something to show), `membersFailed` and
+  `refreshMembers()`. Loads on every suite change: device copy, then database. Includes me; Home filters me out.
+- **The roommate half of the expired design (8b) is in now**, because Home needed it: `describeStatus()` in
+  `statusCopy.ts` gives current / expired / none plus the line; `useNow()` (`src/lib/useNow.ts`) re-draws once a
+  minute. `StatusPill` has `expired` (Out greys, hollow dot in the old colour, 250 ms CSS-style fade).
+  Expired sorts last and doesn't count in the banner or headcount. Note text, if any, replaces "until…/since…".
+- **No status yet:** "no status yet" under the name, no pill, sorted between current and expired.
+- **States on Home:** shimmer rows (`ShimmerRow`) only when nothing's cached and the first fetch hasn't answered;
+  `SuiteNoteCard` for "just you so far." (+ Invite button → `/invite`) and for "can't reach den. right now."
+  (failed with nothing cached). A failed pull-to-refresh keeps the rows and says "couldn't check. try again?"
+  (`PullToRefresh`'s `onRefresh` may now return a line).
+- Also moved to real members: the roommate page (expired / none → grey pill + "Say hi"; the fake schedule
+  shows for no real person) and the Invite sheet's member list. `refreshSuite()` is gone from `mock.ts`;
+  `roommates` stays there only for the fake list's "added by" names until Step 9.
+- Checked: type check, lint, web bundle, and `describeStatus` against 7 sample times (all PASS).
+  **Not yet checked against the real database / in the browser: that's your test.**
+
+**Step 7b — Leave suite** (requested 2026-12-04). A "Leave suite" row in Settings → Account, under Sign out.
+Needs Step 7 first, because the warning names your roommates.
+- **Same tap-twice confirmation as Sign out** (`SignOutRow` in `settings.tsx`): first tap turns the row red with a
+  warning, second tap within 3 seconds leaves. Worth pulling the shared part into one small component.
+- **The warning depends on the situation** (words go in `suiteCopy.ts`):
+  - *Last one in the suite:* the suite **and its shopping list** are deleted, e.g.
+    "You're the last one here. Room 12 and its list will be deleted."
+  - *Owner, others still here:* name who becomes owner, e.g. "Jordan becomes the owner." Work it out the same
+    way the database trigger does (`handle_member_left` in `0001_init.sql`): the other member with the earliest
+    `joined_at`, ties broken by `user_id`. Needs `role` and `joined_at` from `suite_members`, which Step 7 loads.
+  - *Regular member:* "You'll need a new code to get back in."
+  - Worked out at the moment you tap, from what the app has loaded. If someone joins or leaves at that exact
+    moment, the warning could be slightly out of date; the database still does the right thing.
+- **Leaving** = `delete from suite_members where user_id = me` (already allowed: `grant delete` + the
+  "leave (delete only my own row)" policy). The trigger handles passing ownership on, or deleting an empty suite.
+  **No new migration needed.**
+- **After leaving:** remove `den.mySuite` from the device (and any suite data Step 7 caches), then tell
+  `Suite.tsx` you're in no suite. The tabs' routing rule then sends you to Find your suite by itself.
+- **If it fails** (offline etc.): stay put, show a friendly line, nothing cleared.
+- Left alone on purpose: your status row (only suitemates can read it, and you have none now) and list items
+  you added (they stay on the suite's list, still "added by" you).
+- *Test:* two accounts in one suite. (1) The member leaves → owner's Home loses them. (2) The owner leaves with
+  the warning naming the other person → in `suite_members` that person is now `owner`. (3) The last person
+  leaves with the "will be deleted" warning → the suite and its `shopping_items` rows are gone.
 
 **Step 8 — Real status changes** (`updateMyStatus` saves to `statuses` with `ends_at`). *Test:* change on one,
 pull to refresh on the other.
 
-**Step 8b — Expired look** (the change-3 design above). *Test:* set a 30-min status, temporarily
-set `ends_at` to the past in the Table Editor, and watch it fade to grey within a minute.
+**Step 8b — Expired look** (the change-3 design above). Roommate rows already done in Step 7; what's left
+is my own card ("your status ran out. still studying?" + still / change) and the island's hollow dot.
+*Test:* set a 30-min status, temporarily set `ends_at` to the past in the Table Editor, and watch it fade
+to grey within a minute.
 
 **Step 9 — Real shopping list** (`src/state/ShoppingList.tsx`: add / toggle / delete / undo write to
 `shopping_items`). Keeps the instant-feeling animations by updating the screen first, then saving

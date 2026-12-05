@@ -90,7 +90,7 @@ den/
     ├── app/             ← SCREENS. Every file here is a page you can visit.
     ├── components/      ← REUSABLE PIECES used by screens (buttons, rows, cards)
     ├── state/           ← SHARED MEMORY that many screens read (my status, the list, the suite)
-    ├── data/mock.ts     ← FAKE DATA (roommates, suite name, invite code)
+    ├── data/mock.ts     ← FAKE DATA still left (my starting status, the list, schedules)
     ├── lib/             ← HELPERS (fun copy text, small utilities, the Supabase connection)
     └── theme.ts         ← ALL colours, fonts, sizes, radii, animation timings
 ```
@@ -99,7 +99,7 @@ A simple rule of thumb:
 - **"I want to change what a screen shows"** → `src/app/`
 - **"I want to change how a button/row/card looks everywhere"** → `src/components/`
 - **"I want to change a colour or font size"** → `src/theme.ts`
-- **"I want to change the fake roommates"** → `src/data/mock.ts`
+- **"I want to change the fake list or schedules"** → `src/data/mock.ts` (roommates are real now)
 - **"I want to change the jokey text"** → `src/lib/` (e.g. `statusCopy.ts`)
 
 ---
@@ -253,13 +253,14 @@ Things that work well:
 - **Real** profile: your name + colour are saved to Supabase when you tap Continue (see section 12)
 - **Real** routing on open (Welcome / Profile / Find your suite / Home) and Sign out in Settings
 - **Real** suites: create one (real invite code + QR) or join one with a code
+- **Real** Home roommates: names, colours and statuses from Supabase, with pull to refresh
 - Invite sheet (code, QR, share link)
 
 **Not yet:**
 - Map tab (placeholder)
 - Plans (dinner night, movie night)
 - Connecting the rest of the app to the backend (Supabase, see section 12). Sign-in, your
-  profile and your suite are real; roommates, statuses and the list are still fake.
+  profile, your suite and your roommates are real; changing *your own* status and the list are still fake.
 - Google sign-in (the Google button still skips straight to Profile)
 - Building an installable Android app (EAS Build)
 
@@ -374,5 +375,25 @@ restart Expo with `npx expo start -c`.
   Full suite or no connection: a red line under the buttons. Already in a suite: "Taking you there…", then Home.
 - **Why there's no loop any more:** when creating or joining works, `Suite.tsx` remembers the suite right
   away (and saves a copy on the device), so the tabs' "are you in a suite?" check says yes.
-- **What's still fake:** the people shown in the Invite sheet and on Home (Step 7).
+- **What's still fake:** nothing here any more: Step 7 made the people real too.
+
+**Home shows the real suite (Step 7).**
+- `src/lib/members.ts` → `fetchSuiteMembers()` asks three tables at the same time: `suite_members`
+  (who's in), `profiles` (names, colours) and `statuses`, then matches them up by account id. No
+  "which suite" filter: the security rules only hand back your own suite's rows.
+- `src/state/Suite.tsx` keeps them as `members` (you included; Home leaves you out of the list).
+  Same loading trick as your profile: the copy on the device (`den.suiteMembers`) first, then the database.
+  So Home draws instantly, and **shimmer rows only show the very first time** (no copy yet).
+- **Pull to refresh** really asks the database again (`refreshMembers()`). If that fails, the rows you
+  had stay put and the pill says "couldn't check. try again?" instead of "all caught up.".
+- **What a status means right now** (`describeStatus` in `src/lib/statusCopy.ts`):
+  - *current*: coloured pill, "until 11:00 pm" / "since 8:40 pm" (or their note)
+  - *ran out*: the end time passed, or no end time and set 12+ hours ago. Grey pill with a hollow dot,
+    "was studying · ended 11:00 pm". Sorted to the bottom, not counted in the banner or headcount.
+  - *none yet*: just "no status yet", no pill.
+  `useNow()` (`src/lib/useNow.ts`) re-draws Home once a minute, so statuses run out without a refresh.
+- **Nobody else yet?** A "just you so far." card with an Invite button. **Offline with nothing saved?**
+  "can't reach den. right now. Pull down to try again." All these words are in `homeCopy` (`suiteCopy.ts`).
+- The roommate page and the Invite sheet use the same real list. Schedules are still fake, so real
+  people's pages don't show one yet.
 - **Security Advisor** shows 3 warnings, all expected. See "Security Advisor" in `docs/backend-plan.md`.

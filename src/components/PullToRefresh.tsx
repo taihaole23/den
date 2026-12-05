@@ -8,6 +8,9 @@
 //   let go                →  "checking who's around…" (dots bob in a wave)
 //   done                  →  "all caught up."         (then everything glides back)
 //
+// If the refresh didn't work, onRefresh can hand back its own line to show instead
+// of "all caught up." (e.g. "couldn't check. try again?"), with a warning buzz.
+//
 // On a computer, click and drag down to pull. The mouse wheel only scrolls.
 
 import { useEffect, useRef, useState } from 'react';
@@ -40,6 +43,7 @@ const STRETCH = 0.5; // content moves half as far as your finger: feels stretchy
 
 // Shown while refreshing. One is picked at random each time.
 const REFRESH_LINES = ["checking who's around…", 'knocking on doors…', 'peeking down the hall…'];
+const DONE_LINE = 'all caught up.';
 
 type Phase = 'idle' | 'pulling' | 'armed' | 'refreshing' | 'done';
 
@@ -47,7 +51,7 @@ const ease = { duration: motion.slow, easing: Easing.out(Easing.cubic) };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type Props = {
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<string | void>; // a string = it failed; shown instead of "all caught up."
   topInset: number; // where the message pill sits (below the phone's status bar)
   contentStyle?: StyleProp<ViewStyle>; // padding, gap etc. for the content
   children: ReactNode;
@@ -57,6 +61,7 @@ export function PullToRefresh({ onRefresh, topInset, contentStyle, children }: P
   const pull = useSharedValue(0); // how far the content is pushed down right now
   const [phase, setPhase] = useState<Phase>('idle');
   const [line, setLine] = useState(REFRESH_LINES[0]);
+  const [doneLine, setDoneLine] = useState(DONE_LINE);
 
   // Refs hold values the gesture needs instantly, without waiting for a re-render.
   const phaseRef = useRef<Phase>('idle');
@@ -80,11 +85,15 @@ export function PullToRefresh({ onRefresh, topInset, contentStyle, children }: P
     pull.set(withTiming(HOLD, ease));
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 
+    let problem: string | void = undefined;
     try {
-      await onRefresh();
+      problem = await onRefresh();
     } finally {
+      setDoneLine(problem || DONE_LINE);
       updatePhase('done');
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      Haptics.notificationAsync(
+        problem ? Haptics.NotificationFeedbackType.Warning : Haptics.NotificationFeedbackType.Success
+      ).catch(() => {});
       await wait(700); // let "all caught up." be read
       glideBack();
     }
@@ -135,7 +144,7 @@ export function PullToRefresh({ onRefresh, topInset, contentStyle, children }: P
           overScrollMode="never" // Android: no glow, our pull replaces it
           showsVerticalScrollIndicator={false}
         >
-          <RefreshMessage pull={pull} phase={phase} line={line} top={topInset} />
+          <RefreshMessage pull={pull} phase={phase} line={phase === 'done' ? doneLine : line} top={topInset} />
           <Animated.View style={[contentStyle, contentMove]}>{children}</Animated.View>
         </ScrollView>
       </View>
@@ -154,9 +163,9 @@ type MessageProps = {
 function RefreshMessage({ pull, phase, line, top }: MessageProps) {
   const text =
     phase === 'refreshing'
-      ? line
+      ? line // the "checking…" line
       : phase === 'done'
-        ? 'all caught up.'
+        ? line
         : phase === 'armed'
           ? 'let go to check...'
           : 'pull to check in…';

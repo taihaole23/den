@@ -1,21 +1,28 @@
-// Shared app state for my suite: its name and invite code (real, from Supabase).
+// Shared app state for my suite: its name, invite code, and the people in it (real, from Supabase).
 //
 // Works just like MyStatus.tsx: <SuiteProvider> sits at the top of the app,
 // and any screen calls useSuite() to read it.
-//   - Home shows the name under "who's home."
-//   - The invite screens show the name, code and QR.
+//   - Home shows the name under "who's home.", and everyone in `members`.
+//   - The invite screens show the name, code, QR and who's in already.
 //   - "name your suite." calls createSuite(); "find your suite." calls joinSuite().
 //     When either works, the app knows straight away (no reload), so it lets you in.
+//   - Pull-to-refresh on Home calls refreshMembers().
 //
 // `savedSuite` is the suite I'm in, or null if I'm not in one. It loads the same way as
 // my profile: the on-device copy first, then the database, each time the signed-in person
 // changes. `suiteChecked` says whether that's happened yet; the app waits for it before
 // deciding where to go (src/state/startRoute.ts).
+//
+// `members` loads the same way, each time the suite changes: the device copy first (so Home
+// draws instantly), then the database. It's null only until the very first load has something
+// to show, which is when Home shows its shimmer rows.
 
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Suite } from '../data/mock';
+import { fetchSuiteMembers, readCachedMembers } from '../lib/members';
+import type { Member } from '../lib/members';
 import { createSuite as createOnServer, fetchMySuite, joinSuite as joinOnServer, readCachedSuite } from '../lib/suite';
 import type { MySuite, SuiteActionResult } from '../lib/suite';
 import { useSession } from './Session';
@@ -28,9 +35,15 @@ type SuiteState = {
   suite: Suite; // what the screens draw: my suite's name + code
   savedSuite: MySuite | null; // the real one (null = not in a suite, or not checked yet)
   suiteChecked: boolean; // have we looked yet, for whoever is signed in now?
+  members: Member[] | null; // everyone in my suite, me included (null = nothing to show yet)
+  membersFailed: boolean; // the last try to fetch them didn't work (offline etc.)
+  refreshMembers: () => Promise<boolean>; // true if it worked
   createSuite: (name: string) => Promise<SuiteActionResult>;
   joinSuite: (code: string) => Promise<SuiteActionResult>;
 };
+
+// Members, tagged with whose and which suite they're for (same idea as `found` below).
+type MembersFound = { userId: string; suiteId: string; members: Member[] | null; failed: boolean };
 
 const SuiteContext = createContext<SuiteState | null>(null);
 
@@ -40,6 +53,18 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
   // count: so a new sign-in is "not checked yet" straight away, and never sees the last
   // person's suite. (Same idea in MyStatus.tsx.)
   const [found, setFound] = useState<{ userId: string; suite: MySuite | null } | null>(null);
+  const [membersFound, setMembersFound] = useState<MembersFound | null>(null);
+
+  const mine = found !== null && found.userId === userId;
+  const savedSuite = mine ? found.suite : null;
+  const suiteChecked = !userId || mine;
+  const suite: Suite = savedSuite ? { name: savedSuite.name, code: savedSuite.code } : NO_SUITE;
+  const suiteId = savedSuite?.id ?? null;
+
+  // Only counts if it's for the person signed in now, and the suite they're in now.
+  const membersMine = membersFound !== null && membersFound.userId === userId && membersFound.suiteId === suiteId;
+  const members = membersMine ? membersFound.members : null;
+  const membersFailed = membersMine && membersFound.failed;
 
   // Create or join on the server; if it worked (or you turn out to be in one already),
   // remember that suite so the whole app updates at once.
@@ -50,6 +75,23 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
   };
   const createSuite = async (name: string) => remember(await createOnServer(name));
   const joinSuite = async (code: string) => remember(await joinOnServer(code));
+
+  // Ask the database again. If it fails, whatever's on screen stays (just marked as failed).
+  const loadMembers = async (forUser: string, forSuite: string) => {
+    const result = await fetchSuiteMembers(forSuite);
+    if (result.ok) {
+      setMembersFound({ userId: forUser, suiteId: forSuite, members: result.members, failed: false });
+    } else {
+      setMembersFound((prev) =>
+        prev?.userId === forUser && prev.suiteId === forSuite
+          ? { ...prev, failed: true }
+          : { userId: forUser, suiteId: forSuite, members: null, failed: true }
+      );
+    }
+    return result.ok;
+  };
+
+  const refreshMembers = async () => (userId && suiteId ? loadMembers(userId, suiteId) : false);
 
   // Each time the signed-in person changes: the device copy first (fast), then the database.
   useEffect(() => {
@@ -72,13 +114,28 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
     };
   }, [userId]);
 
-  const mine = found !== null && found.userId === userId;
-  const savedSuite = mine ? found.suite : null;
-  const suiteChecked = !userId || mine;
-  const suite: Suite = savedSuite ? { name: savedSuite.name, code: savedSuite.code } : NO_SUITE;
+  // Each time the suite changes (app opens, create, join): the members' device copy, then the database.
+  useEffect(() => {
+    if (!userId || !suiteId) return;
+    let current = true;
+
+    readCachedMembers(userId, suiteId).then((cached) => {
+      if (!current) return;
+      if (cached) setMembersFound({ userId, suiteId, members: cached, failed: false });
+      loadMembers(userId, suiteId);
+    });
+
+    return () => {
+      current = false;
+    };
+  }, [userId, suiteId]);
 
   return (
-    <SuiteContext value={{ suite, savedSuite, suiteChecked, createSuite, joinSuite }}>{children}</SuiteContext>
+    <SuiteContext
+      value={{ suite, savedSuite, suiteChecked, members, membersFailed, refreshMembers, createSuite, joinSuite }}
+    >
+      {children}
+    </SuiteContext>
   );
 }
 

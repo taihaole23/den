@@ -60,6 +60,45 @@ export function noteFor(duration: DurationKey, now = new Date()): string {
 
 const addMinutes = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60_000);
 
+// ─── A roommate's status, right now ─────────────────────────────────────────
+// Statuses are never deleted from the database, so the app decides when one is
+// over by comparing it with the clock:
+//   - it had an end time, and that's passed ("was studying · ended 11:00 pm"), or
+//   - it had no end time and was set more than 12 hours ago ("last seen studying · 14h ago").
+//
+//   current → coloured pill, sorted first, counts in the banner and headcount
+//   none    → no status set yet: calm, no pill
+//   expired → grey pill with a hollow dot, sorted last, doesn't count
+
+// The shape of a saved status (same as SavedStatus in members.ts, written out
+// here so this file only needs the clock and the words).
+type StatusAt = { key: StatusKey; endsAt: string | null; note: string | null; updatedAt: string };
+
+export type StatusView =
+  | { kind: 'current'; key: StatusKey; line: string }
+  | { kind: 'expired'; key: StatusKey; line: string }
+  | { kind: 'none'; line: string };
+
+const STALE_AFTER_HOURS = 12;
+
+export function describeStatus(status: StatusAt | null, now: Date): StatusView {
+  if (!status) return { kind: 'none', line: 'no status yet' };
+
+  const { key, endsAt, note, updatedAt } = status;
+  const word = statusPhrases[key].word; // "studying", "guests over"…
+  const setAt = new Date(updatedAt);
+
+  if (endsAt) {
+    const end = new Date(endsAt);
+    if (end <= now) return { kind: 'expired', key, line: `was ${word} · ended ${formatTime(end)}` };
+    return { kind: 'current', key, line: note || `until ${formatTime(end)}` };
+  }
+
+  const hours = Math.floor((now.getTime() - setAt.getTime()) / 3_600_000);
+  if (hours >= STALE_AFTER_HOURS) return { kind: 'expired', key, line: `last seen ${word} · ${hours}h ago` };
+  return { kind: 'current', key, line: note || `since ${formatTime(setAt)}` };
+}
+
 // 22:05 → "10:05 pm" (lowercase, to match the rest of the app's copy)
 function formatTime(date: Date): string {
   const h = date.getHours();

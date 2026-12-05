@@ -2,6 +2,11 @@
 //                     until 9:00 am
 // The whole row shrinks slightly when pressed.
 //
+// What the status part shows comes from `view` (describeStatus in src/lib/statusCopy.ts):
+//   current → coloured pill + "until 9:00 am"
+//   expired → grey pill with a hollow dot + "was studying · ended 11:00 pm"
+//   none    → no pill, just "no status yet"
+//
 // On press it also measures where its avatar is on screen, so the roommate
 // page can fly the avatar from right here into place.
 
@@ -9,7 +14,8 @@ import { useRef } from 'react';
 import type { ComponentRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import type { Person } from '../../data/mock';
+import type { Member } from '../../lib/members';
+import type { StatusView } from '../../lib/statusCopy';
 import { avatarColors, colors, fonts, radius, shadow, space } from '../../theme';
 import { PressableScale } from '../PressableScale';
 import type { Anchor } from './PlusMenu';
@@ -17,11 +23,12 @@ import { StatusPill } from '../StatusPill';
 import { statusLabels } from '../statusIcons';
 
 type Props = {
-  person: Person;
+  person: Pick<Member, 'id' | 'name' | 'color'>;
+  view: StatusView;
   onPress?: (avatar: Anchor | null) => void; // where the avatar is, if it could be measured
 };
 
-export function RoommateRow({ person, onPress }: Props) {
+export function RoommateRow({ person, view, onPress }: Props) {
   const avatar = avatarColors[person.color];
   const avatarRef = useRef<ComponentRef<typeof View>>(null);
 
@@ -38,11 +45,13 @@ export function RoommateRow({ person, onPress }: Props) {
       style={styles.row}
       scaleTo={0.97} // big cards need less shrink than small buttons
       accessibilityRole="button"
-      accessibilityLabel={`${person.name}, ${statusLabels[person.status]}, ${person.note}`}
+      accessibilityLabel={
+        view.kind === 'current' ? `${person.name}, ${statusLabels[view.key]}, ${view.line}` : `${person.name}, ${view.line}`
+      }
     >
       {/* collapsable={false} makes sure this View really exists on Android, so it can be measured */}
       <View ref={avatarRef} collapsable={false} style={[styles.avatar, { backgroundColor: avatar.bg }]}>
-        <Text style={[styles.initial, { color: avatar.text }]}>{person.name.charAt(0)}</Text>
+        <Text style={[styles.initial, { color: avatar.text }]}>{Array.from(person.name)[0]?.toUpperCase() ?? '?'}</Text>
       </View>
 
       <View style={styles.text}>
@@ -50,11 +59,11 @@ export function RoommateRow({ person, onPress }: Props) {
           {person.name}
         </Text>
         <Text style={styles.note} numberOfLines={1}>
-          {person.note}
+          {view.line}
         </Text>
       </View>
 
-      <StatusPill status={person.status} />
+      {view.kind !== 'none' && <StatusPill status={view.key} expired={view.kind === 'expired'} />}
     </PressableScale>
   );
 }

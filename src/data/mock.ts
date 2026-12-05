@@ -1,10 +1,11 @@
-// Fake data until we pick a backend (Supabase or Firebase).
+// Fake data, shrinking as each part moves to Supabase (see docs/backend-plan.md).
 //
-// Screens only ever import `suite`, `roommates` and the lookup helpers from here. `me` is just the
-// starting value for src/state/MyStatus.tsx, which owns my status from then on.
-// Same for `listItems` and src/state/ShoppingList.tsx.
-// Later we'll replace this file with real data from the backend, and the
-// screens won't need to change.
+// Real already: sign-in, my profile, my suite, and the people in it (Home, the roommate
+// page and the Invite sheet use useSuite().members since Step 7).
+// Still fake here:
+//   - `me`: the starting status for src/state/MyStatus.tsx (real in Step 8)
+//   - `listItems` + `roommates`: the shopping list and its "added by" names (real in Step 9)
+//   - `schedules`: the roommate page's schedule + week grid (later)
 
 import type { AvatarColorKey, StatusKey } from '../theme';
 
@@ -40,7 +41,7 @@ export const me: Person = {
   note: 'until 11:00 pm',
 };
 
-// Everyone else in the suite.
+// The pretend roommates. Only the fake shopping list's "added by" names use them now (Step 9).
 export const roommates: Person[] = [
   { id: 'jordan', name: 'Jordan', color: 'lavender', status: 'sleeping', note: 'until 9:00 am' },
   { id: 'sam', name: 'Sam', color: 'mint', status: 'home', note: 'since 8:40 pm' },
@@ -151,9 +152,3 @@ export const schedules: Record<string, Schedule> = {
 };
 
 export const getSchedule = (id: string): Schedule | undefined => schedules[id];
-
-// Pretends to fetch fresh statuses from a server (used by pull-to-refresh).
-// With a real backend, this is where the actual request will go.
-export async function refreshSuite(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 1200));
-}

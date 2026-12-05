@@ -1,9 +1,13 @@
 // A pastel status pill:  ( ● Sleeping )
 // For "Home" and "Down to hang" the dot gently pulses: a soft ring grows
 // out of it and fades, then rests before the next pulse.
+//
+// `expired` = the status has run out: the pill turns the neutral "Out" greys and the
+// dot goes hollow, outlined in the old status colour:  ( ○ Studying )
+// The change fades over ~250 ms (CSS-style transitions, like MyStatusCard), no bounce.
 
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -24,11 +28,19 @@ const PULSING: StatusKey[] = ['home', 'hang'];
 
 const DOT_SIZE = 7;
 const PULSE_MS = 2000; // one full cycle, including the rest at the end
+const DOT_RING = 1.5; // outline width of the dot (only visible once it's hollow)
+const FADE = { transitionDuration: 250, transitionTimingFunction: 'ease-out' } as const;
+const grey = statusColors.out;
 
-export function StatusPill({ status }: { status: StatusKey }) {
+type Props = {
+  status: StatusKey;
+  expired?: boolean;
+};
+
+export function StatusPill({ status, expired = false }: Props) {
   const c = statusColors[status];
   const reduceMotion = useReducedMotion(); // respect the phone's "reduce motion" setting
-  const shouldPulse = PULSING.includes(status) && !reduceMotion;
+  const shouldPulse = PULSING.includes(status) && !reduceMotion && !expired;
 
   // Goes 0 → 1 over and over. The ring's size and fade are worked out from it.
   const progress = useSharedValue(0);
@@ -49,17 +61,37 @@ export function StatusPill({ status }: { status: StatusKey }) {
   }));
 
   return (
-    <View style={[styles.pill, { backgroundColor: c.tagBg }]}>
+    <Animated.View
+      style={[
+        styles.pill,
+        { backgroundColor: expired ? grey.tagBg : c.tagBg, transitionProperty: 'backgroundColor', ...FADE },
+      ]}
+    >
       <View style={styles.dotHolder}>
         {shouldPulse && (
           <Animated.View style={[styles.dot, styles.ring, { backgroundColor: c.dot }, ringStyle]} />
         )}
-        <View style={[styles.dot, { backgroundColor: c.dot }]} />
+        {/* Always outlined in the status colour; going hollow = the middle fades to the pill's grey. */}
+        <Animated.View
+          style={[
+            styles.dot,
+            styles.dotOutline,
+            {
+              borderColor: c.dot,
+              backgroundColor: expired ? grey.tagBg : c.dot,
+              transitionProperty: ['backgroundColor', 'borderColor'],
+              ...FADE,
+            },
+          ]}
+        />
       </View>
-      <Text style={[styles.label, { color: c.tagText }]} numberOfLines={1}>
+      <Animated.Text
+        style={[styles.label, { color: expired ? grey.tagText : c.tagText, transitionProperty: 'color', ...FADE }]}
+        numberOfLines={1}
+      >
         {statusLabels[status]}
-      </Text>
-    </View>
+      </Animated.Text>
+    </Animated.View>
   );
 }
 
@@ -80,6 +112,9 @@ const styles = StyleSheet.create({
     width: DOT_SIZE,
     height: DOT_SIZE,
     borderRadius: radius.pill,
+  },
+  dotOutline: {
+    borderWidth: DOT_RING,
   },
   ring: {
     position: 'absolute',

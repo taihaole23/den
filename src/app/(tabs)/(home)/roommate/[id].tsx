@@ -1,5 +1,8 @@
 // Roommate detail: who they are, what they're up to, and when they're free.
-// Opens when you tap a roommate on Home, e.g. /roommate/jordan.
+// Opens when you tap a roommate on Home, e.g. /roommate/<their account id>.
+// The person and their status are real (useSuite().members). The schedule and week grid
+// are still fake and only exist for the old pretend roommates, so for now real people
+// show no schedule (they get their own table later).
 //
 // The avatar "flies" from the row you tapped into the big avatar up top.
 // Reanimated's real shared element transitions are switched off by default in
@@ -43,9 +46,14 @@ import { TomorrowCard } from '../../../../components/roommate/TomorrowCard';
 import { WeekGrid } from '../../../../components/roommate/WeekGrid';
 import { statusLabels } from '../../../../components/statusIcons';
 import { Toast, useToast } from '../../../../components/Toast';
-import { getRoommate, getSchedule } from '../../../../data/mock';
-import type { Person, Schedule } from '../../../../data/mock';
+import { getSchedule } from '../../../../data/mock';
+import type { Schedule } from '../../../../data/mock';
+import type { Member } from '../../../../lib/members';
 import { nudgeCopy, planSoonToast } from '../../../../lib/roommateCopy';
+import { describeStatus } from '../../../../lib/statusCopy';
+import type { StatusView } from '../../../../lib/statusCopy';
+import { useNow } from '../../../../lib/useNow';
+import { useSuite } from '../../../../state/Suite';
 import { avatarColors, colors, fonts, motion, radius, shadow, space, statusColors, type } from '../../../../theme';
 
 const AVATAR_SIZE = 68;
@@ -72,7 +80,9 @@ function parseFrom(params: { fromX?: string; fromY?: string; fromSize?: string }
 export default function RoommateScreen() {
   const params = useLocalSearchParams<{ id: string; fromX?: string; fromY?: string; fromSize?: string }>();
   const router = useRouter();
-  const person = getRoommate(params.id);
+  const { members, membersFailed } = useSuite();
+  const now = useNow();
+  const person = members?.find((m) => m.id === params.id);
 
   // Back to Home. If there's nothing to go back to (e.g. the page was
   // refreshed in a browser), go Home instead.
@@ -81,6 +91,7 @@ export default function RoommateScreen() {
     else router.replace('/');
   }, [router]);
 
+  if (!person && members === null && !membersFailed) return null; // still loading (only on a first-ever open)
   if (!person) {
     return (
       <PlaceholderScreen title="no one here." note="That roommate isn't in your suite." onClose={goBack} />
@@ -90,6 +101,7 @@ export default function RoommateScreen() {
   return (
     <RoommateDetail
       person={person}
+      view={describeStatus(person.status, now)}
       schedule={getSchedule(person.id)}
       from={parseFrom(params)}
       onBack={goBack}
@@ -98,21 +110,25 @@ export default function RoommateScreen() {
 }
 
 type DetailProps = {
-  person: Person;
+  person: Pick<Member, 'id' | 'name' | 'color'>;
+  view: StatusView; // what their status means right now
   schedule: Schedule | undefined;
   from: Point | null; // where the row's avatar was, for the flight
   onBack: () => void;
 };
 
-function RoommateDetail({ person, schedule, from, onBack }: DetailProps) {
+function RoommateDetail({ person, view, schedule, from, onBack }: DetailProps) {
   const insets = useSafeAreaInsets();
   const islandClearance = useIslandClearance();
   const toast = useToast();
   const reduceMotion = useReducedMotion();
 
   const avatar = avatarColors[person.color];
-  const status = statusColors[person.status];
-  const nudge = nudgeCopy[person.status];
+  // Run out, or none yet? Neutral greys, and a plain "Say hi" instead of "Nudge when awake".
+  const current = view.kind === 'current' ? view.key : null;
+  const status = statusColors[current ?? 'out'];
+  const nudge = nudgeCopy[current ?? 'home'];
+  const statusLine = current ? `${statusLabels[current]} · ${view.line}` : view.line;
 
   // ─── The avatar flight ───
   // Decided once, when the screen opens.
@@ -270,7 +286,7 @@ function RoommateDetail({ person, schedule, from, onBack }: DetailProps) {
 
   const handleInvite = () => toast.show(planSoonToast);
 
-  const initial = person.name.charAt(0);
+  const initial = Array.from(person.name)[0]?.toUpperCase() ?? '?'; // Array.from keeps emoji whole
 
   return (
     <View style={styles.screen}>
@@ -318,7 +334,7 @@ function RoommateDetail({ person, schedule, from, onBack }: DetailProps) {
             </Text>
             <View style={[styles.statusPill, { backgroundColor: status.tagBg }]}>
               <Text style={[styles.statusText, { color: status.tagText }]} numberOfLines={1}>
-                {statusLabels[person.status]} · {person.note}
+                {statusLine}
               </Text>
             </View>
           </Animated.View>
