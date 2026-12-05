@@ -1,0 +1,110 @@
+// MY status in the Supabase `statuses` table (one row per person, overwritten on each change).
+//
+//   fetchMyStatus()              → my saved status, or null if I've never set one
+//   saveMyStatus(key, endsAt)    → saves it, and hands back the row exactly as the database
+//                                  stored it (including the server's own `updated_at`)
+//   readCachedStatus(userId)     → the copy kept on this device, so Home shows the right
+//                                  status the instant the app opens
+//   endsAtFor(duration)          → when a picked duration runs out
+//
+// Why the row comes back from the server: `updated_at` ("since 8:40 pm") is stamped by the
+// database itself (a trigger in supabase/migrations/0001_init.sql; the app isn't even allowed
+// to write it). So the time everyone sees comes from one clock, not each person's phone.
+//
+// Like profile.ts, everything returns a plain result, never a raw Supabase error.
+// The database's security rules only let me read and write MY OWN row.
+
+import type { PostgrestError } from '@supabase/supabase-js';
+
+import { supabase } from './supabase';
+import { readCache, writeCache } from './deviceCache';
+import type { SavedStatus } from './members';
+import type { DurationKey } from './statusCopy';
+import type { StatusKey } from '../theme';
+
+export type StatusProblem = 'signedOut' | 'offline' | 'unknown';
+
+export type StatusFetchResult = { ok: true; status: SavedStatus | null } | { ok: false; reason: StatusProblem };
+export type StatusSaveResult = { ok: true; status: SavedStatus } | { ok: false; reason: StatusProblem };
+
+const CACHE_KEY = 'den.myStatus';
+
+export const readCachedStatus = (userId: string) => readCache<SavedStatus>(CACHE_KEY, userId);
+
+// Who's signed in, read from the session saved on this device (no network needed).
+async function myId(): Promise<string | null> {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.user.id ?? null;
+}
+
+// supabase-js reports "couldn't reach the server at all" as status 0.
+function problemFrom(error: PostgrestError, status: number, what: string): StatusProblem {
+  if (status === 0) return 'offline';
+  if (__DEV__) console.warn(`[den] ${what} failed:`, error.code, error.message);
+  return 'unknown';
+}
+
+// A row as the database sends it → the shape the app uses.
+type StatusRow = { status: string; ends_at: string | null; note: string | null; updated_at: string };
+const fromRow = (row: StatusRow): SavedStatus => ({
+  key: row.status as StatusKey,
+  endsAt: row.ends_at,
+  note: row.note,
+  updatedAt: row.updated_at,
+});
+
+export async function fetchMyStatus(): Promise<StatusFetchResult> {
+  const id = await myId();
+  if (!id) return { ok: false, reason: 'signedOut' };
+
+  const { data, error, status } = await supabase
+    .from('statuses')
+    .select('status, ends_at, note, updated_at')
+    .eq('user_id', id)
+    .maybeSingle(); // "one row or none": none = never set a status
+
+  if (error) return { ok: false, reason: problemFrom(error, status, 'fetchMyStatus') };
+  const saved = data ? fromRow(data) : null;
+  await writeCache(CACHE_KEY, id, saved);
+  return { ok: true, status: saved };
+}
+
+export async function saveMyStatus(key: StatusKey, endsAt: string | null): Promise<StatusSaveResult> {
+  const id = await myId();
+  if (!id) return { ok: false, reason: 'signedOut' };
+
+  // "Upsert": add my row the first time, overwrite it every time after.
+  // note: null for now; the line under the status ("until 11:00 pm", "since 8:40 pm")
+  // is worked out from the times, so it's right in every roommate's time zone.
+  const { data, error, status } = await supabase
+    .from('statuses')
+    .upsert({ user_id: id, status: key, ends_at: endsAt, note: null })
+    .select('status, ends_at, note, updated_at') // send back what was actually saved
+    .single();
+
+  if (error) return { ok: false, reason: problemFrom(error, status, 'saveMyStatus') };
+  const saved = fromRow(data);
+  await writeCache(CACHE_KEY, id, saved);
+  return { ok: true, status: saved };
+}
+
+// When a duration runs out, as ISO text for the database. null = no end time.
+//   30 min / 1 hour → that long from now
+//   Tonight         → the next 9:00 am (at 2 am that's 9 am today; at 11 pm, tomorrow)
+//   Custom          → no end time yet (there's no time picker); it runs out after 12 hours
+export function endsAtFor(duration: DurationKey, now = new Date()): string | null {
+  switch (duration) {
+    case '30m':
+      return new Date(now.getTime() + 30 * 60_000).toISOString();
+    case '1h':
+      return new Date(now.getTime() + 60 * 60_000).toISOString();
+    case 'tonight': {
+      const nineAm = new Date(now);
+      nineAm.setHours(9, 0, 0, 0);
+      if (nineAm <= now) nineAm.setDate(nineAm.getDate() + 1);
+      return nineAm.toISOString();
+    }
+    case 'custom':
+      return null;
+  }
+}

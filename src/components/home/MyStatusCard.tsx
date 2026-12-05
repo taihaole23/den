@@ -11,26 +11,34 @@
 //
 // When my status changes, the circle fades to the new colour and the words
 // swap with a little fade instead of snapping.
+//
+// Never set a status? Grey circle with a dashed ring: "Maya, what's up? / no status yet".
 
 import { StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { CircleDashed } from 'lucide-react-native';
 
 import type { Person } from '../../data/mock';
-import { statusPhrases } from '../../lib/statusCopy';
+import { noStatusCopy, statusPhrases } from '../../lib/statusCopy';
+import type { StatusView } from '../../lib/statusCopy';
 import { avatarColors, colors, fonts, radius, shadow, space, statusColors, touchTarget } from '../../theme';
 import { PressableScale } from '../PressableScale';
 import { statusIcons } from '../statusIcons';
 import { SwapText } from '../SwapText';
 
 type Props = {
-  me: Person;
+  me: Person; // name + colour
+  view: StatusView; // my status, and what it means right now
   onChange: () => void;
 };
 
-export function MyStatusCard({ me, onChange }: Props) {
-  const c = statusColors[me.status];
-  const Icon = statusIcons[me.status];
-  const phrase = statusPhrases[me.status];
+export function MyStatusCard({ me, view, onChange }: Props) {
+  const none = view.kind === 'none';
+  const c = statusColors[none ? 'out' : view.key];
+  const Icon = none ? CircleDashed : statusIcons[view.key];
+  const lead = none ? noStatusCopy.lead(me.name) : `${me.name}, ${statusPhrases[view.key].you}`;
+  const word = none ? noStatusCopy.word : statusPhrases[view.key].word;
+  const line = none ? noStatusCopy.line : view.line;
   const avatar = avatarColors[me.color];
   const initial = Array.from(me.name)[0]?.toUpperCase() ?? '?'; // Array.from keeps emoji whole
 
@@ -58,9 +66,9 @@ export function MyStatusCard({ me, onChange }: Props) {
       </Animated.View>
 
       <View style={styles.text}>
-        <SwapText style={styles.small} numberOfLines={1}>{`${me.name}, ${phrase.you}`}</SwapText>
-        <SwapText style={styles.status} numberOfLines={1}>{phrase.word}</SwapText>
-        <SwapText style={styles.small} numberOfLines={1}>{me.note}</SwapText>
+        <SwapText style={styles.small} numberOfLines={1}>{lead}</SwapText>
+        <SwapText style={styles.status} numberOfLines={1}>{word}</SwapText>
+        <SwapText style={styles.small} numberOfLines={1}>{line}</SwapText>
       </View>
 
       <PressableScale

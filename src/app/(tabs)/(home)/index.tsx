@@ -1,7 +1,7 @@
 // Home: "who's home." — everyone's status at a glance.
 //
 // The roommates are real (useSuite().members, loaded from Supabase; see src/state/Suite.tsx).
-// My own card is still the pretend status from MyStatus.tsx until Step 8.
+// My own card is real too (useMyStatus(), saved to Supabase; see src/state/MyStatus.tsx).
 //
 // What the roommates section shows:
 //   first load, nothing saved yet   → shimmer rows
@@ -56,7 +56,7 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const islandClearance = useIslandClearance();
-  const { me } = useMyStatus(); // shared, so it updates after "Update status"
+  const { me, myView } = useMyStatus(); // shared, so it updates the moment "Update status" is tapped
   const { userId } = useSession();
   const { suite, members, membersFailed, refreshMembers } = useSuite();
   const { requestInputFocus } = useShoppingList();
@@ -221,7 +221,7 @@ export default function HomeScreen() {
         )}
 
         <Animated.View entering={enter(120)}>
-          <MyStatusCard me={me} onChange={openStatus} />
+          <MyStatusCard me={me} view={myView} onChange={openStatus} />
         </Animated.View>
 
         {/* Roommates heading + headcount */}

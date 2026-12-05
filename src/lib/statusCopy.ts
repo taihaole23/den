@@ -44,21 +44,22 @@ export const durations: { key: DurationKey; chip: string; lead: string; word: st
 
 export const durationInfo = (key: DurationKey) => durations.find((d) => d.key === key) ?? durations[1];
 
-// The small line under my status on the home card, e.g. "until 10:42 pm".
-export function noteFor(duration: DurationKey, now = new Date()): string {
-  switch (duration) {
-    case '30m':
-      return `until ${formatTime(addMinutes(now, 30))}`;
-    case '1h':
-      return `until ${formatTime(addMinutes(now, 60))}`;
-    case 'tonight':
-      return 'for the night';
-    case 'custom':
-      return 'for a while';
-  }
-}
+// ─── My card, before I've ever set a status ─────────────────────────────────
+export const noStatusCopy = {
+  lead: (name: string) => `${name}, what's up?`,
+  word: 'no status yet',
+  line: 'tap change to set one',
+};
 
-const addMinutes = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60_000);
+// ─── Saving my status didn't work ───────────────────────────────────────────
+// The toast after a failed save. `kept` is what's back on screen now.
+export function saveFailedLine(kept: StatusView, reason: 'signedOut' | 'offline' | 'unknown'): string {
+  const start = reason === 'offline' ? "couldn't reach den." : "that didn't save.";
+  if (kept.kind !== 'current') return `${start} try again in a sec.`;
+  // "you're still studying" / "you've still got guests over"
+  const still = kept.key === 'guests' ? "you've still got" : "you're still";
+  return `${start} ${still} ${statusPhrases[kept.key].word}.`;
+}
 
 // ─── A roommate's status, right now ─────────────────────────────────────────
 // Statuses are never deleted from the database, so the app decides when one is

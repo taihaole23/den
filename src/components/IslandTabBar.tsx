@@ -23,7 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
-import { House, MapPin, ShoppingBag, SlidersHorizontal } from 'lucide-react-native';
+import { CircleDashed, House, MapPin, ShoppingBag, SlidersHorizontal } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 
 import { scheduleOnRN } from 'react-native-worklets';
@@ -198,18 +198,20 @@ function TabButton({ label, Icon, focused, onPress }: TabButtonProps) {
 // ─── The black centre button showing MY status. ─────────────────────────────
 // When my status changes it squishes, swaps its icon and dot while small,
 // then pops back up: a little "got it!".
+// No status yet? A dashed circle and no dot.
 function CentreButton({ onPress }: { onPress: () => void }) {
-  const { me } = useMyStatus();
+  const { myView } = useMyStatus();
   const scale = useSharedValue(1);
+  const target: StatusKey | null = myView.kind === 'none' ? null : myView.key; // null = no status yet
 
-  // The status the button is showing. It trails `me.status` by a moment so the
+  // The status the button is showing. It trails `target` by a moment so the
   // icon can swap in the middle of the bounce rather than before it.
-  const [shown, setShown] = useState<StatusKey>(me.status);
-  const StatusIcon = statusIcons[shown];
+  const [shown, setShown] = useState<StatusKey | null>(target);
+  const StatusIcon = shown ? statusIcons[shown] : CircleDashed;
 
   useEffect(() => {
-    if (me.status === shown) return;
-    const next = me.status;
+    if (target === shown) return;
+    const next = target;
 
     const swapAndPop = () => {
       setShown(next);
@@ -228,7 +230,7 @@ function CentreButton({ onPress }: { onPress: () => void }) {
         if (finished) scheduleOnRN(swapAndPop);
       }),
     );
-  }, [me.status, shown, scale]);
+  }, [target, shown, scale]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -246,12 +248,12 @@ function CentreButton({ onPress }: { onPress: () => void }) {
         scale.set(withTiming(1, settle));
       }}
       accessibilityRole="button"
-      accessibilityLabel={`Your status: ${statusLabels[me.status]}. Tap to change.`}
+      accessibilityLabel={target ? `Your status: ${statusLabels[target]}. Tap to change.` : 'No status yet. Tap to set one.'}
     >
       <Animated.View style={[styles.centreRing, animatedStyle]}>
         <View style={styles.centreButton}>
           <StatusIcon size={28} color={colors.onPrimary} strokeWidth={2} />
-          <View style={[styles.statusDot, { backgroundColor: statusColors[shown].dot }]} />
+          {shown && <View style={[styles.statusDot, { backgroundColor: statusColors[shown].dot }]} />}
         </View>
       </Animated.View>
     </Pressable>

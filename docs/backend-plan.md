@@ -17,7 +17,7 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 7 | Real Home screen | ✅ done |
 | 7b | Leave suite (Settings) | ✅ done |
 | 7c | Dev "Pretend I'm offline" switch (error testing) | ✅ done |
-| 8 | Real status changes | not started |
+| 8 | Real status changes (optimistic save, rollback + toast, server time) | ✅ built, needs your test |
 | 8b | Expired-status look | roommate rows done in Step 7; my card + island left |
 | 9 | Real shopping list | not started |
 | 10 | Live updates (Realtime) | not started |

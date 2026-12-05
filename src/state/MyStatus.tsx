@@ -15,17 +15,33 @@
 //     you never see a placeholder name.
 //   - Signing out (or a different person signing in) starts over from blank.
 //   - updateProfile() saves it, and only changes what Home shows if the save worked.
-// My status is still pretend (Step 8 makes it real). Screens won't need to change.
+//
+// My status is real too: it lives in the `statuses` table (src/lib/status.ts).
+//   - It loads the same way as my profile: the device copy first, then the database.
+//   - updateMyStatus() is "optimistic": the new status goes on screen straight away
+//     (as `pending`), and the save happens in the background.
+//       save worked  → pending is swapped for the row the server sent back, so the
+//                      "since 8:40 pm" time is the server's, not this phone's
+//       save failed  → pending is dropped, so my card and the centre button animate back
+//                      to what I had, with an error buzz and a toast (shown by the tabs,
+//                      src/app/(tabs)/_layout.tsx, since the status sheet has closed by then)
+//   - Change it twice quickly and the saves race. Each save gets a number, and only the
+//     newest one decides what's on screen.
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import * as Haptics from 'expo-haptics';
 
+import { useToast } from '../components/Toast';
 import { me as initialMe } from '../data/mock';
 import type { Person } from '../data/mock';
+import type { SavedStatus } from '../lib/members';
 import { fetchMyProfile, readCachedProfile, saveMyProfile } from '../lib/profile';
 import type { Profile, SaveResult } from '../lib/profile';
-import { noteFor } from '../lib/statusCopy';
-import type { DurationKey } from '../lib/statusCopy';
+import { endsAtFor, fetchMyStatus, readCachedStatus, saveMyStatus } from '../lib/status';
+import { describeStatus, saveFailedLine } from '../lib/statusCopy';
+import type { DurationKey, StatusView } from '../lib/statusCopy';
+import { useNow } from '../lib/useNow';
 import type { StatusKey } from '../theme';
 import { useSession } from './Session';
 
@@ -36,19 +52,28 @@ type StatusUpdate = {
 };
 
 type MyStatusState = {
-  me: Person;
+  me: Person; // my name + colour (+ status key and line, for screens that just want those)
+  myStatus: SavedStatus | null; // what's on screen: pending if a save is on its way, else the saved one
+  myView: StatusView; // what it means right now: current / expired / none (see describeStatus)
   savedProfile: Profile | null; // what's in the database (null = none, or not checked yet)
   profileChecked: boolean; // have we looked yet, for whoever is signed in now?
   duration: DurationKey; // remembered so the picker opens on what I chose last time
   letSuiteKnow: boolean;
   updateMyStatus: (update: StatusUpdate) => void;
   updateProfile: (update: Profile) => Promise<SaveResult>; // name + colour, from onboarding
+  statusToast: ReturnType<typeof useToast>['current']; // "couldn't reach den…", drawn by the tabs
+  hideStatusToast: () => void;
 };
+
+// Whose it is, so a different person signing in never sees it (same idea as `found` below).
+type StatusFound = { userId: string; status: SavedStatus | null };
+type Pending = { userId: string; saveId: number; status: SavedStatus };
+
+const isNewer = (a: SavedStatus, b: SavedStatus) => new Date(a.updatedAt) > new Date(b.updatedAt);
 
 const MyStatusContext = createContext<MyStatusState | null>(null);
 
 export function MyStatusProvider({ children }: { children: ReactNode }) {
-  const [myStatus, setMyStatus] = useState<Person>(initialMe); // status + note (name/colour come from the profile)
   const [duration, setDuration] = useState<DurationKey>('1h');
   const [letSuiteKnow, setLetSuiteKnow] = useState(true);
   const { userId } = useSession();
@@ -60,13 +85,61 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
   const savedProfile = mine ? found.profile : null;
   const profileChecked = !userId || mine;
 
-  // What the app draws for me: my status, with my real name and colour once we have them.
-  const me: Person = savedProfile ? { ...myStatus, name: savedProfile.name, color: savedProfile.color } : myStatus;
+  // ─── My status ───
+  const [statusFound, setStatusFound] = useState<StatusFound | null>(null); // last thing the database told us
+  const [pending, setPending] = useState<Pending | null>(null); // shown while a save is on its way
+  const lastSaveId = useRef(0);
+  const toast = useToast();
+  const now = useNow(); // ticks once a minute, so my status can run out on its own
+
+  const saved = statusFound?.userId === userId ? statusFound.status : null;
+  const myStatus = pending?.userId === userId ? pending.status : saved;
+  const myView = describeStatus(myStatus, now);
+
+  // What the app draws for me: my real name and colour once we have them, plus my status.
+  const me: Person = {
+    ...initialMe,
+    ...(savedProfile ?? {}),
+    status: myStatus?.key ?? 'home', // ('home' is only a stand-in: check myView.kind for "none")
+    note: myView.line,
+  };
 
   const updateMyStatus = ({ status, duration, letSuiteKnow }: StatusUpdate) => {
-    setMyStatus((prev) => ({ ...prev, status, note: noteFor(duration) }));
     setDuration(duration);
-    setLetSuiteKnow(letSuiteKnow); // does nothing yet: no backend to ping roommates with
+    setLetSuiteKnow(letSuiteKnow); // does nothing yet: pings come later
+    saveStatus(status, endsAtFor(duration));
+  };
+
+  const saveStatus = async (key: StatusKey, endsAt: string | null) => {
+    if (!userId) return;
+    const forUser = userId;
+    const kept = describeStatus(saved, new Date()); // what goes back on screen if this fails
+    lastSaveId.current += 1;
+    const saveId = lastSaveId.current;
+
+    // 1. On screen right away. (This phone's time stands in until the server's comes back.)
+    setPending({ userId: forUser, saveId, status: { key, endsAt, note: null, updatedAt: new Date().toISOString() } });
+
+    // 2. Save in the background.
+    const result = await saveMyStatus(key, endsAt);
+
+    // 3. Worked? Remember the server's copy, unless an even newer one has already arrived.
+    if (result.ok) {
+      setStatusFound((prev) =>
+        prev?.userId === forUser && prev.status && isNewer(prev.status, result.status)
+          ? prev
+          : { userId: forUser, status: result.status }
+      );
+    }
+
+    // A newer change was made while this one was saving? That one decides what shows.
+    if (lastSaveId.current !== saveId) return;
+    setPending(null); // worked → the server's copy shows. Failed → back to what I had.
+
+    if (!result.ok) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+      toast.show(saveFailedLine(kept, result.reason));
+    }
   };
 
   const updateProfile = async ({ name, color }: Profile) => {
@@ -98,9 +171,48 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
     };
   }, [userId]);
 
+  // Same again for my status: device copy first, then the database.
+  useEffect(() => {
+    if (!userId) return;
+    let current = true;
+
+    readCachedStatus(userId).then((cached) => {
+      if (!current) return;
+      if (cached) setStatusFound({ userId, status: cached });
+      fetchMyStatus().then((result) => {
+        if (!current) return;
+        if (result.ok) {
+          // Unless a save I just made is newer than what this fetch saw.
+          setStatusFound((prev) =>
+            prev?.userId === userId && prev.status && result.status && isNewer(prev.status, result.status)
+              ? prev
+              : { userId, status: result.status }
+          );
+        }
+        // Failed (offline)? Keep the device copy, if there was one.
+      });
+    });
+
+    return () => {
+      current = false;
+    };
+  }, [userId]);
+
   return (
     <MyStatusContext
-      value={{ me, savedProfile, profileChecked, duration, letSuiteKnow, updateMyStatus, updateProfile }}
+      value={{
+        me,
+        myStatus,
+        myView,
+        savedProfile,
+        profileChecked,
+        duration,
+        letSuiteKnow,
+        updateMyStatus,
+        updateProfile,
+        statusToast: toast.current,
+        hideStatusToast: toast.hide,
+      }}
     >
       {children}
     </MyStatusContext>

@@ -171,8 +171,8 @@ the Home card and the centre button.
 files in `src/state/` (e.g. `updateMyStatus` also sends to the server). The
 screens won't need to change.
 
-**This has started:** `MyStatus.tsx` loads and saves your profile in Supabase, and `Suite.tsx`
-checks which suite you're in. Both reload by themselves whenever the signed-in person changes.
+**This has started:** `MyStatus.tsx` loads and saves your profile *and your status* in Supabase,
+and `Suite.tsx` checks which suite you're in. Both reload by themselves whenever the signed-in person changes.
 `updateProfile` is *async* (it waits for the server), and returns `{ ok: true }` or
 `{ ok: false, reason }`, so the screen can show a spinner and then react.
 
@@ -255,13 +255,14 @@ Things that work well:
 - **Real** suites: create one (real invite code + QR) or join one with a code
 - **Real** Home roommates: names, colours and statuses from Supabase, with pull to refresh
 - **Real** Leave suite (Settings → Account)
+- **Real** status changes: yours is saved to Supabase (roommates see it when they refresh)
 - Invite sheet (code, QR, share link)
 
 **Not yet:**
 - Map tab (placeholder)
 - Plans (dinner night, movie night)
 - Connecting the rest of the app to the backend (Supabase, see section 12). Sign-in, your
-  profile, your suite and your roommates are real; changing *your own* status and the list are still fake.
+  profile, your suite, your roommates and your own status are real; the shopping list is still fake.
 - Google sign-in (the Google button still skips straight to Profile)
 - Building an installable Android app (EAS Build)
 
@@ -436,3 +437,25 @@ restart Expo with `npx expo start -c`.
   is never drawn and `devFetch` always does a normal request.
 - Already-loaded data stays on screen (it's the copy on the device), and the sign-in session is kept,
   so turning it on doesn't sign you out.
+
+**Changing your status for real (Step 8).**
+- `src/lib/status.ts` has `fetchMyStatus()` and `saveMyStatus(status, endsAt)`. There's one row per
+  person in `statuses`, and saving overwrites it (an "upsert": add the row the first time, replace it after).
+- **When it runs out** (`endsAtFor`): 30 min / 1 hour → that long from now. Tonight → the next 9:00 am.
+  Custom → no end time (no time picker yet), so it counts as run out after 12 hours.
+- **"since 8:40 pm" is the server's time.** The database stamps `updated_at` itself (a trigger, and the
+  app isn't even allowed to write that column). Saving asks for the row back, so the app shows the
+  time the server recorded, the same one your roommates see, not your phone's clock.
+- **Instant feel ("optimistic update")** in `src/state/MyStatus.tsx`: tap Update status and your card
+  and the centre button change straight away (`pending`), while the save happens in the background.
+  - Worked → `pending` is swapped for the server's copy (usually you won't notice, except the time).
+  - Failed → `pending` is dropped, so the card and button animate back to what you had, with an error
+    buzz and a toast like "couldn't reach den. you're still studying." (`saveFailedLine` in `statusCopy.ts`).
+    The toast is drawn by `src/app/(tabs)/_layout.tsx`, above the island, because the status sheet has
+    already closed by the time a save fails.
+  - Two changes in a row? Each save gets a number, and only the newest decides what's on screen.
+- **No status yet?** Your card says "what's up? / no status yet" and the centre button shows a
+  dashed circle with no dot (`noStatusCopy` in `statusCopy.ts`).
+- A copy is kept on the device (`den.myStatus`), so your card is right the moment the app opens.
+- *Test it:* "Pretend I'm offline", then change your status: it changes, then bounces back with the toast.
+

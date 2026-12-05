@@ -31,10 +31,10 @@ export default function StatusScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const sheet = useRef<SheetHandle>(null);
-  const { me, duration: savedDuration, letSuiteKnow: savedLetSuiteKnow, updateMyStatus } = useMyStatus();
+  const { myStatus, duration: savedDuration, letSuiteKnow: savedLetSuiteKnow, updateMyStatus } = useMyStatus();
 
-  // Start from whatever I picked last time.
-  const [status, setStatus] = useState<StatusKey>(me.status);
+  // Start from whatever I picked last time (or Home, if I've never set one).
+  const [status, setStatus] = useState<StatusKey>(myStatus?.key ?? 'home');
   const [duration, setDuration] = useState<DurationKey>(savedDuration);
   const [letSuiteKnow, setLetSuiteKnow] = useState(savedLetSuiteKnow);
 
