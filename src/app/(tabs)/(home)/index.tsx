@@ -13,7 +13,7 @@
 import { useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { Easing, FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Bell, Calendar, ShoppingBag, UserPlus } from 'lucide-react-native';
@@ -51,6 +51,9 @@ const RANK: Record<StatusView['kind'], number> = { current: 0, none: 1, expired:
 
 // Fade + slide up, starting after `delay` ms.
 const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
+// When a live status change re-sorts the roommates (say someone's status ran out), rows glide
+// to their new places. Written as a bezier curve: on web, layout animations only understand those.
+const glide = LinearTransition.duration(motion.slow).easing(Easing.bezier(0.65, 0, 0.35, 1));
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -170,7 +173,7 @@ export default function HomeScreen() {
     );
   } else {
     roommatesSection = rows.map(({ person, view }, i) => (
-      <Animated.View key={person.id} entering={enter(ROWS_START + i * ROW_STAGGER)}>
+      <Animated.View key={person.id} entering={enter(ROWS_START + i * ROW_STAGGER)} layout={glide}>
         <RoommateRow person={person} view={view} onPress={(avatar) => openRoommate(person.id, avatar)} />
       </Animated.View>
     ));

@@ -2,6 +2,8 @@
 // The items are real (Supabase `shopping_items`) and live in shared state
 // (src/state/ShoppingList.tsx), so other screens can add to the list too.
 // "Added by" tags use the real people in the suite (useSuite().members).
+// Roommates' changes arrive live (src/state/LiveUpdates.tsx): new items drop in with a
+// soft glow, and items they check off tick and glide down just like mine.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentRef, ReactNode } from 'react';
@@ -55,19 +57,17 @@ const dropIn = FadeInUp.duration(motion.normal).easing(easeOutCubic);
 export default function ListScreen() {
   const insets = useSafeAreaInsets();
   const islandClearance = useIslandClearance();
-  const { deleteItem, restoreItem, refreshList, toast } = useShoppingList();
+  const { deleteItem, restoreItem, toast } = useShoppingList();
 
   // Tabs are built once at startup, so "slide in when the screen opens"
   // would only ever play off-screen. Bumping this each time the tab comes
   // into view rebuilds the content (via `key`), and its entrance plays again.
-  // Each visit also asks the database for anything roommates added meanwhile
-  // (until live updates arrive in Step 10).
+  // (No need to fetch here: roommates' changes arrive by themselves.)
   const [visit, setVisit] = useState(0);
   useFocusEffect(
     useCallback(() => {
       setVisit((n) => n + 1);
-      refreshList();
-    }, [refreshList]),
+    }, []),
   );
 
   const handleDelete = (id: string) => {
@@ -99,7 +99,8 @@ export default function ListScreen() {
 
 // ─── Everything that scrolls ─────────────────────────────────────────────────
 function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
-  const { items, loaded, loadFailed, addItem, toggleItem, consumeInputFocus } = useShoppingList();
+  const { items, loaded, loadFailed, addItem, toggleItem, consumeInputFocus, fresh, checkingFromAfar } =
+    useShoppingList();
   const { me } = useMyProfile();
   const { userId } = useSession();
   const { members } = useSuite();
@@ -194,7 +195,14 @@ function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
   for (const item of need) {
     pushRow(
       item.id,
-      <ListItemRow item={item} person={personFor(item.addedBy)} onToggle={toggleItem} onDelete={onDelete} />,
+      <ListItemRow
+        item={item}
+        person={personFor(item.addedBy)}
+        onToggle={toggleItem}
+        onDelete={onDelete}
+        highlight={fresh.has(item.id)}
+        checkingFromAfar={checkingFromAfar.has(item.id)}
+      />,
       slot++,
     );
   }
@@ -205,7 +213,14 @@ function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
   for (const item of got) {
     pushRow(
       item.id,
-      <ListItemRow item={item} person={personFor(item.addedBy)} onToggle={toggleItem} onDelete={onDelete} />,
+      <ListItemRow
+        item={item}
+        person={personFor(item.addedBy)}
+        onToggle={toggleItem}
+        onDelete={onDelete}
+        highlight={fresh.has(item.id)}
+        checkingFromAfar={checkingFromAfar.has(item.id)}
+      />,
       slot++,
     );
   }

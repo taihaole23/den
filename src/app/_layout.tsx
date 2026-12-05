@@ -15,6 +15,7 @@ import {
 } from '@expo-google-fonts/figtree';
 
 import { FakeOfflineBadge } from '../components/FakeOfflineBadge';
+import { LiveUpdates } from '../state/LiveUpdates';
 import { MyStatusProvider } from '../state/MyStatus';
 import { SessionProvider } from '../state/Session';
 import { ShoppingListProvider } from '../state/ShoppingList';
@@ -41,6 +42,8 @@ export default function RootLayout() {
         <SuiteProvider>
           <MyStatusProvider>
             <ShoppingListProvider>
+              {/* Draws nothing: keeps all of the above in step with roommates' changes (Realtime). */}
+              <LiveUpdates />
               <Stack
                 screenOptions={{
                   headerShown: false,

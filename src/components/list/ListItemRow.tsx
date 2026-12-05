@@ -12,6 +12,12 @@
 // Swipe left to delete: a peach strip with a bin shows underneath. Past the
 // line (or with a quick flick) the row slides off and is deleted.
 //
+// Roommates' changes (live updates, src/state/ShoppingList.tsx):
+//   checkingFromAfar → someone else checked it off: the same check-off plays (no buzz:
+//                      it wasn't my finger), then the list moves it down CHECK_HOLD later
+//   highlight        → it just arrived from someone else: the card starts tinted in the
+//                      colour of whoever added it, then softly fades to white
+//
 // Tap and swipe both use Gesture Handler, so they can share the finger:
 // whichever one recognises its gesture first wins.
 
@@ -45,7 +51,9 @@ import type { AvatarColorKey } from '../../theme';
 
 const CIRCLE = 26;
 const TICK = 16; // size of the check icon inside the circle
-const CHECK_HOLD = 450; // ms the checked row stays put (so you see it) before it moves down
+export const CHECK_HOLD = 450; // ms the checked row stays put (so you see it) before it moves down
+const GLOW_WAIT = 350; // ms a new arrival stays fully tinted (while it drops in)
+const GLOW_FADE = 1100; // ms for the tint to fade to white
 const DELETE_AT = 90; // px: swipe further than this and letting go deletes
 const FLICK = -800; // px/s: a fast leftward flick deletes even if it's short
 
@@ -59,18 +67,20 @@ const tick = () => {
 type Props = {
   item: ListItem;
   person: { name: string; color: AvatarColorKey }; // who added it
-  onToggle: (id: string) => void;
+  onToggle: (id: string, done: boolean) => void;
   onDelete: (id: string) => void;
+  checkingFromAfar?: boolean;
+  highlight?: boolean;
 };
 
-export function ListItemRow({ item, person, onToggle, onDelete }: Props) {
+export function ListItemRow({ item, person, onToggle, onDelete, checkingFromAfar = false, highlight = false }: Props) {
   const tag = avatarColors[person.color];
 
   // ─── Checked or not ───
   // `checking` covers the moment between the tap and the move down: the row
   // already looks checked, but the list hasn't moved it yet.
   const [checking, setChecking] = useState(false);
-  const checked = item.done || checking;
+  const checked = item.done || checking || checkingFromAfar;
   const holdTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // If the row disappears mid-check (e.g. you switch tabs), finish the job.
@@ -87,14 +97,14 @@ export function ListItemRow({ item, person, onToggle, onDelete }: Props) {
     if (checking) return; // already on its way down
     tick();
     if (item.done) {
-      onToggle(item.id); // uncheck: move straight back up
+      onToggle(item.id, false); // uncheck: move straight back up
       return;
     }
     setChecking(true);
     const commit = () => {
       pendingToggle.current = null;
       setChecking(false);
-      onToggle(item.id);
+      onToggle(item.id, true);
     };
     pendingToggle.current = commit;
     holdTimer.current = setTimeout(commit, CHECK_HOLD);
@@ -145,6 +155,14 @@ export function ListItemRow({ item, person, onToggle, onDelete }: Props) {
   // A window that widens from the left, uncovering the check bit by bit.
   const drawStyle = useAnimatedStyle(() => ({ width: draw.value * TICK }));
   const strikeStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: strike.value }] }));
+
+  // ─── Just arrived from a roommate: a soft tint that fades away ───
+  const glow = useSharedValue(highlight ? 1 : 0);
+  useEffect(() => {
+    if (!highlight) return;
+    glow.set(withSequence(withTiming(1, { duration: 0 }), withDelay(GLOW_WAIT, withTiming(0, ease(GLOW_FADE)))));
+  }, [highlight, glow]);
+  const glowStyle = useAnimatedStyle(() => ({ opacity: glow.value }));
   const cardStyle = useAnimatedStyle(() => ({ opacity: 1 - fade.value }));
   const nameStyle = useAnimatedStyle(() => ({
     color: interpolateColor(fade.value, [0, 1], [colors.text, colors.textMuted]),
@@ -233,8 +251,11 @@ export function ListItemRow({ item, person, onToggle, onDelete }: Props) {
             if (e.nativeEvent.actionName === 'delete') onDelete(item.id);
           }}
         >
-          {/* The white card, as its own layer so it can fade away (shadow too) */}
-          <Animated.View style={[styles.card, cardStyle]} />
+          {/* The white card, as its own layer so it can fade away (shadow too).
+              The tint sits inside it, so checking the item off fades that too. */}
+          <Animated.View style={[styles.card, cardStyle]}>
+            <Animated.View style={[styles.glow, { backgroundColor: tag.bg }, glowStyle]} />
+          </Animated.View>
 
           <Animated.View style={[styles.circle, circleStyle]}>
             <Animated.View style={[styles.tickWindow, drawStyle]}>
@@ -286,6 +307,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     backgroundColor: colors.card,
     ...shadow.card,
+  },
+  glow: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: radius.card,
   },
   circle: {
     width: CIRCLE,

@@ -47,10 +47,25 @@ export async function readCachedMembers(userId: string, suiteId: string): Promis
   return cached?.suiteId === suiteId ? cached.members : null;
 }
 
+// Live updates change a member's status between fetches, so they save the copy too.
+export const writeCachedMembers = (userId: string, suiteId: string, members: Member[]) =>
+  writeCache<CachedMembers>(CACHE_KEY, userId, { suiteId, members });
+
+// A `statuses` row → the shape the app uses. (Also used for live updates.)
+export const statusFromRow = (row: StatusRow): SavedStatus => ({
+  key: row.status as StatusKey,
+  endsAt: row.ends_at,
+  note: row.note,
+  updatedAt: row.updated_at,
+});
+
+// Is status `a` newer than `b`? (Compared as real times: the formats can differ.)
+export const isNewerStatus = (a: SavedStatus, b: SavedStatus) => Date.parse(a.updatedAt) > Date.parse(b.updatedAt);
+
 // The rows as they come back from each table.
 type MemberRow = { user_id: string; role: 'owner' | 'member'; joined_at: string };
 type ProfileRow = { id: string; name: string; color: string };
-type StatusRow = { user_id: string; status: string; ends_at: string | null; note: string | null; updated_at: string };
+export type StatusRow = { user_id: string; status: string; ends_at: string | null; note: string | null; updated_at: string };
 
 export async function fetchSuiteMembers(suiteId: string): Promise<MembersFetchResult> {
   const { data: auth } = await supabase.auth.getSession(); // read from the device, no network
@@ -92,12 +107,10 @@ export async function fetchSuiteMembers(suiteId: string): Promise<MembersFetchRe
       color: profile.color as AvatarColorKey,
       role: row.role,
       joinedAt: row.joined_at,
-      status: status
-        ? { key: status.status as StatusKey, endsAt: status.ends_at, note: status.note, updatedAt: status.updated_at }
-        : null,
+      status: status ? statusFromRow(status) : null,
     });
   }
 
-  await writeCache<CachedMembers>(CACHE_KEY, userId, { suiteId, members: list });
+  await writeCachedMembers(userId, suiteId, list);
   return { ok: true, members: list };
 }

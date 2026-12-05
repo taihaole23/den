@@ -18,12 +18,16 @@
 // `members` loads the same way, each time the suite changes: the device copy first (so Home
 // draws instantly), then the database. It's null only until the very first load has something
 // to show, which is when Home shows its shimmer rows.
+//
+// Live updates (src/state/LiveUpdates.tsx) call applyLiveStatus() when a roommate's status
+// changes: just that person's status is swapped, so their pill morphs in place. Someone we
+// don't know yet (they've just joined) → the members are fetched again.
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Suite } from '../data/mock';
-import { fetchSuiteMembers, readCachedMembers } from '../lib/members';
+import { fetchSuiteMembers, isNewerStatus, readCachedMembers, statusFromRow, writeCachedMembers } from '../lib/members';
 import type { Member } from '../lib/members';
 import {
   createSuite as createOnServer,
@@ -33,6 +37,7 @@ import {
   readCachedSuite,
 } from '../lib/suite';
 import type { LeaveResult, MySuite, SuiteActionResult } from '../lib/suite';
+import type { LiveStatusRow } from '../lib/realtime';
 import { useSession } from './Session';
 
 // What screens draw if there's no suite. They're only shown once you're in one,
@@ -49,6 +54,7 @@ type SuiteState = {
   createSuite: (name: string) => Promise<SuiteActionResult>;
   joinSuite: (code: string) => Promise<SuiteActionResult>;
   leaveSuite: () => Promise<LeaveResult>;
+  applyLiveStatus: (row: LiveStatusRow) => void; // someone's status changed (live updates)
 };
 
 // Members, tagged with whose and which suite they're for (same idea as `found` below).
@@ -112,6 +118,38 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
 
   const refreshMembers = async () => (userId && suiteId ? loadMembers(userId, suiteId) : false);
 
+  // The latest members, for live updates (they arrive between re-draws).
+  const membersRef = useRef(members);
+  useEffect(() => {
+    membersRef.current = members;
+  });
+
+  // A status arrived live. Only that person changes, and only if it's newer than what we
+  // have (messages can arrive late, or be the echo of a fetch we already did).
+  const applyLiveStatus = (row: LiveStatusRow) => {
+    if (!userId || !suiteId) return;
+    const forUser = userId;
+    const forSuite = suiteId;
+    const known = membersRef.current?.some((m) => m.id === row.user_id);
+    if (!known) {
+      // Someone new (they joined since we last looked): fetch everyone, profile and all.
+      if (membersRef.current) loadMembers(forUser, forSuite);
+      return;
+    }
+    const status = statusFromRow(row);
+    setMembersFound((prev) => {
+      if (prev?.userId !== forUser || prev.suiteId !== forSuite || !prev.members) return prev;
+      const person = prev.members.find((m) => m.id === row.user_id);
+      if (!person || (person.status && !isNewerStatus(status, person.status))) return prev;
+      return { ...prev, members: prev.members.map((m) => (m === person ? { ...m, status } : m)) };
+    });
+  };
+
+  // Keep the device copy in step with live changes (a fetch saves its own copy too).
+  useEffect(() => {
+    if (membersFound?.members) writeCachedMembers(membersFound.userId, membersFound.suiteId, membersFound.members);
+  }, [membersFound]);
+
   // Each time the signed-in person changes: the device copy first (fast), then the database.
   useEffect(() => {
     if (!userId) return; // signed out: nothing to look for
@@ -161,6 +199,7 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
         createSuite,
         joinSuite,
         leaveSuite,
+        applyLiveStatus,
       }}
     >
       {children}

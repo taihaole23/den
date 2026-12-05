@@ -9,17 +9,22 @@
 //
 // On press it also measures where its avatar is on screen, so the roommate
 // page can fly the avatar from right here into place.
+//
+// When their status changes live, nothing snaps: the pill morphs (StatusPill), the line
+// underneath swaps softly (SwapText), and a first-ever pill fades in.
 
 import { useRef } from 'react';
 import type { ComponentRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 
 import type { Member } from '../../lib/members';
 import type { StatusView } from '../../lib/statusCopy';
-import { avatarColors, colors, fonts, radius, shadow, space } from '../../theme';
+import { avatarColors, colors, fonts, motion, radius, shadow, space } from '../../theme';
 import { PressableScale } from '../PressableScale';
 import type { Anchor } from './PlusMenu';
 import { StatusPill } from '../StatusPill';
+import { SwapText } from '../SwapText';
 import { statusLabels } from '../statusIcons';
 
 type Props = {
@@ -58,12 +63,16 @@ export function RoommateRow({ person, view, onPress }: Props) {
         <Text style={styles.name} numberOfLines={1}>
           {person.name}
         </Text>
-        <Text style={styles.note} numberOfLines={1}>
+        <SwapText style={styles.note} numberOfLines={1}>
           {view.line}
-        </Text>
+        </SwapText>
       </View>
 
-      {view.kind !== 'none' && <StatusPill status={view.key} expired={view.kind === 'expired'} />}
+      {view.kind !== 'none' && (
+        <Animated.View entering={FadeIn.duration(motion.normal)}>
+          <StatusPill status={view.key} expired={view.kind === 'expired'} />
+        </Animated.View>
+      )}
     </PressableScale>
   );
 }

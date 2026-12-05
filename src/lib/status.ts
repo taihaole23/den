@@ -30,6 +30,7 @@ export type StatusSaveResult = { ok: true; status: SavedStatus } | { ok: false; 
 const CACHE_KEY = 'den.myStatus';
 
 export const readCachedStatus = (userId: string) => readCache<SavedStatus>(CACHE_KEY, userId);
+export const writeCachedStatus = (userId: string, status: SavedStatus | null) => writeCache(CACHE_KEY, userId, status);
 
 // Who's signed in, read from the session saved on this device (no network needed).
 async function myId(): Promise<string | null> {

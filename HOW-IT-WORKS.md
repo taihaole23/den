@@ -261,7 +261,8 @@ Things that work well:
 - **Real** suites: create one (real invite code + QR) or join one with a code
 - **Real** Home roommates: names, colours and statuses from Supabase, with pull to refresh
 - **Real** Leave suite (Settings → Account)
-- **Real** status changes: yours is saved to Supabase (roommates see it when they refresh)
+- **Real** status changes: yours is saved to Supabase
+- **Live updates** (Step 10): roommates' statuses and list changes appear by themselves (see section 12)
 - Invite sheet (code, QR, share link)
 
 - "Your status ran out" card: keep going for 30 min / 1 hour / 2 hours / a custom time (Step 8b)
@@ -269,8 +270,6 @@ Things that work well:
 **Not yet:**
 - Map tab (placeholder)
 - Plans (dinner night, movie night)
-- Live updates (Step 10): for now you see roommates' changes when you pull to refresh (Home)
-  or open the List tab.
 - Google sign-in (the Google button still skips straight to Profile)
 - Building an installable Android app (EAS Build)
 
@@ -288,6 +287,7 @@ dashboard's SQL Editor once, in order, and never edited afterwards. Changes go i
 - `0002_lock_rls_auto_enable.sql`: locks down a helper Supabase added for "auto-enable RLS".
 - `0003_hide_list_items.sql`: adds `deleted_at` to `shopping_items`, so swipe-delete can *hide*
   an item and Undo can bring the very same one back (see "Shared list" below).
+- `0004_realtime.sql`: turns on live updates for `statuses` and `shopping_items` (see "Live updates" below).
 
 **Security test: `supabase/tests/rls_check.sql`.** Paste it into the SQL Editor and run it any time
 the rules change. It makes fake users (Alice, Bob, Carol, Casey), *acts as* them by setting the
@@ -539,8 +539,44 @@ The List tab reads and writes the `shopping_items` table.
   Someone who's left the suite shows as "Someone", in grey.
 - **Order:** Need = newest added on top; Got it = newest checked off on top. Every change re-sorts, so
   unchecking puts an item back in its old spot in Need (it used to jump to the top).
-- **Loading:** the copy on the phone first (`den.shoppingList`), then the database. The List tab asks
-  again each time you open it. If you changed something while it was asking, the (now out of date)
-  answer is thrown away and it asks again once your saves are done.
+- **Loading:** the copy on the phone first (`den.shoppingList`), then the database. After that, roommates'
+  changes arrive live (Step 10, below). If something changed while it was asking, the (now out of date)
+  answer is thrown away and it asks again (once your saves are done, if some are still going).
 - *Test it:* add, check, swipe and undo with the "Pretend I'm offline" switch on and off. With it on,
   each action happens, then slides back with a toast.
+
+### Live updates (Step 10)
+When a roommate changes their status or the list, your screen changes by itself, with no refreshing.
+- **How Realtime works:** the app keeps one open line to Supabase (a WebSocket) and says "tell me about
+  new or changed rows in `statuses` and my suite's `shopping_items`". Postgres keeps a log of every
+  change; Supabase reads the tables listed in the `supabase_realtime` *publication* from it
+  (`0004_realtime.sql` adds ours) and pushes each change down the line within a moment.
+- **It respects the security rules.** Before sending you a change, Realtime checks that row against the
+  same "who may read this" rules as a normal fetch, as *you* (supabase-js hands it your login token, and
+  the fresh one each time it's renewed). So you only ever hear about your own suite.
+  The one gap: deleted rows can't be checked (they're gone), so den. never listens for deletes. It
+  doesn't need to: swipe-delete is a change (`deleted_at`), not a delete.
+- **The pieces:** `src/lib/realtime.ts` opens the channel and keeps it connected.
+  `src/state/LiveUpdates.tsx` (draws nothing, sits in `_layout.tsx`) passes each change to the right
+  state file: `Suite.tsx` (a roommate's status), `MyStatus.tsx` (mine, changed on another device) and
+  `ShoppingList.tsx` (list items).
+- **Never older news.** A status only replaces the one on screen if its `updated_at` is newer, so a late
+  message can't undo a newer status. The echo of *my own* change is ignored (it's not newer); a list item
+  with my own saves still going keeps what's on my screen.
+- **Catching up.** Realtime doesn't replay what you missed while disconnected, so every time the channel
+  (re)connects, the app fetches the members, my status and the list once.
+- **Reconnecting:** if the connection drops, supabase-js retries by itself (waiting up to ~10 s between
+  tries). Coming back from the background (or back to the browser tab), or the browser saying it's online
+  again, starts a fresh channel straight away. The dev "Pretend I'm offline" switch hangs up too.
+- **How it looks:**
+  - a roommate's pill morphs: colours fade across, the dot pops once, the old word fades up and out, the new
+    one fades in, and the pill's width glides to fit (`StatusPill.tsx`); the line under their name swaps
+    softly (`SwapText`); rows glide if the order changes
+  - a new item from someone else drops in tinted in *their* colour, then fades to white
+    (`ListItemRow.tsx`, `highlight`)
+  - an item someone else checks off ticks in place, then glides down to Got it after the same 450 ms pause
+    as when you do it (no buzz: it wasn't your finger)
+- **Seeing it work:** the browser console prints `[den] live: SUBSCRIBED` when connected.
+- *Test it:* two accounts in the same suite, side by side (e.g. two browsers). Change status on one; add,
+  check, swipe and undo on one. The other follows within a second. Then turn "Pretend I'm offline" on in
+  one, make changes in the other, turn it off: it catches up.

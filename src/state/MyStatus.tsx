@@ -35,6 +35,9 @@
 //     saved the same way.
 //   - Change it twice quickly and the saves race. Each save gets a number, and only the
 //     newest one decides what's on screen.
+//   - Live updates (src/state/LiveUpdates.tsx): applyLiveStatus() takes my row when it changes
+//     somewhere else (say, on my laptop), and refreshMyStatus() catches up after reconnecting.
+//     The echo of my own save is no newer than what I already have, so it changes nothing.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -43,10 +46,12 @@ import * as Haptics from 'expo-haptics';
 import { useToast } from '../components/Toast';
 import { me as initialMe } from '../data/mock';
 import type { Person } from '../data/mock';
+import { statusFromRow } from '../lib/members';
 import type { SavedStatus } from '../lib/members';
+import type { LiveStatusRow } from '../lib/realtime';
 import { fetchMyProfile, readCachedProfile, saveMyProfile } from '../lib/profile';
 import type { Profile, SaveResult } from '../lib/profile';
-import { endsAtFor, fetchMyStatus, readCachedStatus, saveMyStatus } from '../lib/status';
+import { endsAtFor, fetchMyStatus, readCachedStatus, saveMyStatus, writeCachedStatus } from '../lib/status';
 import { describeStatus, saveFailedLine } from '../lib/statusCopy';
 import type { DurationKey, StatusView } from '../lib/statusCopy';
 import { useNow } from '../lib/useNow';
@@ -74,6 +79,8 @@ type MyStatusState = {
   updateProfile: (update: Profile) => Promise<SaveResult>; // name + colour, from onboarding
   statusToast: ReturnType<typeof useToast>['current']; // "couldn't reach den…", drawn by the tabs
   hideStatusToast: () => void;
+  applyLiveStatus: (row: LiveStatusRow) => void; // my row changed somewhere else (live updates)
+  refreshMyStatus: () => Promise<void>; // ask the database again (after reconnecting)
 };
 
 // Whose it is, so a different person signing in never sees it (same idea as `found` below).
@@ -84,6 +91,10 @@ type Pending = { userId: string; saveId: number; status: SavedStatus };
 const CHECK_IN_AFTER_HOURS = 24;
 
 const isNewer = (a: SavedStatus, b: SavedStatus) => new Date(a.updatedAt) > new Date(b.updatedAt);
+
+// What the database just said, unless what we already have for this person is newer.
+const keepNewest = (prev: StatusFound | null, userId: string, next: SavedStatus | null): StatusFound =>
+  prev?.userId === userId && prev.status && (!next || !isNewer(next, prev.status)) ? prev : { userId, status: next };
 
 const MyStatusContext = createContext<MyStatusState | null>(null);
 
@@ -175,6 +186,25 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // My row, as it arrived live. (A status is never removed, so `next` is always a real one.)
+  const applyLiveStatus = (row: LiveStatusRow) => {
+    if (!userId || row.user_id !== userId) return;
+    const forUser = userId;
+    setStatusFound((prev) => keepNewest(prev, forUser, statusFromRow(row)));
+  };
+
+  const refreshMyStatus = async () => {
+    if (!userId) return;
+    const forUser = userId;
+    const result = await fetchMyStatus();
+    if (result.ok) setStatusFound((prev) => keepNewest(prev, forUser, result.status));
+  };
+
+  // Keep the device copy in step with live changes (fetches and saves save their own copy too).
+  useEffect(() => {
+    if (statusFound) writeCachedStatus(statusFound.userId, statusFound.status);
+  }, [statusFound]);
+
   const updateProfile = useCallback(
     async ({ name, color }: Profile) => {
       const result = await saveMyProfile({ name, color });
@@ -263,6 +293,8 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
           updateProfile,
           statusToast: toast.current,
           hideStatusToast: toast.hide,
+          applyLiveStatus,
+          refreshMyStatus,
         }}
       >
         {children}

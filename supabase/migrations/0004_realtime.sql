@@ -1,0 +1,42 @@
+-- =====================================================================
+-- den. — 0004_realtime.sql   (Step 10, 2026-12-05)
+--
+-- Live updates: when a roommate changes their status or the shared
+-- list, your screen changes too, without refreshing.
+--
+-- How: Postgres keeps a log of every change (the "write-ahead log").
+-- A PUBLICATION is a named list of tables whose changes may be shared
+-- from that log. Supabase's Realtime server reads the publication called
+-- `supabase_realtime` (Supabase creates it, empty) and pushes each change
+-- to the apps that asked for it. This file adds our two tables to it.
+--
+-- Who hears about a change: Realtime checks each change against the
+-- table's SELECT rules from 0001, as the person listening (it gets their
+-- login token from the app). So you only ever hear about:
+--   statuses        → your own row and your suitemates' rows
+--   shopping_items  → your own suite's list
+-- exactly what a normal fetch would show you.
+--
+-- One exception, and why the app avoids it: for DELETED rows there's no
+-- row left to check, so Realtime can't apply those rules. The app only
+-- listens for INSERT and UPDATE, never DELETE. (den. doesn't really
+-- delete anyway: swipe-delete is an UPDATE that sets deleted_at.)
+--
+-- Not changed: "replica identity". It decides how much of the OLD row
+-- an UPDATE sends along. We only need the NEW row, which always comes
+-- whole, so the default (just the id) is right.
+--
+-- How to run: Supabase dashboard → SQL Editor → New query → paste → Run.
+-- Running it twice gives "relation … is already member of publication"
+-- (harmless: it means it's already done).
+-- To undo:  alter publication supabase_realtime
+--             drop table public.statuses, public.shopping_items;
+-- =====================================================================
+
+alter publication supabase_realtime
+  add table public.statuses, public.shopping_items;
+
+-- Check: should list exactly these two rows (statuses, shopping_items).
+--   select schemaname, tablename
+--   from pg_publication_tables
+--   where pubname = 'supabase_realtime';

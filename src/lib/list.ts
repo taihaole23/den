@@ -85,7 +85,7 @@ function problemFrom(error: PostgrestError, status: number, what: string): ListP
   return 'unknown';
 }
 
-type ItemRow = {
+export type ItemRow = {
   id: string;
   name: string;
   added_by: string | null;
@@ -93,7 +93,8 @@ type ItemRow = {
   done_at: string | null;
   created_at: string;
 };
-const fromRow = (row: ItemRow): ListItem => ({
+// (Live updates use it too: src/state/ShoppingList.tsx.)
+export const fromRow = (row: ItemRow): ListItem => ({
   id: row.id,
   name: row.name,
   addedBy: row.added_by,

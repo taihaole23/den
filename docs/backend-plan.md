@@ -20,9 +20,11 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 8 | Real status changes (optimistic save, rollback + toast, server time) | ✅ done 2026-12-05 |
 | 8b | Expired-status look + "still studying?" card (keep going for…) + Custom time picker | ✅ done 2026-12-05 |
 | 9 | Real shopping list (+ `0003_hide_list_items.sql`) | ✅ built, needs your test |
-| 10 | Live updates (Realtime) | not started |
+| 10 | Live updates (Realtime) (+ `0004_realtime.sql`) | ✅ built, needs your test |
 
 ## Where we stopped (2026-12-05)
+- **Step 10 (live updates) is built** (details under Step 10 below). It needs you to run
+  `0004_realtime.sql` and do the two-browser test. Step 9's real test can be done at the same time.
 - **Steps 8 and 8b are done, tested and committed** (`1425b8d`, `395c870`, `a99c3bc` for "Until I change").
   Nothing in Supabase changed for 8b.
 - **Step 9 (real shopping list) is built**, and needs you to run `0003_hide_list_items.sql`, re-run
@@ -476,6 +478,43 @@ to grey within a minute.
 
 **Step 10 — Live updates** with Realtime on `statuses` and `shopping_items` (Realtime respects RLS,
 so you still only hear about your own suite).
+- **Built 2026-12-05.** Kind: *Postgres Changes* (Realtime reads the database's change log and checks each
+  row against the table's SELECT policy as the listener). The alternative, *Broadcast from the database*
+  (triggers + private channels + policies on `realtime.messages`), scales further but is much more
+  machinery; worth it only with many thousands of users. Switching later is client code + a migration.
+- `supabase/migrations/0004_realtime.sql`: `alter publication supabase_realtime add table statuses,
+  shopping_items`. Replica identity left at the default (we only need the new row).
+- **INSERT and UPDATE only, never DELETE:** Realtime can't apply RLS to deleted rows, so DELETE events
+  would leak the ids of other suites' deleted rows. den. doesn't delete anyway (hide = UPDATE).
+- `src/lib/realtime.ts` (`listenToSuite`): one channel per suite, a fresh name each start (asking for a
+  name still in use returns the old channel). The `shopping_items` bindings filter on `suite_id` (saves the
+  server work; RLS is what actually protects). `onConnected` runs on every (re)join, checked in the
+  library: phoenix's rejoin re-sends the join, whose `ok` hook fires `SUBSCRIBED` again.
+- Reconnect: supabase-js retries a dropped socket by itself; we also restart on AppState background →
+  active, on the browser's `online` event, and with the dev Pretend-offline switch (`watchFakeOffline`).
+  Each (re)join refetches members, my status and the list (Realtime has no replay).
+- `src/state/LiveUpdates.tsx` routes changes: `Suite.applyLiveStatus` (newer `updated_at` only; unknown
+  person → refetch members), `MyStatus.applyLiveStatus` (+ `refreshMyStatus`), `ShoppingList.applyLiveItem`.
+- List rules: an item with my saves queued ignores live news (refetch after, if it disagreed); a check
+  from afar sets `checkingFromAfar` for `CHECK_HOLD` (450 ms) before moving; new arrivals from others are
+  `fresh` for 1.6 s (row tint). `toggleItem(id, done)` now says which way, so a roommate's check a moment
+  earlier can't turn my check into an uncheck. `load()` loops (max 3) if something changed while fetching.
+  The List tab no longer refetches on focus.
+- Look: `StatusPill` morphs (colour fade, dot pop 1.45×, word swap, width glide); `RoommateRow` note uses
+  `SwapText`, a first pill fades in; Home rows have a `LinearTransition` glide.
+- Checked in the web view with a fake REST API and a fake Realtime server (Playwright `routeWebSocket`,
+  Phoenix v2 frames): bindings sent, pill morph sampled per frame (Home→Sleeping 77→94 px, Studying→Down to
+  hang 97→127 px, done by ~420 ms), stale status ignored, unknown member → refetch, item glow (holds
+  350 ms, fades ~1 s), check from afar (ticks, moves at ~500 ms), my check + echo (no extra fetch),
+  hide / undo / uncheck from afar, socket dropped → rejoin + catch-up (incl. an item missed meanwhile),
+  tab hidden → visible, `online` event, Pretend offline on/off (always exactly one channel open).
+  Type check + lint clean. **Not yet against the real database.**
+- *Your test:* run `0004` in the SQL Editor (and its check query: 2 rows). Two accounts in one suite, two
+  browsers side by side: change status, add / check / uncheck / swipe / Undo on one, watch the other.
+  RLS check: a third account in a *different* suite must hear nothing (its console shows
+  `[den] live: SUBSCRIBED` but nothing changes).
+  If it never says SUBSCRIBED: Dashboard → Realtime → Settings, check public channels aren't switched off
+  (we use a public channel; the table rules are what protect the data).
 
 Each step: I explain first, you run it, I tell you what you should see, you commit, and
 `HOW-IT-WORKS.md` gets a "Backend" section updated as we go.

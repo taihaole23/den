@@ -11,8 +11,16 @@
 // would send.
 //
 // Loading: each time the suite changes, the device copy first (instant), then the database.
-// The List tab also asks again each time you open it (refreshList), until live updates
-// arrive in Step 10.
+//
+// Live updates (src/state/LiveUpdates.tsx): roommates' changes arrive through applyLiveItem().
+//   - new item           → added, and marked `fresh` for a moment, so its row glows softly
+//   - checked off        → marked `checkingFromAfar`: the row ticks in place, and CHECK_HOLD
+//                          later it glides down to Got it, just like when I check it myself
+//   - un-checked, edited → just updated (the row eases back on its own)
+//   - hidden (swiped)    → taken off
+//   - an item with my own saves still on their way: my screen is newer, so the live news is
+//     skipped (and if it disagrees, the list is fetched again once my saves are done)
+// After (re)connecting, refreshList() catches up on anything missed meanwhile.
 //
 // Every change is "optimistic", like my status:
 //   1. the screen changes straight away (so the animations play right on the tap)
@@ -26,10 +34,12 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react';
 import * as Haptics from 'expo-haptics';
 
+import { CHECK_HOLD } from '../components/list/ListItemRow';
 import { useToast } from '../components/Toast';
 import {
   addListItem,
   fetchList,
+  fromRow,
   newItemId,
   readCachedList,
   setItemDone,
@@ -40,6 +50,7 @@ import {
 import type { ListItem, ListProblem } from '../lib/list';
 import { listSaveFailedLine } from '../lib/listCopy';
 import type { ListAction } from '../lib/listCopy';
+import type { LiveItemRow } from '../lib/realtime';
 import { useSession } from './Session';
 import { useSuite } from './Suite';
 
@@ -49,7 +60,7 @@ type ShoppingListState = {
   loadFailed: boolean; // the last try to fetch didn't work (offline etc.)
   refreshList: () => Promise<boolean>; // true if it worked
   addItem: (name: string) => void;
-  toggleItem: (id: string) => void;
+  toggleItem: (id: string, done: boolean) => void; // done = checking it off; no-op if it already is
   deleteItem: (id: string) => ListItem | null; // what was removed, for Undo
   restoreItem: (item: ListItem) => void; // Undo: puts that exact item back
   // One toast for the list: "Milk's off the list. Undo" and "couldn't reach den…" share it.
@@ -57,6 +68,22 @@ type ShoppingListState = {
   // "Open the List tab with the keyboard up" (used by Home's + menu).
   requestInputFocus: () => void;
   consumeInputFocus: () => boolean; // true once if a request was waiting, then clears it
+  // ─── Live updates ───
+  applyLiveItem: (row: LiveItemRow, event: 'INSERT' | 'UPDATE') => void;
+  fresh: ReadonlySet<string>; // ids that just arrived from someone else (their row glows)
+  checkingFromAfar: ReadonlySet<string>; // ids someone else just checked off (ticking, about to move)
+};
+
+const FRESH_MS = 1600; // how long a new arrival counts as "fresh"
+const MAX_TRIES = 3; // fetches in a row, if the list keeps changing while we ask
+
+// A copy of `set` with `id` in it (on) or not (off). The same set back if nothing changed.
+const flagged = (set: ReadonlySet<string>, id: string, on: boolean): ReadonlySet<string> => {
+  if (set.has(id) === on) return set;
+  const next = new Set(set);
+  if (on) next.add(id);
+  else next.delete(id);
+  return next;
 };
 
 // The list, tagged with whose it is and which suite (same idea as Suite.tsx's `membersFound`).
@@ -104,35 +131,38 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
   const fetchMissed = useRef(false); // a fetch was thrown away because of a change: ask again after
   const dropped = useRef(new Set<string>()); // new items whose first save failed: skip their later saves
 
-  // Ask the database for the list. A change made while it was asking wins: then the
-  // answer is thrown away (it's out of date) and we ask again once the saves are done.
+  // Ask the database for the list. A change made while it was asking (by me, or arriving
+  // live) wins: then the answer is thrown away (it may be out of date) and we ask again,
+  // straight away, or once my saves are done if some are still going.
   const load = useCallback(async (): Promise<boolean> => {
     const { userId: u, suiteId: s } = whoRef.current;
     if (!u || !s) return false;
-    if (saving.current > 0) {
-      fetchMissed.current = true;
-      return false;
-    }
-    const editsBefore = edits.current;
-    const result = await fetchList();
+    for (let tries = 1; ; tries++) {
+      if (saving.current > 0) {
+        fetchMissed.current = true;
+        return false;
+      }
+      const editsBefore = edits.current;
+      const result = await fetchList();
 
-    const now = whoRef.current;
-    if (now.userId !== u || now.suiteId !== s) return false; // someone else / another suite by now
-    if (edits.current !== editsBefore || saving.current > 0) {
-      fetchMissed.current = true;
+      const now = whoRef.current;
+      if (now.userId !== u || now.suiteId !== s) return false; // someone else / another suite by now
+      if (edits.current !== editsBefore) {
+        if (tries < MAX_TRIES) continue; // ask again (the top of the loop waits for saves)
+        return result.ok; // changes keep pouring in: they're arriving live anyway
+      }
+      if (result.ok) {
+        setFound({ userId: u, suiteId: s, items: result.items, failed: false });
+      } else {
+        // Failed? Whatever's on screen stays, just marked as failed.
+        setFound((prev) =>
+          prev?.userId === u && prev.suiteId === s
+            ? { ...prev, failed: true }
+            : { userId: u, suiteId: s, items: null, failed: true }
+        );
+      }
       return result.ok;
     }
-    if (result.ok) {
-      setFound({ userId: u, suiteId: s, items: result.items, failed: false });
-    } else {
-      // Failed? Whatever's on screen stays, just marked as failed.
-      setFound((prev) =>
-        prev?.userId === u && prev.suiteId === s
-          ? { ...prev, failed: true }
-          : { userId: u, suiteId: s, items: null, failed: true }
-      );
-    }
-    return result.ok;
   }, []);
 
   // Run `job` (a save) after this item's earlier saves.
@@ -192,11 +222,12 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
   };
 
   // Checking moves it to the top of Got it; un-checking puts it back in its spot in Need.
-  const toggleItem = (id: string) => {
+  // `done` says which one was meant, so if a roommate checked it off a moment earlier,
+  // my "check" doesn't turn into an "uncheck".
+  const toggleItem = (id: string, done: boolean) => {
     const who = whoRef.current;
     const item = itemsRef.current?.find((i) => i.id === id);
-    if (!item) return;
-    const done = !item.done;
+    if (!item || item.done === done) return;
     const doneAt = done ? new Date().toISOString() : null;
     change(who, (list) => list.map((i) => (i.id === id ? { ...i, done, doneAt } : i)));
     save(id, async () => {
@@ -235,6 +266,92 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       change(who, without(item.id));
       failed('undo', item.name, result.reason);
     });
+  };
+
+  // ─── Live updates ───
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
+  const [checkingFromAfar, setCheckingFromAfar] = useState<ReadonlySet<string>>(() => new Set());
+  const holds = useRef(new Map<string, ReturnType<typeof setTimeout>>()); // checked-from-afar, waiting to move
+  const freshTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+
+  // Stop any timers if the app closes this (e.g. signing out).
+  useEffect(() => {
+    const holdMap = holds.current;
+    const freshSet = freshTimers.current;
+    return () => {
+      holdMap.forEach(clearTimeout);
+      freshSet.forEach(clearTimeout);
+    };
+  }, []);
+
+  const markFresh = (id: string) => {
+    setFresh((set) => flagged(set, id, true));
+    const timer = setTimeout(() => {
+      freshTimers.current.delete(timer);
+      setFresh((set) => flagged(set, id, false));
+    }, FRESH_MS);
+    freshTimers.current.add(timer);
+  };
+
+  const cancelHold = (id: string) => {
+    const timer = holds.current.get(id);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    holds.current.delete(id);
+    setCheckingFromAfar((set) => flagged(set, id, false));
+  };
+
+  // `row` is the item exactly as the database now has it.
+  const applyLiveItem = (row: LiveItemRow, event: 'INSERT' | 'UPDATE') => {
+    const who = whoRef.current;
+    if (!who.userId || row.suite_id !== who.suiteId) return;
+    const incoming = fromRow(row);
+    const hidden = row.deleted_at !== null;
+    const existing = itemsRef.current?.find((i) => i.id === row.id);
+
+    // My own saves for this item are still going: what's on my screen is newer.
+    // (This is usually just the echo of my own change.) If it disagrees, fetch after.
+    if (queues.current.has(row.id)) {
+      const agrees = hidden ? !existing : existing?.done === incoming.done;
+      if (!agrees) fetchMissed.current = true;
+      return;
+    }
+
+    cancelHold(row.id); // newer news about an item that was about to move
+    edits.current += 1; // a fetch already on its way might be older than this: it'll ask again
+
+    if (hidden) {
+      if (existing) change(who, without(row.id));
+      return;
+    }
+
+    const replace = (list: ListItem[]) => list.map((i) => (i.id === incoming.id ? incoming : i));
+
+    if (!existing) {
+      change(who, withItem(incoming));
+      // Glow, unless it's one I just added on another phone of mine.
+      if (!(event === 'INSERT' && incoming.addedBy === who.userId)) markFresh(incoming.id);
+      return;
+    }
+
+    if (!existing.done && incoming.done) {
+      // Checked off somewhere else: tick it here first, then move it down.
+      setCheckingFromAfar((set) => flagged(set, incoming.id, true));
+      const timer = setTimeout(() => {
+        holds.current.delete(incoming.id);
+        setCheckingFromAfar((set) => flagged(set, incoming.id, false));
+        // I tapped it meanwhile? Then my change is the newest; check the database after.
+        if (queues.current.has(incoming.id)) {
+          fetchMissed.current = true;
+          return;
+        }
+        change(who, replace);
+      }, CHECK_HOLD);
+      holds.current.set(incoming.id, timer);
+      return;
+    }
+
+    change(who, replace);
   };
 
   // Each time the person or suite changes: the device copy first, then the database.
@@ -278,6 +395,9 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         toast,
         requestInputFocus,
         consumeInputFocus,
+        applyLiveItem,
+        fresh,
+        checkingFromAfar,
       }}
     >
       {children}

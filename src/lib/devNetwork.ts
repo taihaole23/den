@@ -7,6 +7,9 @@
 //   on  → wait a moment (so loading states are visible), then fail exactly the
 //         way a phone with no signal does. Nothing is sent, nothing is deleted.
 //
+// Live updates (src/lib/realtime.ts) use a different line (a WebSocket, not fetch), so they
+// watch the switch too (watchFakeOffline): on → they hang up, off → they reconnect and catch up.
+//
 // The switch lives only in memory: reloading the app turns it off again.
 // It only exists in development (__DEV__); a real release build ignores it.
 
@@ -22,15 +25,19 @@ export function setFakeOffline(next: boolean) {
   listeners.forEach((listener) => listener());
 }
 
+export const isFakeOffline = () => offline;
+
+// Calls `listener` whenever the switch flips. Hands back a function that stops it.
+export function watchFakeOffline(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 // For the Settings toggle: re-renders whenever the switch flips.
 export function useFakeOffline() {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => offline,
-  );
+  return useSyncExternalStore(watchFakeOffline, isFakeOffline);
 }
 
 export const devFetch: typeof fetch = async (input, init) => {
