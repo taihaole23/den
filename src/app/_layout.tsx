@@ -14,6 +14,7 @@ import {
   Figtree_800ExtraBold,
 } from '@expo-google-fonts/figtree';
 
+import { FakeOfflineBadge } from '../components/FakeOfflineBadge';
 import { MyStatusProvider } from '../state/MyStatus';
 import { SessionProvider } from '../state/Session';
 import { ShoppingListProvider } from '../state/ShoppingList';
@@ -74,6 +75,8 @@ export default function RootLayout() {
           </MyStatusProvider>
         </SuiteProvider>
       </SessionProvider>
+      {/* Development only: shows on top of every screen while "Pretend I'm offline" is on. */}
+      <FakeOfflineBadge />
       <StatusBar style="dark" />
     </GestureHandlerRootView>
   );

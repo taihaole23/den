@@ -74,9 +74,12 @@ export function PullToRefresh({ onRefresh, topInset, contentStyle, children }: P
     setPhase(next);
   };
 
+  // Keep the pill's current words ("all caught up.", "let go to check…") while it fades
+  // out, and only switch to 'idle' once it's gone. Switching straight away made the
+  // fading pill flash "pull to check in…".
   const glideBack = () => {
     pull.set(withTiming(0, ease));
-    updatePhase('idle');
+    setTimeout(() => updatePhase('idle'), ease.duration);
   };
 
   const refresh = async () => {

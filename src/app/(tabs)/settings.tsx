@@ -4,17 +4,20 @@
 //   - Suite: "Hold to leave" (press and hold ~3 s: HoldToConfirmRow), so leaving is never an accident.
 //     Neither navigates anywhere itself: the tabs notice you're signed out (→ Welcome) or
 //     in no suite (→ Find your suite) and go there (src/app/(tabs)/_layout.tsx).
-//   - For development: shortcuts that are handy while building the app.
+//   - For development: shortcuts that are handy while building the app, including
+//     "Pretend I'm offline" (only shown in development: never in a release build).
 
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ChevronRight, DoorOpen, LogOut, RotateCcw } from 'lucide-react-native';
+import { ChevronRight, DoorOpen, LogOut, RotateCcw, WifiOff } from 'lucide-react-native';
 
 import { ConfirmRow } from '../../components/ConfirmRow';
 import { HoldToConfirmRow } from '../../components/HoldToConfirmRow';
 import { PressableScale } from '../../components/PressableScale';
+import { Toggle } from '../../components/Toggle';
+import { setFakeOffline, useFakeOffline } from '../../lib/devNetwork';
 import { leaveCopy, leaveWarning } from '../../lib/suiteCopy';
 import { useSession } from '../../state/Session';
 import { useSuite } from '../../state/Suite';
@@ -64,6 +67,8 @@ export default function SettingsScreen() {
           </View>
           <ChevronRight size={20} color={colors.textMuted} strokeWidth={2.2} />
         </PressableScale>
+        {/* __DEV__ is false in a real release build, so this row never ships. */}
+        {__DEV__ && <FakeOfflineRow />}
       </Animated.View>
     </View>
   );
@@ -81,6 +86,26 @@ function SignOutRow() {
       warning={() => "You'll need a new code to get back in."}
       onConfirm={signOut} // the tabs then swap themselves for Welcome
     />
+  );
+}
+
+// Makes every Supabase request fail like there's no signal (src/lib/devNetwork.ts),
+// so the error states can be tried on purpose. Turns itself off on reload.
+function FakeOfflineRow() {
+  const offline = useFakeOffline();
+  return (
+    <View style={[styles.card, styles.row]}>
+      <View style={styles.rowIcon}>
+        <WifiOff size={20} color={colors.text} strokeWidth={2.2} />
+      </View>
+      <View style={styles.rowText}>
+        <Text style={styles.rowTitle}>{"Pretend I'm offline"}</Text>
+        <Text style={styles.rowSubtitle}>
+          {offline ? 'Every request fails. Reload to reset.' : 'Make every request fail'}
+        </Text>
+      </View>
+      <Toggle value={offline} onChange={setFakeOffline} label="Pretend I'm offline" />
+    </View>
   );
 }
 

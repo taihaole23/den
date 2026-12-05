@@ -6,6 +6,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { AppState, Platform } from 'react-native';
 
+import { devFetch } from './devNetwork';
+
 // Read from .env.local (never committed). EXPO_PUBLIC_ means "bake into the app",
 // which is fine for these two: the URL and the *publishable* key are meant to be
 // public. The database's security rules (RLS) are what actually protect data.
@@ -28,6 +30,9 @@ export const supabase = createClient(url, key, {
     persistSession: true, // remember the session between app launches
     detectSessionInUrl: false, // that's for web-link logins; we use email codes
   },
+  // Every request goes through this. Normally it's plain fetch; in development, the
+  // "Pretend I'm offline" switch in Settings can make it fail (src/lib/devNetwork.ts).
+  global: { fetch: devFetch },
 });
 
 // On a phone, Supabase can't tell when the app is in the background, so we tell it:

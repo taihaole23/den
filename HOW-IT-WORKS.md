@@ -416,3 +416,20 @@ restart Expo with `npx expo start -c`.
 - **Afterwards:** the saved suite and roommates are wiped from the device, and the tabs notice you're in no
   suite and send you to Find your suite. No screen has to navigate itself.
 - **Security Advisor** shows 3 warnings, all expected. See "Security Advisor" in `docs/backend-plan.md`.
+
+**Testing error states: "Pretend I'm offline" (Settings → For development).**
+- Every Supabase request goes through `fetch`. `src/lib/supabase.ts` hands Supabase our own
+  `devFetch` (`src/lib/devNetwork.ts`) instead, through the `global.fetch` option of `createClient`.
+- Switch off: `devFetch` just calls the normal `fetch`. Switch on: it waits 0.6 s (so spinners show),
+  then throws the same error a phone with no signal does. Nothing is sent, and nothing on the device
+  is changed or deleted. Every screen then shows its real "offline" message (Home pull, sign-in,
+  saving your profile, join/create suite, leave suite...).
+- The switch only lives in memory: **reloading the app turns it off.**
+- While it's on, an amber "pretend offline · tap to stop" pill sits at the top of **every** screen
+  (`src/components/FakeOfflineBadge.tsx`, placed once in `src/app/_layout.tsx`). Tap it to turn the
+  switch off. It's there so you never get stuck: e.g. sign out while "offline" and you can't reach
+  Settings or get an email code, but you can always tap the pill.
+- It only exists while developing (`__DEV__`). In a real release build `__DEV__` is false, so the row
+  is never drawn and `devFetch` always does a normal request.
+- Already-loaded data stays on screen (it's the copy on the device), and the sign-in session is kept,
+  so turning it on doesn't sign you out.
