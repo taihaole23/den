@@ -1,0 +1,54 @@
+# den. — roadmap
+
+What's done, what's next, and what's parked. Keep this in the repo root.
+Tick things off as you go (`- [x]`).
+
+## ✅ Done
+- [x] App design: Figtree, pastel statuses, island nav, black status card, motion and haptics
+- [x] Onboarding: welcome, profile, find / create / join suite, invite with code + QR
+- [x] Email sign-in with one-time codes, sent from codes@den.ericzhong.ca (Resend)
+- [x] Branded email templates (sign in + confirm signup)
+- [x] Supabase database with RLS, column grants, and an automated attack test (`rls_check.sql`)
+- [x] Real profiles, suites, statuses, shopping list
+- [x] Status "ran out" card, custom time picker, "until I change"
+- [x] Live updates with Realtime (private channels)
+- [x] Leave suite (hold to confirm)
+- [x] Red-team security review + batch 1 and batch 2 fixes
+- [x] Dev tools: network error toggle, expire-status button
+
+## 🔜 Next (in order)
+- [ ] Owner buttons: Remove member (roommate screen) and New code (invite screen)
+- [ ] Development build: den. installed as its own app on your phone
+- [ ] Push notifications (opt-in pings, e.g. "Jordan's asleep")
+- [ ] Get your real roommates using it for a week; note what annoys you
+- [ ] README with screenshots / GIF, tech stack, and a security section
+- [ ] 30–60s demo video: two phones, live status change, list item dropping in
+
+## 🎨 Polish (when you feel like it)
+- [ ] Fewer nested boxes / more confident layouts (the email lesson, applied to the app)
+- [ ] Wordmark idea: status dot that cycles colours on the splash screen; icon = white "d" + coloured dot on black
+- [ ] Shopping list item details: "I'll grab it", notes, quantity (tap row = details, tap circle = check)
+- [ ] Reverse avatar flight when going back from a roommate's page
+- [ ] "Until I change" placement and the 24h "still home?" nudge
+- [ ] Startup CHANNEL_ERROR 1001 (recovers on its own; revisit if it ever doesn't)
+
+## 🧩 Features for later
+- [ ] Plans / events (dinner night, movie night) — the + menu's "New plan"
+- [ ] Real roommate schedules (currently fake)
+- [ ] Map tab (store "home / not home", never precise location)
+- [ ] Google sign-in
+- [ ] iOS (needs an Apple Developer account)
+
+## 🔒 Before public release
+- [ ] CAPTCHA on sign-in (Cloudflare Turnstile, via a web view)
+- [ ] Encrypted session storage on the phone (instead of AsyncStorage)
+- [ ] Remaining "before public release" items in docs/security-review.md (info leaks, bigger email limit, usage alerts)
+- [ ] Separate production Supabase project (`den`), apart from `den-dev`
+- [ ] Privacy policy + Google Play data safety form
+- [ ] SPF / DMARC for the main ericzhong.ca domain (Cloudflare's suggestion)
+
+## 📚 Learning (so you can explain every layer)
+- [ ] Catch-up walkthrough: folders, components, routing, shared state, one animation
+- [ ] Walk through `MyStatus.tsx`, `realtime.ts`, and one migration line by line
+- [ ] Be able to tell one hard-problem story end to end (soft delete vs undo, or the race-condition fixes)
+- [ ] Keep HOW-IT-WORKS.md in your own words
