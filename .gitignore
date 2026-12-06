@@ -30,8 +30,11 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# env files: never committed (security review finding 12).
+# .env.* also covers .env.local and .env.development.local.
+.env
+.env.*
+!.env.example
 
 # typescript
 *.tsbuildinfo

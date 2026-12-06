@@ -2,6 +2,8 @@
 -- den. — supabase/tests/rls_check.sql
 -- Step 2: try to break our own security rules, and prove they hold.
 -- Needs migrations 0001–0003 (lines 15–18, 38, 39 and 79 test 0003's hide / un-hide).
+-- Tests 19, 25, 28, 29 and 43–49 come from docs/security-review.md (findings 3, 5, 8).
+-- Before 0005_security_batch_1.sql: 25, 28, 29, 43, 44, 46, 49 FAIL. After: all PASS.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -112,6 +114,8 @@ begin
     --   'count:N'  must see exactly N rows (checks the walls aren't TOO tight)
     --   'ok'       must succeed (a normal thing the app needs to do)
     --   'error:X'  must fail with our own error code X
+    --   'refused'  must be refused: "not allowed" (42501), a check rule
+    --              (23514) or our own error (P0001). Zero rows isn't enough.
     ---------------------------------------------------------------
     for t in
       select * from (values
@@ -137,6 +141,12 @@ begin
         (16, 'alice', 'oat milk is now hidden',                   'count:1', $q$select count(*) from public.shopping_items where id = {alice_item} and deleted_at is not null$q$),
         (17, 'alice', 'un-hides oat milk (undo)',                 'ok',      $q$update public.shopping_items set deleted_at = null where id = {alice_item}$q$),
         (18, 'alice', 'oat milk is back: same id, still credited to her', 'count:1', $q$select count(*) from public.shopping_items where id = {alice_item} and deleted_at is null and added_by = {alice}$q$),
+        (19, 'alice', 'renames herself "Alice Smith" (a space in the middle is fine)', 'ok', $q$update public.profiles set name = 'Alice Smith' where id = {alice}$q$),
+
+        -- B3. Spaces can't sneak past the length limits (review finding 5)
+        (25, 'alice', 'pad her name with 5,000 spaces',           'refused', $q$update public.profiles set name = 'Alice' || repeat(' ', 5000) where id = {alice}$q$),
+        (28, 'alice', 'add a list item padded with 5,000 spaces', 'refused', $q$insert into public.shopping_items (suite_id, name) values ({suite_a}, 'test: pad' || repeat(' ', 5000))$q$),
+        (29, 'alice', 'rename her suite with 5,000 spaces of padding', 'refused', $q$update public.suites set name = 'Suite A' || repeat(' ', 5000) where id = {suite_a}$q$),
 
         -- C. Alice snooping on Bob ----------------------------------
         (20, 'alice', 'read Bob''s profile',                      'none', $q$select count(*) from public.profiles where id = {bob}$q$),
@@ -161,6 +171,25 @@ begin
         (40, 'alice', 'add an item with added_by = Bob',          'none', $q$insert into public.shopping_items (suite_id, name, added_by) values ({suite_a}, 'test: framed', {bob})$q$),
         (41, 'alice', 'change her item''s added_by to Bob',       'none', $q$update public.shopping_items set added_by = {bob} where id = {alice_item}$q$),
         (42, 'alice', 'move her own item into Bob''s suite',      'none', $q$update public.shopping_items set suite_id = {suite_b} where id = {alice_item}$q$),
+
+        -- E2. No real deletes, even on her own list (review finding 8; swipe = hide)
+        (44, 'alice', 'really delete an item on her own suite''s list', 'none', $q$delete from public.shopping_items where id = {alice_item}$q$),
+
+        -- E3. The 500-item list cap (review finding 3). Swiped items count
+        --     until they're a day old, then they're deleted for good.
+        (43, 'alice', 'add 501 items in one go',                  'refused', $q$insert into public.shopping_items (suite_id, name) select {suite_a}, 'test: flood ' || g from generate_series(1, 501) g$q$),
+        (45, 'admin', 'fill Suite A''s list to 500, half of it swiped just now (setup)', 'ok',
+             $q$insert into public.shopping_items (suite_id, name, added_by, deleted_at)
+                select {suite_a}, 'test: filler ' || g, {carol}, case when g % 2 = 1 then now() end
+                  from generate_series(1, greatest(1, 500 - (select count(*) from public.shopping_items where suite_id = {suite_a})::int)) g$q$),
+        (46, 'alice', 'add item 501 to the full list',            'error:list_full', $q$insert into public.shopping_items (suite_id, name) values ({suite_a}, 'test: one too many')$q$),
+        (47, 'admin', 'pretend 10 of the swiped items were swiped 2 days ago (setup)', 'ok',
+             $q$update public.shopping_items set deleted_at = now() - interval '2 days'
+                 where id in (select id from public.shopping_items
+                               where suite_id = {suite_a} and name like 'test: filler%' and deleted_at is not null
+                               limit 10)$q$),
+        (48, 'alice', 'can add again (the old swiped items made room)', 'ok', $q$insert into public.shopping_items (suite_id, name) values ({suite_a}, 'test: room again')$q$),
+        (49, 'admin', 'items swiped 2 days ago are deleted for good', 'count:0', $q$select count(*) from public.shopping_items where suite_id = {suite_a} and deleted_at < now() - interval '1 day'$q$),
 
         -- F. Alice going around the front door ----------------------
         (50, 'alice', 'insert herself into Bob''s suite_members directly', 'none', $q$insert into public.suite_members (suite_id, user_id) values ({suite_b}, {alice})$q$),
@@ -258,6 +287,11 @@ begin
         ok  := err_state is null and rows_n = split_part(t.expect, ':', 2)::int;
         why := coalesce('error: ' || err_msg,
                         'saw ' || rows_n || ', expected ' || split_part(t.expect, ':', 2));
+
+      elsif t.expect = 'refused' then
+        ok  := err_state in ('42501', '23514', 'P0001');
+        why := coalesce('refused: ' || err_msg,
+                        'NOT refused: ' || rows_n || ' row(s) went through');
 
       elsif t.expect = 'ok' then
         ok  := err_state is null and rows_n >= 1;

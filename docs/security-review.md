@@ -546,3 +546,41 @@ code will return nothing instead of raising `bad_code`.
    returns null for a bad code).
 3. **Dashboard:** finding 7 (Realtime public access off), usage alerts for 3.
 4. **Before real users:** finding 2 (CAPTCHA, bigger email limit), 11 (encrypted storage), 12 (`.gitignore`).
+
+---
+
+## Decisions (2026-12-06)
+
+**Batch 1 (now):** finding 7 (Realtime public access off; the app's channel becomes private), 8 (no real
+deletes on the list), 5 (honest name lengths), 3 (500 items per suite's list, moved up from batch 2: the
+attack needs no way into anyone's suite, and it can lock the whole project), 12 (`.gitignore` covers every
+`.env` file). Migration `0005_security_batch_1.sql`, tests 19, 25, 28, 29, 43–49.
+The cap counts items on the list plus items swiped in the last day; items swiped longer ago are deleted
+for good when someone next adds an item (this is the "clean up old hidden rows" job from the backend plan).
+
+**Batch 2 (before real roommates):** finding 1 (owner removes members; owner resets the invite code; codes
+don't expire), 4 (limit wrong invite-code guesses per account), 2 (CAPTCHA on sign-in, Cloudflare
+Turnstile if Supabase supports it).
+Owner-only reset is a choice: if the owner is away when a code leaks, nobody else can reset it.
+
+**Before public release:**
+- Finding 11: encrypted session storage on the phone (`LargeSecureStore`), `android.allowBackup: false`
+  (check the Expo config docs), and a "sign out everywhere" option.
+- Finding 13: the small leaks. Decide on "full" vs "bad code" wording, and use verified `https://` App Links
+  instead of `den://` when invite links are built.
+- Finding 2, the other half: a paid email plan and a higher hourly email limit, so a handful of requests
+  can't block everyone's sign-in even with CAPTCHA on. Watch bounces in Resend.
+- Finding 3, the other half: Supabase usage alerts (database size, Realtime messages), so you hear about
+  a flood before the project goes read-only.
+
+### Known limits (accepted for now)
+
+These are real, but small enough to live with while den. is a few suites of people who know each other.
+Revisit if den. opens up to strangers.
+
+| Finding | What stays possible | Why it's OK for now |
+|---|---|---|
+| 9 | Any member can reword an item someone else added (still shows "added by" them), or rename the suite. Only from outside the app: it has no rename button. | Needs someone already inside your suite. Batch 2's "remove member" is the answer to a bad roommate. |
+| 10 | A status note (shows instead of "until 11 pm"), and odd `done_at` / `ends_at` times, written from outside the app. | Same: only your own suitemates can do it, and only to their own status. |
+| 6 | Two people with the same name and colour; names made of invisible characters or direction tricks. | Small suites of people who know each other. A character filter has to be careful not to block emoji (some emoji use the zero-width joiner, U+200D). |
+| 14 | 3 moderate `npm audit` warnings in `minimatch`. | Developer tools only, never in the app. Don't `npm audit fix --force` (it downgrades Expo). Wait for a normal Expo update. |
