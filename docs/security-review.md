@@ -561,12 +561,36 @@ Found while checking (2026-12-06): with no rule on `realtime.messages`, nobody c
 The cap counts items on the list plus items swiped in the last day; items swiped longer ago are deleted
 for good when someone next adds an item (this is the "clean up old hidden rows" job from the backend plan).
 
-**Batch 2 (before real roommates):** finding 1 (owner removes members; owner resets the invite code; codes
-don't expire), 4 (limit wrong invite-code guesses per account), 2 (CAPTCHA on sign-in, Cloudflare
-Turnstile if Supabase supports it).
-Owner-only reset is a choice: if the owner is away when a code leaks, nobody else can reset it.
+**Batch 1: ✅ done 2026-12-06** (commits `6b7f210`, `5500e80`). All `rls_check.sql` lines PASS; the
+signed-out Realtime probe gets refused.
+
+**Batch 2 (before real roommates): ✅ database done 2026-12-06** (commit `6866768`, migration
+`0007_security_batch_2.sql`, tests 26, 27, 59, 60, 65–69, 88, 89; all PASS).
+- Finding 1: `remove_member(person)` and `reset_suite_code()`, both owner only. Removing someone also
+  makes a new code, so they can't rejoin with the old one. Codes don't expire.
+  Owner-only reset is a choice: if the owner is away when a code leaks, nobody else can reset it.
+- Finding 4: 10 wrong invite codes per account per hour, then `too_many_tries` (even for the right
+  code). A wrong code is written down and gives back no suite instead of raising `bad_code`, as planned
+  above; the app treats "no suite" as a wrong code.
+- **Still to do: the app buttons** (Remove on the roommate screen, New code on the Invite screen). Until
+  then, the functions exist but nobody can reach them from the app.
+- Finding 2 (CAPTCHA) **moved to "Before public release"** below.
+
+**Noted, not reproduced (2026-12-06):** one `CHANNEL_ERROR` ("socket closed: 1001") from live updates
+on startup, in an incognito browser window after a reload. It recovered by itself. 1001 is the
+WebSocket "going away" close (the server or the browser ended the connection), not a permissions
+refusal. A browser repro with a fake server (saved login still valid, and expired with a slow refresh)
+showed the app's first join already carries the fresh login, so nothing was changed. If it shows up
+again, keep the full `[den] live:` / `[den] auth:` console lines.
 
 **Before public release:**
+- Finding 2: CAPTCHA on sign-in (moved here from batch 2). Supabase supports Cloudflare Turnstile and
+  supabase-js sends `options.captchaToken` with `signInWithOtp`. On Android, Turnstile has no native
+  version: it runs in a web view (`react-native-webview`) on a page whose address is on Turnstile's
+  allowed list. Needs a Cloudflare account. ⚠️ Build and ship the app side first: turning CAPTCHA on
+  in the dashboard immediately breaks sign-in for any copy of the app that doesn't send a token.
+  Check whether `verifyOtp` needs a token too. Avoid wrapper packages that load the widget from
+  someone else's server.
 - Finding 11: encrypted session storage on the phone (`LargeSecureStore`), `android.allowBackup: false`
   (check the Expo config docs), and a "sign out everywhere" option.
 - Finding 13: the small leaks. Decide on "full" vs "bad code" wording, and use verified `https://` App Links

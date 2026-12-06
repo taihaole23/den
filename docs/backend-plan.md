@@ -21,9 +21,27 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 8b | Expired-status look + "still studying?" card (keep going for…) + Custom time picker | ✅ done 2026-12-05 |
 | 9 | Real shopping list (+ `0003_hide_list_items.sql`) | ✅ built, needs your test |
 | 10 | Live updates (Realtime) (+ `0004_realtime.sql`) | ✅ built, needs your test |
-| 11 | Security batch 1 (`docs/security-review.md`): `0005_security_batch_1.sql` ✅ run, all PASS; private live channel (`0006_realtime_private_channel.sql`) + public channels off | 🟡 0006 + dashboard switch need your test |
+| 11 | Security batch 1 (`docs/security-review.md`): `0005_security_batch_1.sql`; private live channel (`0006_realtime_private_channel.sql`) + public channels off | ✅ done 2026-12-06 |
+| 12 | Security batch 2: owner removes members, owner makes a new invite code, 10 wrong codes/hour (`0007_security_batch_2.sql`) | ✅ done 2026-12-06 (database + join screen) |
+| 12b | Owner buttons: **Remove** on the roommate screen, **New code** on the Invite screen | ⬜ next |
 
-## Where we stopped (2026-12-05)
+## Where we stopped (2026-12-06)
+- **Security batches 1 and 2 are done, tested and committed** (`6b7f210`, `5500e80`, `6866768`).
+  `0007_security_batch_2.sql` is run and every `rls_check.sql` line says PASS.
+- **Next: Step 12b, the owner buttons.** The database side already exists (`remove_member(person)`,
+  `reset_suite_code()`, owner only). What's missing is the app: `removeMember()` / `resetSuiteCode()`
+  in `src/lib/suite.ts`, a **Remove from suite** action on the roommate screen
+  (`src/app/(tabs)/(home)/roommate/[id].tsx`, only shown to the owner, not on your own page), and a
+  **New code** button on the Invite screen (owner only). Friendly words for the new error words
+  (`not_owner`, `not_in_suite`, `use_leave`) go in `src/lib/suiteCopy.ts`. Also decide what a removed
+  person sees (today their app just finds "no suite" on the next fetch and goes to Find your suite).
+- **CAPTCHA moved to "before public release"** (see the list in `docs/security-review.md`).
+- **Open, not reproduced:** one `[den] live: CHANNEL_ERROR … socket closed: 1001` on startup, in an
+  incognito browser window after a reload. It recovered by itself. A browser repro with a valid and
+  with an expired saved login showed the first join already waits for the fresh token, so no code was
+  changed. If it comes back, copy the full `[den] live:` and `[den] auth:` lines from the console.
+
+### Earlier (2026-12-05)
 - **Step 10 (live updates) is built** (details under Step 10 below). It needs you to run
   `0004_realtime.sql` and do the two-browser test. Step 9's real test can be done at the same time.
 - **Steps 8 and 8b are done, tested and committed** (`1425b8d`, `395c870`, `a99c3bc` for "Until I change").
@@ -89,7 +107,7 @@ point at it.
 |---|---|---|
 | `suite_id` | uuid → suites | Which suite. |
 | `user_id` | uuid → profiles, **unique** | Which person. Unique = **one suite per person** (see decision below). |
-| `role` | text, `'owner'` or `'member'`, default `'member'` | Who runs the suite. `create_suite` makes the creator `owner`. Nobody can change roles from the app (no UPDATE grant). Later, "remove member" and "regenerate code" will check for `owner`. |
+| `role` | text, `'owner'` or `'member'`, default `'member'` | Who runs the suite. `create_suite` makes the creator `owner`. Nobody can change roles from the app (no UPDATE grant). Only the `owner` can remove someone (`remove_member`) or make a new invite code (`reset_suite_code`), since `0007`. |
 | `joined_at` | timestamp | Order people on Home, and decides who inherits ownership. |
 | primary key | (`suite_id`, `user_id`) | Can't join the same suite twice. |
 | extra rule | at most one `owner` per suite (a "partial unique index") | The database itself refuses a second owner. |
@@ -186,7 +204,7 @@ about *you* (it uses `auth.uid()`, the signed-in person's ID, which can't be fak
 |---|---|---|---|---|
 | `profiles` | me, **or** anyone in my suite | only my own row (`id = auth.uid()`) | only my own row; only `name`, `color` | nobody |
 | `suites` | only the suite I'm in | nobody directly (via `create_suite`) | only `name`, only if I'm a member | nobody (for now) |
-| `suite_members` | rows of my suite | nobody directly (via `create_suite` / `join_suite`) | nobody | only my own row (= leave suite) |
+| `suite_members` | rows of my suite | nobody directly (via `create_suite` / `join_suite`) | nobody | only my own row (= leave suite); the owner removes others only through `remove_member` |
 | `statuses` | mine, or anyone in my suite | only my own row | only my own row; `status`, `ends_at`, `note` | nobody |
 | `shopping_items` | items whose `suite_id` is my suite | only into my suite, and `added_by` must be me | items in my suite; only `name`, `done`, `done_at` | items in my suite |
 
@@ -199,15 +217,17 @@ And if we let people insert into `suite_members` directly, someone could insert 
 *any* suite ID. So instead we write two small database functions the app calls by name:
 - **`create_suite(name)`**: makes the suite, generates a unique code, adds you as a member, returns
   the suite. All in one step, so you can't end up with a half-made suite.
-- **`join_suite(code)`**: finds the suite with that exact code and adds you. Returns nothing
-  useful if the code is wrong, so it can't be used to browse other suites. Refuses if you're already
+- **`join_suite(code)`**: finds the suite with that exact code and adds you. A wrong code gives back
+  no suite (and is counted: 10 wrong codes per account per hour, then `too_many_tries`; since `0007`),
+  so it can't be used to browse other suites. Refuses if you're already
   in a suite or the suite is full (cap of 8 people).
 
 These are the only ways into `suite_members`, which is why that table has no INSERT rule.
 
 **One honest limit:** anyone who learns your invite code can join. That's how invite codes work.
-6 characters from 32 symbols is ~1.07 billion combinations, so guessing is impractical, but later
-we can add "regenerate code" and a rate limit.
+6 characters from 32 symbols is ~1.07 billion combinations. Since `0007`, the owner can make a new code
+(the old one stops working at once), removing someone changes the code automatically, and wrong guesses
+are limited to 10 per account per hour. Codes don't expire.
 
 ---
 
