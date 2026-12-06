@@ -73,6 +73,7 @@ type ProblemCopy = { [K in Exclude<SuiteActionProblem, 'alreadyInSuite'>]: strin
 export const suiteErrorCopy: ProblemCopy = {
   badCode: "Hmm, that code doesn't ring a bell. Double-check it?",
   suiteFull: "That suite's full up (8 max). Ask them if there's room?",
+  tooManyTries: "That's a lot of wrong codes. Take a breather and try again in an hour.",
   alreadyInSuite: (name) => (name ? `You're already in ${name}. Taking you there…` : "You're already in a suite. Taking you there…"),
   noProfile: "We don't have your name yet. Head back a step and add it?",
   signedOut: "You're not signed in. Head back and sign in with your email.",

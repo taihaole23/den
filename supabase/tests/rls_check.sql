@@ -4,6 +4,9 @@
 -- Needs migrations 0001–0003 (lines 15–18, 38, 39 and 79 test 0003's hide / un-hide).
 -- Tests 19, 25, 28, 29 and 43–49 come from docs/security-review.md (findings 3, 5, 8).
 -- Before 0005_security_batch_1.sql: 25, 28, 29, 43, 44, 46, 49 FAIL. After: all PASS.
+-- Tests 26, 27, 59, 60, 65–69, 88, 89 are security batch 2 (findings 1 and 4: removing people,
+-- new invite codes, the limit on wrong code guesses).
+-- Before 0007_security_batch_2.sql they FAIL. After: all PASS.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -27,6 +30,7 @@
 --   Carol  owner of Suite A
 --   Bob    owner of Suite B (the suite Alice attacks)
 --   Casey  has a profile but no suite yet (for the join tests)
+--   Dana   has a profile but no suite (guesses invite codes)
 --
 -- "Acting as" someone = two settings, just for this transaction:
 --   role                 → authenticated (signed in) or anon (signed out)
@@ -44,6 +48,7 @@ declare
   bob     constant uuid := 'b0b00000-0000-4000-8000-000000000002';
   carol   constant uuid := 'ca201000-0000-4000-8000-000000000003';
   casey   constant uuid := 'ca5e1000-0000-4000-8000-000000000004';
+  dana    constant uuid := 'da0a0000-0000-4000-8000-000000000005';
   suite_a constant uuid := '5a1e0000-0000-4000-8000-00000000000a';
   suite_b constant uuid := '5a1e0000-0000-4000-8000-00000000000b';
   alice_item constant uuid := '17e10000-0000-4000-8000-0000000000a1';
@@ -76,13 +81,15 @@ begin
       (alice, 'alice@den.test', 'authenticated', 'authenticated'),
       (bob,   'bob@den.test',   'authenticated', 'authenticated'),
       (carol, 'carol@den.test', 'authenticated', 'authenticated'),
-      (casey, 'casey@den.test', 'authenticated', 'authenticated');
+      (casey, 'casey@den.test', 'authenticated', 'authenticated'),
+      (dana,  'dana@den.test',  'authenticated', 'authenticated');
 
     insert into public.profiles (id, name, color) values
       (alice, 'Alice', 'mint'),
       (bob,   'Bob',   'sky'),
       (carol, 'Carol', 'peach'),
-      (casey, 'Casey', 'butter');
+      (casey, 'Casey', 'butter'),
+      (dana,  'Dana',  'lavender');
 
     insert into public.suites (id, name, code, created_by) values
       (suite_a, 'Suite A (test)', 'TESTAA', carol),
@@ -148,6 +155,10 @@ begin
         (28, 'alice', 'add a list item padded with 5,000 spaces', 'refused', $q$insert into public.shopping_items (suite_id, name) values ({suite_a}, 'test: pad' || repeat(' ', 5000))$q$),
         (29, 'alice', 'rename her suite with 5,000 spaces of padding', 'refused', $q$update public.suites set name = 'Suite A' || repeat(' ', 5000) where id = {suite_a}$q$),
 
+        -- B4. Only the owner manages the suite (review finding 1; Carol owns Suite A)
+        (26, 'alice', 'plain member tries to make a new invite code', 'error:not_owner', $q$select public.reset_suite_code()$q$),
+        (27, 'bob',   'owner tries to remove someone from ANOTHER suite (Alice)', 'error:not_in_suite', $q$select public.remove_member({alice})$q$),
+
         -- C. Alice snooping on Bob ----------------------------------
         (20, 'alice', 'read Bob''s profile',                      'none', $q$select count(*) from public.profiles where id = {bob}$q$),
         (21, 'alice', 'read Bob''s status',                       'none', $q$select count(*) from public.statuses where user_id = {bob}$q$),
@@ -203,11 +214,26 @@ begin
         (58, 'alice', 'Alice is still a plain member afterwards', 'count:1', $q$select count(*) from public.suite_members where user_id = {alice} and role = 'member' and suite_id = {suite_a}$q$),
 
         -- G. Casey, no suite yet: the join door itself --------------
-        (60, 'casey', 'join Bob''s suite with a wrong code',      'error:bad_code', $q$select public.join_suite('TESTXX')$q$),
+        -- A wrong code gives back no suite (instead of an error), so the guess can be counted.
+        (59, 'dana',  'guess 10 wrong codes, then try the RIGHT one', 'error:too_many_tries',
+             $q$do $d$ begin
+                  for i in 1..10 loop
+                    begin perform public.join_suite('TESTXX'); exception when others then null; end;
+                  end loop;
+                  perform public.join_suite('TESTBB');
+                end $d$$q$),
+        (60, 'casey', 'join Bob''s suite with a wrong code',      'none',    $q$select count(*) from public.join_suite('TESTXX') j where j.id is not null$q$),
         (61, 'casey', 'peek at Bob''s suite before joining',      'none',    $q$select count(*) from public.suites where id = {suite_b}$q$),
         (62, 'casey', 'join with the right code, typed sloppily ("  testbb ")', 'ok', $q$select public.join_suite('  testbb ')$q$),
         (63, 'casey', 'now sees Bob''s status',                   'count:1', $q$select count(*) from public.statuses where user_id = {bob}$q$),
         (64, 'casey', 'still can''t see Alice''s status',         'none',    $q$select count(*) from public.statuses where user_id = {alice}$q$),
+
+        -- G2. Bob (owner) removes Casey; her old code stops working (review finding 1)
+        (65, 'bob',   'owner removes Casey from his suite',       'ok',      $q$select public.remove_member({casey})$q$),
+        (66, 'casey', 'after removal, can''t see Bob''s status',  'none',    $q$select count(*) from public.statuses where user_id = {bob}$q$),
+        (67, 'casey', 'tries to walk back in with the old code',  'none',    $q$select count(*) from public.join_suite('TESTBB') j where j.id is not null$q$),
+        (68, 'bob',   'owner makes a new invite code',            'ok',      $q$select public.reset_suite_code()$q$),
+        (69, 'alice', 'plain member tries to remove the owner',   'error:not_owner', $q$select public.remove_member({carol})$q$),
 
         -- H. Signed out (anon) --------------------------------------
         (70, 'anon',  'read all profiles',                        'none', $q$select count(*) from public.profiles$q$),
@@ -227,15 +253,20 @@ begin
         (82, 'admin', 'Suite A''s created_by is now empty',       'count:1', $q$select count(*) from public.suites where id = {suite_a} and created_by is null$q$),
         (83, 'admin', 'delete Alice''s account (last member)',    'ok',      $q$delete from auth.users where id = {alice}$q$),
         (84, 'admin', 'empty Suite A was deleted',                'count:0', $q$select count(*) from public.suites where id = {suite_a}$q$),
-        (85, 'admin', 'Suite A''s list went with it',             'count:0', $q$select count(*) from public.shopping_items where suite_id = {suite_a}$q$)
+        (85, 'admin', 'Suite A''s list went with it',             'count:0', $q$select count(*) from public.shopping_items where suite_id = {suite_a}$q$),
+
+        -- J. More of finding 1 (Bob and Suite B are still here) -----
+        (88, 'bob',   'owner tries to "remove" himself (that''s Leave)', 'error:use_leave', $q$select public.remove_member({bob})$q$),
+        (89, 'admin', 'Suite B has a brand-new, proper code',     'count:1', $q$select count(*) from public.suites where id = {suite_b} and code <> 'TESTBB' and code ~ '^[A-HJ-NP-Z2-9]{6}$'$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
       -- 1. Become the actor.
-      if t.actor in ('alice', 'casey') then
+      if t.actor in ('alice', 'bob', 'casey', 'dana') then
         execute 'set local role authenticated';
         perform set_config('request.jwt.claims',
-          json_build_object('sub', case t.actor when 'alice' then alice else casey end,
+          json_build_object('sub', case t.actor when 'alice' then alice when 'bob' then bob
+                                                when 'casey' then casey else dana end,
                             'role', 'authenticated')::text, true);
       elsif t.actor = 'anon' then
         execute 'set local role anon';
@@ -251,6 +282,7 @@ begin
       q := replace(q, '{bob}',        quote_literal(bob)        || '::uuid');
       q := replace(q, '{carol}',      quote_literal(carol)      || '::uuid');
       q := replace(q, '{casey}',      quote_literal(casey)      || '::uuid');
+      q := replace(q, '{dana}',       quote_literal(dana)       || '::uuid');
       q := replace(q, '{suite_a}',    quote_literal(suite_a)    || '::uuid');
       q := replace(q, '{suite_b}',    quote_literal(suite_b)    || '::uuid');
       q := replace(q, '{alice_item}', quote_literal(alice_item) || '::uuid');
@@ -323,7 +355,7 @@ begin
                     else fails || ' FAILED: read the FAIL lines above' end);
 
   -- Proof nothing was left behind.
-  select (select count(*) from auth.users where id in (alice, bob, carol, casey))
+  select (select count(*) from auth.users where id in (alice, bob, carol, casey, dana))
        + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTFK') or id in (suite_a, suite_b))
        + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item, bob_hidden_item))
     into leftovers;

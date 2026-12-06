@@ -292,9 +292,14 @@ dashboard's SQL Editor once, in order, and never edited afterwards. Changes go i
   name lengths count spaces too; a suite's list holds at most 500 items (see "Shared list" below).
 - `0006_realtime_private_channel.sql`: lets signed-in people listen on *their own suite's* private live
   channel, and nothing else (see "Live updates" below).
+- `0007_security_batch_2.sql`: security batch 2. The owner can remove someone (`remove_member`) and
+  make a new invite code (`reset_suite_code`); removing someone changes the code too, so they can't
+  walk back in. Codes don't expire. And a limit of **10 wrong invite codes per account per hour**
+  (`too_many_tries`), so nobody can guess their way into a suite. (The app buttons for remove and
+  new code come next.)
 
 **Security test: `supabase/tests/rls_check.sql`.** Paste it into the SQL Editor and run it any time
-the rules change. It makes fake users (Alice, Bob, Carol, Casey), *acts as* them by setting the
+the rules change. It makes fake users (Alice, Bob, Carol, Casey, Dana), *acts as* them by setting the
 same two things a real app request sets (`role` = signed in or out, and `request.jwt.claims` = who
 you are, which `auth.uid()` reads), tries ~50 allowed and forbidden things, and prints PASS/FAIL
 for each. It then undoes everything, so no test data is left behind.
@@ -381,8 +386,10 @@ restart Expo with `npx expo start -c`.
 **Creating and joining a suite (Step 6b).**
 - `src/lib/suite.ts` has `createSuite(name)` and `joinSuite(code)`. They call the two database
   functions by name (`supabase.rpc('create_suite', ...)`), because those are the only way into a suite.
-- When the database says no, it answers with a short word (`bad_code`, `suite_full`,
-  `already_in_suite`...). `suite.ts` turns those into reasons, and `suiteErrorCopy` in
+- When the database says no, it answers with a short word (`suite_full`,
+  `already_in_suite`, `too_many_tries`...). One exception since `0007`: a **wrong code** isn't an
+  error. `join_suite` writes the wrong guess down (for the 10-an-hour limit) and gives back *no
+  suite*, because an error would undo the writing-down. `suite.ts` treats "no suite" as a wrong code. `suite.ts` turns those into reasons, and `suiteErrorCopy` in
   `src/lib/suiteCopy.ts` has the friendly sentence for each. Change the words there.
 - **Name your suite → Create suite:** spinner, then the Invite screen with the real code and QR.
   Failed? A toast, and your name stays typed. The Invite screen *replaces* the naming screen,

@@ -29,6 +29,7 @@ export type SuiteFetchResult = { ok: true; suite: MySuite | null } | { ok: false
 // which stop with a short word (e.g. raise exception 'bad_code').
 export type SuiteActionProblem =
   | 'badCode' // join: no suite has that code
+  | 'tooManyTries' // join: 10 wrong codes in the last hour (0007_security_batch_2.sql)
   | 'suiteFull' // join: already 8 people
   | 'alreadyInSuite' // you're in one already (one suite per person)
   | 'noProfile' // the database has no name for you yet
@@ -70,7 +71,8 @@ export const joinSuite = (code: string) => callSuiteFunction('join_suite', { inv
 
 // The database's error words → our reasons.
 const problemWords: Record<string, SuiteActionProblem> = {
-  bad_code: 'badCode',
+  bad_code: 'badCode', // older databases (before 0007); now a wrong code just gives back no suite
+  too_many_tries: 'tooManyTries',
   suite_full: 'suiteFull',
   already_in_suite: 'alreadyInSuite',
   no_profile: 'noProfile',
@@ -97,7 +99,11 @@ async function callSuiteFunction(
   }
 
   // Both functions hand back the whole suite row; we keep just what the app uses.
-  const row = data as MySuite;
+  // A wrong invite code gives back NO suite (since 0007_security_batch_2.sql: the database
+  // writes the wrong guess down, which an error would undo). Depending on how it arrives
+  // that's null or a row of empty fields, so check for an id.
+  const row = data as MySuite | null;
+  if (!row?.id) return { ok: false, reason: 'badCode' };
   const suite = { id: row.id, name: row.name, code: row.code };
   await writeCache(CACHE_KEY, userId, suite);
   return { ok: true, suite };
