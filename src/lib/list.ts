@@ -36,7 +36,8 @@ export type ListItem = {
 };
 
 // 'gone' = the item isn't in the database any more (e.g. the suite was deleted).
-export type ListProblem = 'signedOut' | 'offline' | 'gone' | 'unknown';
+// 'full' = the suite's list already holds 500 items (0005_security_batch_1.sql).
+export type ListProblem = 'signedOut' | 'offline' | 'gone' | 'full' | 'unknown';
 
 export type ListFetchResult = { ok: true; items: ListItem[] } | { ok: false; reason: ListProblem };
 export type ListSaveResult = { ok: true } | { ok: false; reason: ListProblem };
@@ -81,6 +82,8 @@ async function signedIn(): Promise<boolean> {
 // supabase-js reports "couldn't reach the server at all" as status 0.
 function problemFrom(error: PostgrestError, status: number, what: string): ListProblem {
   if (status === 0) return 'offline';
+  // The database's `raise exception 'list_full'` arrives as code P0001 with the word as the message.
+  if (error.code === 'P0001' && error.message === 'list_full') return 'full';
   if (__DEV__) console.warn(`[den] ${what} failed:`, error.code, error.message);
   return 'unknown';
 }

@@ -555,6 +555,9 @@ code will return nothing instead of raising `bad_code`.
 deletes on the list), 5 (honest name lengths), 3 (500 items per suite's list, moved up from batch 2: the
 attack needs no way into anyone's suite, and it can lock the whole project), 12 (`.gitignore` covers every
 `.env` file). Migration `0005_security_batch_1.sql`, tests 19, 25, 28, 29, 43–49.
+Finding 7: the live channel is private (`suite:<suite id>:<n>`), with one listen-only rule on
+`realtime.messages` (`0006_realtime_private_channel.sql`); checked by `supabase/tests/realtime_check.mjs`.
+Found while checking (2026-12-06): with no rule on `realtime.messages`, nobody can join a private channel at all.
 The cap counts items on the list plus items swiped in the last day; items swiped longer ago are deleted
 for good when someone next adds an item (this is the "clean up old hidden rows" job from the backend plan).
 

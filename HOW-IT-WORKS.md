@@ -288,6 +288,10 @@ dashboard's SQL Editor once, in order, and never edited afterwards. Changes go i
 - `0003_hide_list_items.sql`: adds `deleted_at` to `shopping_items`, so swipe-delete can *hide*
   an item and Undo can bring the very same one back (see "Shared list" below).
 - `0004_realtime.sql`: turns on live updates for `statuses` and `shopping_items` (see "Live updates" below).
+- `0005_security_batch_1.sql`: fixes from `docs/security-review.md`. No real deletes on the list (only hide);
+  name lengths count spaces too; a suite's list holds at most 500 items (see "Shared list" below).
+- `0006_realtime_private_channel.sql`: lets signed-in people listen on *their own suite's* private live
+  channel, and nothing else (see "Live updates" below).
 
 **Security test: `supabase/tests/rls_check.sql`.** Paste it into the SQL Editor and run it any time
 the rules change. It makes fake users (Alice, Bob, Carol, Casey), *acts as* them by setting the
@@ -533,8 +537,12 @@ The List tab reads and writes the `shopping_items` table.
   id from the first frame and its row never restarts its animation when the save comes back.
 - **Delete = hide.** The security rules only let you add items *as yourself*, so a deleted "Dish soap
   (Sam)" couldn't come back as Sam's. Instead, swiping sets `deleted_at`, and Undo clears it: same id,
-  same "added by", same spot. Hidden items are simply never fetched. (Cleaning up old hidden rows is a
-  later job.)
+  same "added by", same spot. Hidden items are simply never fetched. Items hidden more than a day ago are
+  deleted for good the next time someone adds an item (`0005`). A real delete from the app isn't allowed
+  any more.
+- **At most 500 items per suite** (`0005`, so one account can't fill the shared database). Counted: Need,
+  Got it, and items swiped in the last day. Item 501 is refused with `list_full`, and the app says
+  "the list's full! clear out some Got it items first." (`'full'` in `list.ts`, words in `listCopy.ts`).
 - **"Added by" tags** use the real people in your suite (`useSuite().members`). Your own items say "You".
   Someone who's left the suite shows as "Someone", in grey.
 - **Order:** Need = newest added on top; Got it = newest checked off on top. Every change re-sorts, so
@@ -556,6 +564,11 @@ When a roommate changes their status or the list, your screen changes by itself,
   the fresh one each time it's renewed). So you only ever hear about your own suite.
   The one gap: deleted rows can't be checked (they're gone), so den. never listens for deletes. It
   doesn't need to: swipe-delete is a change (`deleted_at`), not a delete.
+- **A private channel.** Public channels are switched off in the dashboard (Realtime → Settings), because
+  anyone, even signed out, could use them to pass messages through den-dev. The app's channel is private and
+  named `suite:<suite id>:<number>`. Joining it is checked by the rule in `0006`: signed in, and the id in
+  the name is *your* suite. Nobody can send messages on it, only listen to database changes.
+  `node --env-file=.env.local supabase/tests/realtime_check.mjs` checks that a signed-out stranger is refused.
 - **The pieces:** `src/lib/realtime.ts` opens the channel and keeps it connected.
   `src/state/LiveUpdates.tsx` (draws nothing, sits in `_layout.tsx`) passes each change to the right
   state file: `Suite.tsx` (a roommate's status), `MyStatus.tsx` (mine, changed on another device) and

@@ -21,6 +21,7 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 8b | Expired-status look + "still studying?" card (keep going for…) + Custom time picker | ✅ done 2026-12-05 |
 | 9 | Real shopping list (+ `0003_hide_list_items.sql`) | ✅ built, needs your test |
 | 10 | Live updates (Realtime) (+ `0004_realtime.sql`) | ✅ built, needs your test |
+| 11 | Security batch 1 (`docs/security-review.md`): `0005_security_batch_1.sql` ✅ run, all PASS; private live channel (`0006_realtime_private_channel.sql`) + public channels off | 🟡 0006 + dashboard switch need your test |
 
 ## Where we stopped (2026-12-05)
 - **Step 10 (live updates) is built** (details under Step 10 below). It needs you to run

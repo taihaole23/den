@@ -70,7 +70,11 @@ export function listenToSuite(suiteId: string, handlers: LiveHandlers): () => vo
     const statuses = { schema: 'public', table: 'statuses' } as const;
 
     channel = supabase
-      .channel(`suite-live-${channelCount}`)
+      // private: Realtime's "Allow public access to channels" is switched off (security review,
+      // finding 7), so public channels are refused. supabase-js sends our login along by itself.
+      // The name must be "suite:<my suite id>:<anything>": the join rule in
+      // 0006_realtime_private_channel.sql only lets you into your own suite's channels.
+      .channel(`suite:${suiteId}:${channelCount}`, { config: { private: true } })
       .on<LiveStatusRow>('postgres_changes', { event: 'INSERT', ...statuses }, (p) => handlers.onStatus(p.new))
       .on<LiveStatusRow>('postgres_changes', { event: 'UPDATE', ...statuses }, (p) => handlers.onStatus(p.new))
       .on<LiveItemRow>('postgres_changes', { event: 'INSERT', ...items }, (p) => handlers.onItem(p.new, 'INSERT'))

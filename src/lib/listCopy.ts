@@ -9,6 +9,7 @@ export type ListAction = 'add' | 'check' | 'uncheck' | 'delete' | 'undo';
 
 export function listSaveFailedLine(action: ListAction, name: string, reason: ListProblem): string {
   if (reason === 'gone') return `someone already took ${name} off the list.`;
+  if (reason === 'full') return "the list's full! clear out some Got it items first.";
   const start = reason === 'offline' ? "couldn't reach den." : "that didn't save.";
   switch (action) {
     case 'add':
