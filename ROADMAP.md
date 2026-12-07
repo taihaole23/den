@@ -35,7 +35,13 @@ Tick things off as you go (`- [x]`).
 ## 🧩 Features for later
 - [ ] Plans / events (dinner night, movie night) — the + menu's "New plan"
 - [ ] Real roommate schedules (currently fake)
-- [ ] Map tab (store "home / not home", never precise location)
+- [ ] Map tab v1: opt-in live location while den. is open (off by default), latest point only (no history),
+      pulsing ring if < 5 min old, "12m ago" after, idle after 24h (faded + yellow dot), non-sharers grey at
+      the suite's home spot, pause = delete my location, floating avatar row + tap pin/avatar to fly there.
+      MapLibre + OpenFreeMap tiles (free, no card) with a custom muted "den." style.
+- [ ] Nudge: tap an idle roommate to push them a "check in!" reminder (needs push notifications first)
+- [ ] Map v2: share in the background + arrive / leave alerts (needs the development build + Google Play
+      background-location declaration)
 - [ ] Google sign-in
 - [ ] iOS (needs an Apple Developer account)
 
