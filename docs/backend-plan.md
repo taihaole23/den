@@ -23,9 +23,14 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 10 | Live updates (Realtime) (+ `0004_realtime.sql`) | ✅ built, needs your test |
 | 11 | Security batch 1 (`docs/security-review.md`): `0005_security_batch_1.sql`; private live channel (`0006_realtime_private_channel.sql`) + public channels off | ✅ done 2026-12-06 |
 | 12 | Security batch 2: owner removes members, owner makes a new invite code, 10 wrong codes/hour (`0007_security_batch_2.sql`) | ✅ done 2026-12-06 (database + join screen) |
-| 12b | Owner buttons: **Remove** on the roommate screen, **New code** on the Invite screen | ⬜ next |
+| 12b | Owner buttons: **Remove** on the roommate screen, **New code** on the Invite screen, "you were removed" notice (+ `0008_removed_notice.sql`) | ✅ built, needs your test |
 
-## Where we stopped (2026-12-06)
+## Where we stopped (2026-12-06, later)
+- **Step 12b is built** (details under Step 12b below), not committed. Needs you to run
+  `0008_removed_notice.sql`, re-run `rls_check.sql` (tests 90–99 are new), then the two/three-account test.
+  ⚠️ Run `0008` before opening the updated app: it asks Realtime for `suite_removals` changes.
+
+### Earlier (2026-12-06)
 - **Security batches 1 and 2 are done, tested and committed** (`6b7f210`, `5500e80`, `6866768`).
   `0007_security_batch_2.sql` is run and every `rls_check.sql` line says PASS.
 - **Next: Step 12b, the owner buttons.** The database side already exists (`remove_member(person)`,
@@ -536,6 +541,40 @@ so you still only hear about your own suite).
   `[den] live: SUBSCRIBED` but nothing changes).
   If it never says SUBSCRIBED: Dashboard → Realtime → Settings, check public channels aren't switched off
   (we use a public channel; the table rules are what protect the data).
+
+**Step 12b — Owner buttons + "you were removed".** (Built 2026-12-06.)
+- **Remove:** "Hold to remove" on a roommate's page, owner only, never on your own page. Same
+  `HoldToConfirmRow` as Leave (your choice, instead of a confirm dialog). `remove_member(target uuid)` →
+  nothing back. On yes: they're filtered out of `members` at once, then members + suite are fetched again
+  (the code changed). The page keeps drawing them while it flies back to Home. `not_in_suite` (already gone)
+  counts as done.
+- **New code:** a tap-twice pill under the code on the Invite sheet (your choice), owner only. Not on the
+  onboarding Invite screen. `reset_suite_code()` → the new code as text; swapped into the suite, its device
+  copy, the code (fades via `SwapText`) and the QR (draws again).
+- **Error words** → `OwnerProblem` in `suite.ts`: `not_owner` → `notOwner`, `not_in_suite` → `notInSuite`,
+  `use_leave` → `useLeave`, `not_signed_in` → `signedOut`, status 0 → `offline`. Words in `suiteCopy.ts`.
+- **`0008_removed_notice.sql`:** new table `suite_removals` (one row per person: `user_id` pk → profiles,
+  `suite_id` with no foreign key so the note outlives the suite, `suite_name`, `removed_at`). Select-only
+  grant to `authenticated`; read rule = `user_id = auth.uid()` **or** `suite_id = my_suite_id()` (your
+  decision: the rest of the suite hears about it live too). The first half is what lets the removed person
+  read their note after they're out. Suitemates only see an account id + time (they can't read that
+  profile any more). `remove_member` is replaced (same signature, so grants stay) to upsert the note.
+  Added to the `supabase_realtime` publication. Undo SQL is at the top of the file.
+- **App:** one more binding on the live channel: INSERT + UPDATE on `suite_removals`, filtered
+  `suite_id=eq.<my suite>`. Note about me → `forgetSuite()` with the notice; about someone else →
+  `refreshMembers()` + `recheckSuite()`. `recheckSuite()` (fetch my suite: same → newest code; none → read
+  the note) also runs on every (re)connect and on `CHANNEL_ERROR`, in case Realtime refuses the channel
+  once I'm out (not checked whether it does). On app open: remembered suite gone → read the note first,
+  so Find your suite opens with the notice already there; a note older than my `joinedAt` is ignored.
+- **Not covered:** someone who *leaves* (Settings) still only drops off others' Home on their next
+  refresh/reconnect (no note for leaving). The notice lives in memory only.
+- Checked: type check, lint, web bundle. **Not yet in the browser or against the real database.**
+- *Your test:* run `0008` (its check queries: 3 tables in the publication, 1 policy), re-run
+  `rls_check.sql` (all PASS, incl. 90–99). Then three accounts in one suite (owner, A, B) in three browsers:
+  owner holds Remove on A's page → A lands on Find your suite with "You were removed from …", B's Home drops
+  A, the owner's Invite sheet shows a new code. Owner: New code (tap twice) → code + QR change. A plain
+  member: no Remove row, no New code pill. With A's browser closed during the removal, opening it later
+  should still show the notice.
 
 Each step: I explain first, you run it, I tell you what you should see, you commit, and
 `HOW-IT-WORKS.md` gets a "Backend" section updated as we go.

@@ -261,6 +261,8 @@ Things that work well:
 - **Real** suites: create one (real invite code + QR) or join one with a code
 - **Real** Home roommates: names, colours and statuses from Supabase, with pull to refresh
 - **Real** Leave suite (Settings → Account)
+- **Owner buttons** (Step 12b): hold to remove a roommate (their page), tap twice for a new invite code
+  (Invite sheet). A removed person is told so, live (see "Owner buttons" in section 12)
 - **Real** status changes: yours is saved to Supabase
 - **Live updates** (Step 10): roommates' statuses and list changes appear by themselves (see section 12)
 - Invite sheet (code, QR, share link)
@@ -295,8 +297,10 @@ dashboard's SQL Editor once, in order, and never edited afterwards. Changes go i
 - `0007_security_batch_2.sql`: security batch 2. The owner can remove someone (`remove_member`) and
   make a new invite code (`reset_suite_code`); removing someone changes the code too, so they can't
   walk back in. Codes don't expire. And a limit of **10 wrong invite codes per account per hour**
-  (`too_many_tries`), so nobody can guess their way into a suite. (The app buttons for remove and
-  new code come next.)
+  (`too_many_tries`), so nobody can guess their way into a suite. (The app buttons are Step 12b.)
+- `0008_removed_notice.sql`: when the owner removes someone, `remove_member` also leaves a note in a new
+  `suite_removals` table, shared with live updates, so the removed person (and the rest of the suite)
+  hears about it straight away (see "Owner buttons" below).
 
 **Security test: `supabase/tests/rls_check.sql`.** Paste it into the SQL Editor and run it any time
 the rules change. It makes fake users (Alice, Bob, Carol, Casey, Dana), *acts as* them by setting the
@@ -600,3 +604,35 @@ When a roommate changes their status or the list, your screen changes by itself,
 - *Test it:* two accounts in the same suite, side by side (e.g. two browsers). Change status on one; add,
   check, swipe and undo on one. The other follows within a second. Then turn "Pretend I'm offline" on in
   one, make changes in the other, turn it off: it catches up.
+
+### Owner buttons (Step 12b)
+Whoever owns the suite (`suite_members.role = 'owner'`) gets two extra buttons. The database checks
+"are you the owner?" itself (`0007`); the app only hides the buttons from everyone else.
+- **Remove a roommate:** on their page, a **Hold to remove** row at the bottom (not on your own page). It's
+  the same hold-and-shake row as Leave suite (`HoldToConfirmRow`; screen readers get tap-twice instead).
+  When it fills, the app calls `remove_member(target)`. Once the database says yes, they drop off Home and
+  the page flies back there. Removing someone also gives the suite a new code, which the app fetches.
+- **New code:** on the Invite sheet (from Home's + menu), a **New code** pill under the code. Tap once, it
+  turns pink ("Tap again: old code stops working"); tap again within 3 s and `reset_suite_code()` hands back
+  the new code, which fades in, and the QR draws again (`src/components/invite/NewCodeButton.tsx`).
+  Not on the onboarding Invite screen: that suite is brand new.
+- **The pieces:** `removeMember()` / `resetSuiteCode()` in `src/lib/suite.ts`, the same-named actions in
+  `src/state/Suite.tsx`, words in `removeCopy` / `newCodeCopy` (`src/lib/suiteCopy.ts`).
+
+**Being removed.** Removing someone *deletes* their `suite_members` row, and live updates can't safely
+listen for deletes (see "Live updates"). So `remove_member` also writes a **note** in `suite_removals`
+(`0008`): who, which suite (with its name), when. Who can read a note: the removed person, or whoever is in
+that suite now. Nobody can write one from the app. The table is shared with live updates, and the app
+listens for notes about its suite:
+- **A note about me** → the suite is forgotten (like leaving), and Find your suite opens with
+  "You were removed from Suite 4B." (`removedFrom` in `Suite.tsx`, `removedCopy` for the words).
+- **A note about someone else** → the members are fetched again, so they drop off Home right away.
+- **Phone was off?** When the app opens and the suite it remembered is gone, it reads the note: same suite,
+  and newer than when you joined → the notice. (No note → you left from another device: no notice.)
+- **Backup:** every time the live channel connects, and if it's ever refused, the app asks the database
+  which suite you're in (`recheckSuite`). That also picks up a new invite code made on another phone.
+- The notice is kept in memory only: refreshing the browser on Find your suite clears it. Joining or
+  starting a suite clears it too.
+- *Test it:* run `0008`, then re-run `rls_check.sql` (all PASS). Two accounts in one suite, side by side:
+  the owner holds Remove on the other's page. The other jumps to Find your suite with the notice; a third
+  member's Home drops them. Then on the Invite sheet: New code, tap twice, and the code and QR change.

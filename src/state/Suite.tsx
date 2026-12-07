@@ -9,6 +9,16 @@
 //   - Pull-to-refresh on Home calls refreshMembers().
 //   - Settings → "Leave suite" calls leaveSuite(). Once the database says yes, the suite is
 //     forgotten here too, and the tabs (src/app/(tabs)/_layout.tsx) send you to Find your suite.
+//   - Owner only: the roommate screen calls removeMember(), the Invite sheet calls resetCode().
+//
+// Being removed by the owner: the suite is forgotten the same way as leaving, and
+// `removedFrom` holds the suite's name, so Find your suite can say "You were removed from …".
+// Three ways we find out:
+//   - live: the "you were removed" note arrives (LiveUpdates.tsx → applyRemoval)
+//     (A note about someone ELSE in my suite → fetch the members, so they drop off Home.)
+//   - the live channel reconnects or is refused (LiveUpdates.tsx → recheckSuite)
+//   - the app opens, and the suite the device remembered is gone (the start-up effect below)
+// In the last two, the note is read to tell "removed" apart from "left on another device".
 //
 // `savedSuite` is the suite I'm in, or null if I'm not in one. It loads the same way as
 // my profile: the on-device copy first, then the database, each time the signed-in person
@@ -31,13 +41,19 @@ import { fetchSuiteMembers, isNewerStatus, readCachedMembers, statusFromRow, wri
 import type { Member } from '../lib/members';
 import {
   createSuite as createOnServer,
+  fetchMyRemoval,
   fetchMySuite,
+  forgetSuiteOnDevice,
   joinSuite as joinOnServer,
   leaveSuite as leaveOnServer,
   readCachedSuite,
+  removeMember as removeOnServer,
+  removalFromRow,
+  resetSuiteCode,
+  writeCachedSuite,
 } from '../lib/suite';
-import type { LeaveResult, MySuite, SuiteActionResult } from '../lib/suite';
-import type { LiveStatusRow } from '../lib/realtime';
+import type { LeaveResult, MySuite, NewCodeResult, RemoveResult, SuiteActionResult } from '../lib/suite';
+import type { LiveRemovalRow, LiveStatusRow } from '../lib/realtime';
 import { useSession } from './Session';
 
 // What screens draw if there's no suite. They're only shown once you're in one,
@@ -54,7 +70,12 @@ type SuiteState = {
   createSuite: (name: string) => Promise<SuiteActionResult>;
   joinSuite: (code: string) => Promise<SuiteActionResult>;
   leaveSuite: () => Promise<LeaveResult>;
+  removeMember: (personId: string) => Promise<RemoveResult>; // owner only
+  resetCode: () => Promise<NewCodeResult>; // owner only
+  removedFrom: string | null; // the suite's name, if the owner just removed me (else null)
   applyLiveStatus: (row: LiveStatusRow) => void; // someone's status changed (live updates)
+  applyRemoval: (row: LiveRemovalRow) => void; // the owner removed someone, maybe me (live updates)
+  recheckSuite: () => Promise<void>; // am I still in it, and is the code still the same?
 };
 
 // Members, tagged with whose and which suite they're for (same idea as `found` below).
@@ -69,6 +90,8 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
   // person's suite. (Same idea in MyStatus.tsx.)
   const [found, setFound] = useState<{ userId: string; suite: MySuite | null } | null>(null);
   const [membersFound, setMembersFound] = useState<MembersFound | null>(null);
+  // "You were removed from …", tagged with whose it is like everything else.
+  const [removed, setRemoved] = useState<{ userId: string; suiteName: string } | null>(null);
 
   const mine = found !== null && found.userId === userId;
   const savedSuite = mine ? found.suite : null;
@@ -80,12 +103,16 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
   const membersMine = membersFound !== null && membersFound.userId === userId && membersFound.suiteId === suiteId;
   const members = membersMine ? membersFound.members : null;
   const membersFailed = membersMine && membersFound.failed;
+  const removedFrom = removed !== null && removed.userId === userId ? removed.suiteName : null;
 
   // Create or join on the server; if it worked (or you turn out to be in one already),
   // remember that suite so the whole app updates at once.
   const remember = (result: SuiteActionResult) => {
     const suite = result.ok || result.reason === 'alreadyInSuite' ? result.suite : null;
-    if (suite && userId) setFound({ userId, suite });
+    if (suite && userId) {
+      setFound({ userId, suite });
+      setRemoved(null); // in a suite again: the notice has done its job
+    }
     return result;
   };
   const createSuite = async (name: string) => remember(await createOnServer(name));
@@ -97,6 +124,92 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
     if (result.ok && userId) {
       setFound({ userId, suite: null }); // "checked, and in no suite" → the tabs redirect
       setMembersFound(null);
+    }
+    return result;
+  };
+
+  // ─── Being removed ───
+  // Out of the suite: forget it here and on the device. The tabs then send me to Find your
+  // suite, which shows the notice if `suiteName` is given.
+  const forgetSuite = async (forUser: string, suiteName: string | null) => {
+    await forgetSuiteOnDevice(forUser);
+    if (suiteName) setRemoved({ userId: forUser, suiteName });
+    setFound((prev) => (prev?.userId === forUser ? { userId: forUser, suite: null } : prev));
+    setMembersFound(null);
+  };
+
+  // The suite I remembered is gone. Removed, or did I leave from another device? The note
+  // decides: it has to be for that suite, and newer than when I joined it (so an old removal,
+  // followed by rejoining and then leaving, doesn't count). Gives back the suite's name or null.
+  const removedName = async (forUser: string, lastSuite: MySuite): Promise<string | null> => {
+    const removal = await fetchMyRemoval();
+    if (removal?.suiteId !== lastSuite.id) return null;
+    const meThere = (await readCachedMembers(forUser, lastSuite.id))?.find((m) => m.id === forUser);
+    if (meThere && Date.parse(removal.removedAt) < Date.parse(meThere.joinedAt)) return null;
+    return removal.suiteName;
+  };
+
+  // A note arrived live: it's fresh, so no need to double-check the date.
+  //   About me      → I'm out: forget the suite, show the notice.
+  //   About someone → they're out: fetch everyone again (they drop off Home, and the
+  //                   suite's new code comes along with recheckSuite).
+  const applyRemoval = (row: LiveRemovalRow) => {
+    if (!userId || !suiteId) return;
+    const removal = removalFromRow(row);
+    if (removal.suiteId !== suiteId) return; // about another suite (can't really happen: filtered)
+    if (row.user_id === userId) {
+      forgetSuite(userId, removal.suiteName);
+      return;
+    }
+    refreshMembers();
+    recheckSuite();
+  };
+
+  // Ask the database what suite I'm in now. Still the same one → keep it, with the newest code
+  // (the owner may have made a new one). None → I'm out: removed, or left elsewhere.
+  // Offline or another problem → change nothing.
+  const recheckSuite = async () => {
+    if (!userId || !savedSuite) return;
+    const forUser = userId;
+    const lastSuite = savedSuite;
+    const result = await fetchMySuite();
+    if (!result.ok) return;
+    if (result.suite) {
+      const fresh = result.suite;
+      setFound((prev) => (prev?.userId === forUser ? { userId: forUser, suite: fresh } : prev));
+      return;
+    }
+    await forgetSuite(forUser, await removedName(forUser, lastSuite));
+  };
+
+  // ─── Owner buttons ───
+  // Remove: once the database says yes, they disappear from my list straight away, then
+  // everyone (and the suite's brand-new code) is fetched again.
+  const removeMember = async (personId: string) => {
+    const result = await removeOnServer(personId);
+    if (result.ok || result.reason === 'notInSuite') {
+      if (userId && suiteId) {
+        const forUser = userId;
+        const forSuite = suiteId;
+        setMembersFound((prev) =>
+          prev?.userId === forUser && prev.suiteId === forSuite && prev.members
+            ? { ...prev, members: prev.members.filter((m) => m.id !== personId) }
+            : prev
+        );
+      }
+      refreshMembers();
+      recheckSuite();
+    }
+    return result;
+  };
+
+  // New code: swap it in everywhere at once (Invite sheet, QR, the device copy).
+  const resetCode = async () => {
+    const result = await resetSuiteCode();
+    if (result.ok && userId && savedSuite) {
+      const fresh = { ...savedSuite, code: result.code };
+      setFound({ userId, suite: fresh });
+      writeCachedSuite(userId, fresh);
     }
     return result;
   };
@@ -158,8 +271,15 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
     readCachedSuite(userId).then((cached) => {
       if (!current) return;
       if (cached) setFound({ userId, suite: cached });
-      fetchMySuite().then((result) => {
+      fetchMySuite().then(async (result) => {
         if (!current) return;
+        if (result.ok && !result.suite && cached) {
+          // The suite this device remembered is gone. Find out if I was removed BEFORE
+          // switching screens, so Find your suite opens with the notice already there.
+          const name = await removedName(userId, cached);
+          if (!current) return;
+          return forgetSuite(userId, name);
+        }
         if (result.ok) setFound({ userId, suite: result.suite }); // null = not in one (any more)
         // Failed (offline)? Keep whatever the copy said, or "none" if there wasn't one.
         else setFound((prev) => (prev?.userId === userId ? prev : { userId, suite: null }));
@@ -199,7 +319,12 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
         createSuite,
         joinSuite,
         leaveSuite,
+        removeMember,
+        resetCode,
+        removedFrom,
         applyLiveStatus,
+        applyRemoval,
+        recheckSuite,
       }}
     >
       {children}

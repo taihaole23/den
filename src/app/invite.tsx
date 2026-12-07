@@ -2,6 +2,7 @@
 // The same bottom sheet as Change Status (slides up, swipe down or X to close),
 // holding the same InvitePanel as the onboarding Invite screen: QR, code + Copy,
 // Share, and who's in the suite with one empty seat waiting.
+// The owner also gets a tap-twice "New code" pill (reset_suite_code, via Suite.tsx).
 
 import { useEffect, useRef } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
@@ -15,6 +16,7 @@ import { Sheet } from '../components/Sheet';
 import type { SheetHandle } from '../components/Sheet';
 import { useMyProfile } from '../state/MyStatus';
 import { useSession } from '../state/Session';
+import { newCodeCopy } from '../lib/suiteCopy';
 import { useSuite } from '../state/Suite';
 import { colors, fonts, radius, shadow, space, type } from '../theme';
 
@@ -23,8 +25,14 @@ export default function InviteSheetScreen() {
   const insets = useSafeAreaInsets();
   const sheet = useRef<SheetHandle>(null);
   const { me } = useMyProfile();
-  const { suite, members } = useSuite();
+  const { suite, members, resetCode } = useSuite();
   const { userId } = useSession();
+  const isOwner = members?.find((m) => m.id === userId)?.role === 'owner';
+
+  const newCode = async () => {
+    const result = await resetCode();
+    if (!result.ok) return newCodeCopy.problems[result.reason];
+  };
   // Me first (with my name as I see it), then everyone else in joining order.
   const roommates = (members ?? []).filter((m) => m.id !== userId);
 
@@ -65,7 +73,13 @@ export default function InviteSheetScreen() {
         </View>
 
         {/* No fade-ins here: the sheet sliding up is the entrance. The QR still draws in. */}
-        <InvitePanel suite={suite} members={[me, ...roommates]} emptySeats={1} enterDelay={null} />
+        <InvitePanel
+          suite={suite}
+          members={[me, ...roommates]}
+          emptySeats={1}
+          enterDelay={null}
+          onNewCode={isOwner ? newCode : undefined}
+        />
       </View>
     </Sheet>
   );

@@ -10,6 +10,8 @@
 //
 // Used by the onboarding Invite screen and the Invite sheet from Home's + menu.
 // The screen around it supplies the title and anything below.
+// Give it `onNewCode` (the Invite sheet does, for the owner only) and a tap-twice
+// "New code" pill appears under the code. A new code swaps in and the QR draws again.
 //
 //   <InvitePanel suite={suite} members={[me]} emptySeats={2} note="just you so far…" />
 
@@ -23,6 +25,7 @@ import { PressableScale } from '../PressableScale';
 import { SwapText } from '../SwapText';
 import { CopyButton } from './CopyButton';
 import { EmptySeat } from './EmptySeat';
+import { NewCodeButton } from './NewCodeButton';
 import { QrCode } from './QrCode';
 import { inviteLink } from '../../data/mock';
 import type { Person, Suite } from '../../data/mock';
@@ -40,9 +43,11 @@ type Props = {
   // When the blocks start fading in (ms), or null to skip it (e.g. inside a
   // sheet, which already slides in on its own). The QR still draws in either way.
   enterDelay?: number | null;
+  // Owner only: make a new code. A string back = it failed, and that's what to show.
+  onNewCode?: () => Promise<string | void>;
 };
 
-export function InvitePanel({ suite, members, emptySeats, note, enterDelay = 60 }: Props) {
+export function InvitePanel({ suite, members, emptySeats, note, enterDelay = 60, onNewCode }: Props) {
   const link = inviteLink(suite.code);
   const enter = (step: number) =>
     enterDelay === null ? undefined : FadeInDown.duration(motion.slow).delay(enterDelay + step * 60);
@@ -81,11 +86,18 @@ export function InvitePanel({ suite, members, emptySeats, note, enterDelay = 60 
         </View>
 
         <View style={styles.codeRow}>
-          <Text style={styles.code} accessibilityLabel={`Invite code ${suite.code.split('').join(' ')}`}>
-            {suite.code}
-          </Text>
+          {/* SwapText: a new code fades in instead of snapping. */}
+          <View accessible accessibilityLabel={`Invite code ${suite.code.split('').join(' ')}`}>
+            <SwapText style={styles.code}>{suite.code}</SwapText>
+          </View>
           <CopyButton text={suite.code} />
         </View>
+
+        {onNewCode ? (
+          <View style={styles.newCode}>
+            <NewCodeButton onConfirm={onNewCode} />
+          </View>
+        ) : null}
       </Animated.View>
 
       <Animated.View entering={enter(1)}>
@@ -158,6 +170,10 @@ const styles = StyleSheet.create({
     paddingLeft: space.lg + 2,
     borderRadius: radius.pill,
     backgroundColor: colors.background,
+  },
+  newCode: {
+    alignSelf: 'stretch',
+    marginTop: -space.sm, // sit close to the code it changes
   },
   code: {
     fontFamily: fonts.extraBold,

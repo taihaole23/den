@@ -5,7 +5,10 @@
 //   a status changed       → Suite.tsx (the roommate's row on Home morphs)
 //                            and MyStatus.tsx too, if it's mine (changed on another device)
 //   a list item changed    → ShoppingList.tsx
-//   just (re)connected     → fetch members, my status and the list once, to catch up
+//   the owner removed me   → Suite.tsx forgets the suite → Find your suite, with a notice
+//   …or removed someone else → Suite.tsx fetches the members again, so they drop off Home
+//   just (re)connected     → fetch the suite, members, my status and the list once, to catch up
+//   channel refused        → check I'm still in the suite (being removed is one way to get refused)
 //
 // Signing out, leaving the suite or joining another one stops it (and starts a new one if
 // there's a new suite to listen to).
@@ -34,6 +37,15 @@ export function LiveUpdates() {
 
   useEffect(() => {
     if (!userId || !suiteId) return;
+    let checking = false; // a refused channel retries; one check at a time is plenty
+    const recheck = () => {
+      if (checking) return;
+      checking = true;
+      latest.current.suite.recheckSuite().finally(() => {
+        checking = false;
+      });
+    };
+
     return listenToSuite(suiteId, {
       onStatus: (row) => {
         const now = latest.current;
@@ -41,8 +53,11 @@ export function LiveUpdates() {
         now.suite.applyLiveStatus(row);
       },
       onItem: (row, event) => latest.current.list.applyLiveItem(row, event),
+      onRemoved: (row) => latest.current.suite.applyRemoval(row),
+      onTrouble: recheck,
       onConnected: () => {
         const now = latest.current;
+        recheck();
         now.suite.refreshMembers();
         now.myStatus.refreshMyStatus();
         now.list.refreshList();

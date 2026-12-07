@@ -7,6 +7,8 @@
 -- Tests 26, 27, 59, 60, 65–69, 88, 89 are security batch 2 (findings 1 and 4: removing people,
 -- new invite codes, the limit on wrong code guesses).
 -- Before 0007_security_batch_2.sql they FAIL. After: all PASS.
+-- Tests 90–99 are the "you were removed" notes (0008_removed_notice.sql).
+-- Before 0008 they FAIL. After: all PASS.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -30,7 +32,8 @@
 --   Carol  owner of Suite A
 --   Bob    owner of Suite B (the suite Alice attacks)
 --   Casey  has a profile but no suite yet (for the join tests)
---   Dana   has a profile but no suite (guesses invite codes)
+--   Dana   has a profile but no suite (guesses invite codes); gets her own
+--          Suite C in test 98, to check notes don't leak to other suites
 --
 -- "Acting as" someone = two settings, just for this transaction:
 --   role                 → authenticated (signed in) or anon (signed out)
@@ -68,8 +71,8 @@ declare
 begin
 
   -- Refuse to run if a real suite happens to use our test codes.
-  if exists (select 1 from public.suites where code in ('TESTAA','TESTBB','TESTXX')) then
-    raise exception 'A real suite already uses code TESTAA, TESTBB or TESTXX. Change the codes in this script.';
+  if exists (select 1 from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTXX')) then
+    raise exception 'A real suite already uses code TESTAA, TESTBB, TESTCC or TESTXX. Change the codes in this script.';
   end if;
 
   begin  -- ===== everything from here to "undo" gets rolled back =====
@@ -257,7 +260,21 @@ begin
 
         -- J. More of finding 1 (Bob and Suite B are still here) -----
         (88, 'bob',   'owner tries to "remove" himself (that''s Leave)', 'error:use_leave', $q$select public.remove_member({bob})$q$),
-        (89, 'admin', 'Suite B has a brand-new, proper code',     'count:1', $q$select count(*) from public.suites where id = {suite_b} and code <> 'TESTBB' and code ~ '^[A-HJ-NP-Z2-9]{6}$'$q$)
+        (89, 'admin', 'Suite B has a brand-new, proper code',     'count:1', $q$select count(*) from public.suites where id = {suite_b} and code <> 'TESTBB' and code ~ '^[A-HJ-NP-Z2-9]{6}$'$q$),
+
+        -- K. "You were removed" notes (0008). Bob removed Casey back in test 65.
+        (90, 'casey', 'reads her own note: removed from Suite B, with its name', 'count:1', $q$select count(*) from public.suite_removals where user_id = {casey} and suite_id = {suite_b} and suite_name = 'Suite B (test)'$q$),
+        (91, 'casey', 'notes visible in total = 1 (only her own)', 'count:1', $q$select count(*) from public.suite_removals$q$),
+        (92, 'bob',   'Bob, still in Suite B, CAN read her note (so his Home drops her live)', 'count:1', $q$select count(*) from public.suite_removals where user_id = {casey}$q$),
+        (93, 'casey', 'writes a fake note for Bob',               'none', $q$insert into public.suite_removals (user_id, suite_id, suite_name) values ({bob}, {suite_b}, 'test: fake')$q$),
+        (94, 'casey', 'edits her own note',                       'none', $q$update public.suite_removals set suite_name = 'test: edited' where user_id = {casey}$q$),
+        (95, 'casey', 'deletes her own note',                     'none', $q$delete from public.suite_removals where user_id = {casey}$q$),
+        (96, 'anon',  'read all removal notes',                   'none', $q$select count(*) from public.suite_removals$q$),
+        (97, 'admin', 'notes are shared with live updates (Realtime)', 'count:1', $q$select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'suite_removals'$q$),
+        (98, 'admin', 'Dana starts her own Suite C (setup)',      'ok',
+             $q$with c as (insert into public.suites (name, code, created_by) values ('Suite C (test)', 'TESTCC', {dana}) returning id)
+                insert into public.suite_members (suite_id, user_id, role) select id, {dana}, 'owner' from c$q$),
+        (99, 'dana',  'a member of ANOTHER suite reads Casey''s note', 'none', $q$select count(*) from public.suite_removals$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
@@ -356,7 +373,7 @@ begin
 
   -- Proof nothing was left behind.
   select (select count(*) from auth.users where id in (alice, bob, carol, casey, dana))
-       + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTFK') or id in (suite_a, suite_b))
+       + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTFK') or id in (suite_a, suite_b))
        + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item, bob_hidden_item))
     into leftovers;
   report := report || jsonb_build_object(

@@ -1,4 +1,6 @@
 // Onboarding step 2 of 2: "find your suite."
+// (Also where you land after leaving a suite, or being removed from one. Removed → a short
+// notice card under the title: "You were removed from Suite 4B." See removedFrom in Suite.tsx.)
 //
 //   ┌ Got an invite code? ──────────────┐
 //   │ [        K 7 Q 2 M X         ]    │
@@ -20,16 +22,16 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { ChevronRight, HousePlus, ScanQrCode } from 'lucide-react-native';
+import { ChevronRight, HousePlus, ScanQrCode, UserMinus } from 'lucide-react-native';
 
 import { CODE_LENGTH, CodeInput } from '../../components/onboarding/CodeInput';
 import { OnboardingHeader } from '../../components/onboarding/OnboardingHeader';
 import { ReadyButton } from '../../components/onboarding/ReadyButton';
 import { PressableScale } from '../../components/PressableScale';
 import { SwapText } from '../../components/SwapText';
-import { suiteErrorCopy } from '../../lib/suiteCopy';
+import { removedCopy, suiteErrorCopy } from '../../lib/suiteCopy';
 import { useSuite } from '../../state/Suite';
-import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../../theme';
+import { colors, fonts, motion, radius, shadow, space, statusColors, touchTarget, type } from '../../theme';
 
 const SCREEN_PADDING = 20;
 const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
@@ -46,7 +48,7 @@ type Hint = { text: string; problem: boolean; badCode?: boolean };
 export default function FindSuiteScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { joinSuite } = useSuite();
+  const { joinSuite, removedFrom } = useSuite();
   const [code, setCode] = useState('');
   const [hint, setHint] = useState<Hint>({ text: IDLE_HINT, problem: false });
   const [misses, setMisses] = useState(0); // goes up on each wrong code, which shakes the box
@@ -97,6 +99,19 @@ export default function FindSuiteScreen() {
         <Text style={type.title}>find your suite.</Text>
         <Text style={styles.subtitle}>Join your roommates, or be the one who sets it up.</Text>
       </Animated.View>
+
+      {/* ─── Just removed from a suite? ─── */}
+      {removedFrom ? (
+        <Animated.View entering={enter(30)} style={styles.removedCard} accessibilityRole="alert">
+          <View style={styles.removedIcon}>
+            <UserMinus size={22} color={statusColors.hang.tagText} strokeWidth={2.2} />
+          </View>
+          <View style={styles.removedText}>
+            <Text style={styles.removedTitle}>{removedCopy.title(removedFrom)}</Text>
+            <Text style={styles.removedLine}>{removedCopy.line}</Text>
+          </View>
+        </Animated.View>
+      ) : null}
 
       {/* ─── Join with a code ─── */}
       <Animated.View entering={enter(60)} style={styles.card}>
@@ -171,6 +186,38 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     ...type.bodyLarge,
+    color: colors.textMuted,
+  },
+  removedCard: {
+    marginTop: space.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.lg,
+    borderRadius: radius.cardLg,
+    backgroundColor: colors.card,
+    ...shadow.card,
+  },
+  removedIcon: {
+    width: touchTarget,
+    height: touchTarget,
+    borderRadius: radius.pill,
+    backgroundColor: statusColors.hang.tagBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  removedText: {
+    flex: 1,
+    gap: 2,
+  },
+  removedTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 16,
+    color: colors.text,
+  },
+  removedLine: {
+    fontFamily: fonts.medium,
+    fontSize: 15,
     color: colors.textMuted,
   },
   card: {

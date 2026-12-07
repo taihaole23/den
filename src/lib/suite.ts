@@ -6,6 +6,10 @@
 //   createSuite(name)         → start a new suite (I'm its owner), get its invite code
 //   joinSuite(code)           → join a roommate's suite with their invite code
 //   leaveSuite()              → leave the suite I'm in (and forget it on this device)
+//   removeMember(personId)    → owner only: take someone out of the suite (their code goes stale too)
+//   resetSuiteCode()          → owner only: a new invite code; the old one stops working
+//   fetchMyRemoval()          → the "you were removed from …" note, if there is one
+//   forgetSuiteOnDevice(me)   → wipe the device copies of the suite and its people
 //
 // No filter needed when fetching: the database's security rules (supabase/migrations/
 // 0001_init.sql) only ever show me the ONE suite I belong to, so "give me suites" means
@@ -43,6 +47,13 @@ const CACHE_KEY = 'den.mySuite';
 const MEMBERS_CACHE_KEY = 'den.suiteMembers'; // saved by members.ts; cleared here on leaving
 
 export const readCachedSuite = (userId: string) => readCache<MySuite>(CACHE_KEY, userId);
+export const writeCachedSuite = (userId: string, suite: MySuite | null) => writeCache(CACHE_KEY, userId, suite);
+
+// Left, or removed: the device copies of the suite and its people go.
+export async function forgetSuiteOnDevice(userId: string) {
+  await writeCache(CACHE_KEY, userId, null);
+  await writeCache(MEMBERS_CACHE_KEY, userId, null);
+}
 
 export async function fetchMySuite(): Promise<SuiteFetchResult> {
   const { data: auth } = await supabase.auth.getSession(); // read from the device, no network
@@ -89,7 +100,7 @@ async function callSuiteFunction(
 
   const { data, error, status } = await supabase.rpc(fn, args);
   if (error) {
-    const reason = reasonFrom(error, status, fn);
+    const reason = reasonFrom(error, status, fn, problemWords);
     if (reason === 'alreadyInSuite') {
       // Not really a problem: look up the suite you're already in, so the app can take you there.
       const mine = await fetchMySuite();
@@ -105,7 +116,7 @@ async function callSuiteFunction(
   const row = data as MySuite | null;
   if (!row?.id) return { ok: false, reason: 'badCode' };
   const suite = { id: row.id, name: row.name, code: row.code };
-  await writeCache(CACHE_KEY, userId, suite);
+  await writeCachedSuite(userId, suite);
   return { ok: true, suite };
 }
 
@@ -127,14 +138,82 @@ export async function leaveSuite(): Promise<LeaveResult> {
     return { ok: false, reason: 'unknown' };
   }
   // (Deleting nothing isn't an error: if I'd already left, I'm out either way.)
-  await writeCache(CACHE_KEY, userId, null);
-  await writeCache(MEMBERS_CACHE_KEY, userId, null);
+  await forgetSuiteOnDevice(userId);
   return { ok: true };
 }
 
-function reasonFrom(error: PostgrestError, status: number, fn: string): SuiteActionProblem {
+// ─── Owner only (0007_security_batch_2.sql) ───────────────────────────────────
+// The database checks I'm the owner itself; the app only hides the buttons from everyone else.
+export type OwnerProblem =
+  | 'notOwner' // I'm not the owner (maybe it changed hands a moment ago)
+  | 'notInSuite' // remove: they're not in my suite (any more)
+  | 'useLeave' // remove: that's me (leaving is Settings → Leave suite)
+  | SuiteProblem;
+export type RemoveResult = { ok: true } | { ok: false; reason: OwnerProblem };
+export type NewCodeResult = { ok: true; code: string } | { ok: false; reason: OwnerProblem };
+
+const ownerProblemWords: Record<string, OwnerProblem> = {
+  not_owner: 'notOwner',
+  not_in_suite: 'notInSuite',
+  use_leave: 'useLeave',
+  not_signed_in: 'signedOut',
+};
+
+// remove_member(target uuid) → nothing back. It also gives the suite a new code, and (since
+// 0008_removed_notice.sql) leaves the removed person a note so their app can tell them.
+export async function removeMember(personId: string): Promise<RemoveResult> {
+  const { data: auth } = await supabase.auth.getSession();
+  if (!auth.session) return { ok: false, reason: 'signedOut' };
+
+  const { error, status } = await supabase.rpc('remove_member', { target: personId });
+  if (error) return { ok: false, reason: reasonFrom(error, status, 'remove_member', ownerProblemWords) };
+  return { ok: true };
+}
+
+// reset_suite_code() → the new code, as text.
+export async function resetSuiteCode(): Promise<NewCodeResult> {
+  const { data: auth } = await supabase.auth.getSession();
+  if (!auth.session) return { ok: false, reason: 'signedOut' };
+
+  const { data, error, status } = await supabase.rpc('reset_suite_code');
+  if (error) return { ok: false, reason: reasonFrom(error, status, 'reset_suite_code', ownerProblemWords) };
+  if (typeof data !== 'string' || !data) return { ok: false, reason: 'unknown' };
+  return { ok: true, code: data };
+}
+
+// ─── "You were removed" (0008_removed_notice.sql) ─────────────────────────────
+// One note per person, readable only by them. It carries the suite's name because once
+// you're out, the rules won't show you the suite any more.
+export type Removal = { suiteId: string; suiteName: string; removedAt: string };
+type RemovalRow = { suite_id: string; suite_name: string; removed_at: string };
+
+export const removalFromRow = (row: RemovalRow): Removal => ({
+  suiteId: row.suite_id,
+  suiteName: row.suite_name,
+  removedAt: row.removed_at,
+});
+
+// null = no note, or we couldn't check (offline): either way, no notice.
+export async function fetchMyRemoval(): Promise<Removal | null> {
+  const { data, error } = await supabase
+    .from('suite_removals')
+    .select('suite_id, suite_name, removed_at')
+    .maybeSingle(); // the rules only ever show me my own
+  if (error) {
+    if (__DEV__) console.warn('[den] fetchMyRemoval failed:', error.code, error.message);
+    return null;
+  }
+  return data ? removalFromRow(data as RemovalRow) : null;
+}
+
+function reasonFrom<P extends string>(
+  error: PostgrestError,
+  status: number,
+  fn: string,
+  words: Record<string, P>,
+): P | 'offline' | 'unknown' {
   if (status === 0) return 'offline'; // couldn't reach the server at all
-  const known = problemWords[error.message];
+  const known = words[error.message];
   if (known) return known;
   if (__DEV__) console.warn(`[den] ${fn} failed:`, error.code, error.message);
   return 'unknown';

@@ -2,7 +2,7 @@
 // plus what den. says when creating or joining a suite doesn't work (at the bottom).
 
 import type { Member } from './members';
-import type { SuiteProblem, SuiteActionProblem } from './suite';
+import type { OwnerProblem, SuiteProblem, SuiteActionProblem } from './suite';
 import type { StatusKey } from '../theme';
 
 // Someone with a CURRENT status. Home only passes these in: run-out statuses and
@@ -108,4 +108,41 @@ export const leaveCopy = {
     signedOut: "You're signed out. Sign in and try again.",
     unknown: "That didn't work. You're still in.",
   } satisfies Record<SuiteProblem, string>,
+};
+
+// ─── Owner buttons (roommate screen + Invite sheet) ───────────────────────────
+// Shared by Remove and New code. `notInSuite` only happens on Remove.
+const ownerProblems = {
+  notOwner: "Only the suite's owner can do that.",
+  notInSuite: "They're not in the suite any more.",
+  useLeave: "That's you! Leaving lives in Settings.",
+  offline: "Can't reach den. right now. Nothing changed.",
+  signedOut: "You're signed out. Sign in and try again.",
+  unknown: "That didn't work. Nothing changed.",
+} satisfies Record<OwnerProblem, string>;
+
+// Hold to remove (the same hold-and-shake row as Leave suite).
+export const removeCopy = {
+  title: 'Hold to remove',
+  screenReaderTitle: 'Remove from suite', // the tap-twice version, when a screen reader is on
+  confirmTitle: 'Tap again to remove',
+  busyTitle: 'Removing…',
+  subtitle: (name: string) => `Take ${name} out of the suite`,
+  // Shown while holding.
+  warning: (name: string) => `${name}'s out, and your invite code changes so they can't walk back in.`,
+  problems: ownerProblems,
+};
+
+export const newCodeCopy = {
+  button: 'New code',
+  confirm: 'Tap again: old code stops working',
+  busy: 'Making a new one…',
+  done: 'New code ready',
+  problems: ownerProblems,
+};
+
+// ─── Find your suite, after being removed ─────────────────────────────────────
+export const removedCopy = {
+  title: (suiteName: string) => `You were removed from ${suiteName}.`,
+  line: 'Got a new code? Pop it in below.',
 };

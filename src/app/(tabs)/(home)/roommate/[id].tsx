@@ -4,6 +4,10 @@
 // are still fake and only exist for the old pretend roommates, so for now real people
 // show no schedule (they get their own table later).
 //
+// The suite's owner also sees "Hold to remove" at the bottom (never on their own page): the
+// same hold-and-shake row as Leave suite (HoldToConfirmRow). Once the database says yes
+// (remove_member, via Suite.tsx), the page flies back to Home, where they're already gone.
+//
 // The avatar "flies" from the row you tapped into the big avatar up top.
 // Reanimated's real shared element transitions are switched off by default in
 // our version (and do nothing on web), so we fake it:
@@ -37,9 +41,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { scheduleOnRN } from 'react-native-worklets';
-import { ChevronLeft } from 'lucide-react-native';
+import { ChevronLeft, UserMinus } from 'lucide-react-native';
 
 import { useIslandClearance } from '../../../../components/IslandTabBar';
+import { HoldToConfirmRow } from '../../../../components/HoldToConfirmRow';
 import { PlaceholderScreen } from '../../../../components/PlaceholderScreen';
 import { PressableScale } from '../../../../components/PressableScale';
 import { TomorrowCard } from '../../../../components/roommate/TomorrowCard';
@@ -51,8 +56,10 @@ import type { Schedule } from '../../../../data/mock';
 import type { Member } from '../../../../lib/members';
 import { nudgeCopy, planSoonToast } from '../../../../lib/roommateCopy';
 import { describeStatus } from '../../../../lib/statusCopy';
+import { removeCopy } from '../../../../lib/suiteCopy';
 import type { StatusView } from '../../../../lib/statusCopy';
 import { useNow } from '../../../../lib/useNow';
+import { useSession } from '../../../../state/Session';
 import { useSuite } from '../../../../state/Suite';
 import { avatarColors, colors, fonts, motion, radius, shadow, space, statusColors, type } from '../../../../theme';
 
@@ -80,9 +87,15 @@ function parseFrom(params: { fromX?: string; fromY?: string; fromSize?: string }
 export default function RoommateScreen() {
   const params = useLocalSearchParams<{ id: string; fromX?: string; fromY?: string; fromSize?: string }>();
   const router = useRouter();
-  const { members, membersFailed } = useSuite();
+  const { members, membersFailed, removeMember } = useSuite();
+  const { userId } = useSession();
   const now = useNow();
-  const person = members?.find((m) => m.id === params.id);
+  // Just removed them? They're gone from `members` straight away, but this page still has
+  // to fly back to Home, so it keeps showing them until it closes.
+  const [removed, setRemoved] = useState<Member | null>(null);
+  const person = members?.find((m) => m.id === params.id) ?? removed;
+  const iAmOwner = members?.find((m) => m.id === userId)?.role === 'owner';
+  const canRemove = iAmOwner && person !== null && person !== undefined && person.id !== userId;
 
   // Back to Home. If there's nothing to go back to (e.g. the page was
   // refreshed in a browser), go Home instead.
@@ -98,6 +111,16 @@ export default function RoommateScreen() {
     );
   }
 
+  // Holding "remove" filled up. A string back = it failed (the row shows it).
+  const remove = async () => {
+    setRemoved(person); // keep drawing them while the page closes
+    const result = await removeMember(person.id);
+    // "not in the suite" = they'd already gone: same outcome, so close as well.
+    if (result.ok || result.reason === 'notInSuite') return;
+    setRemoved(null);
+    return removeCopy.problems[result.reason];
+  };
+
   return (
     <RoommateDetail
       person={person}
@@ -105,6 +128,7 @@ export default function RoommateScreen() {
       schedule={getSchedule(person.id)}
       from={parseFrom(params)}
       onBack={goBack}
+      onRemove={canRemove ? remove : undefined}
     />
   );
 }
@@ -115,9 +139,10 @@ type DetailProps = {
   schedule: Schedule | undefined;
   from: Point | null; // where the row's avatar was, for the flight
   onBack: () => void;
+  onRemove?: () => Promise<string | void>; // owner only; a string back = it failed
 };
 
-function RoommateDetail({ person, view, schedule, from, onBack }: DetailProps) {
+function RoommateDetail({ person, view, schedule, from, onBack, onRemove }: DetailProps) {
   const insets = useSafeAreaInsets();
   const islandClearance = useIslandClearance();
   const toast = useToast();
@@ -286,6 +311,14 @@ function RoommateDetail({ person, view, schedule, from, onBack }: DetailProps) {
 
   const handleInvite = () => toast.show(planSoonToast);
 
+  // Removed: fly back to Home (they've already dropped off the list there).
+  const handleRemove = async () => {
+    if (!onRemove) return;
+    const failed = await onRemove();
+    if (failed) return failed;
+    leave(onBack);
+  };
+
   const initial = Array.from(person.name)[0]?.toUpperCase() ?? '?'; // Array.from keeps emoji whole
 
   return (
@@ -381,6 +414,21 @@ function RoommateDetail({ person, view, schedule, from, onBack }: DetailProps) {
             </Animated.Text>
             <WeekGrid week={schedule.week} delay={GRID_START} />
           </>
+        )}
+
+        {onRemove && (
+          <Animated.View entering={enter(schedule ? GRID_START : 180)} style={styles.removeRow}>
+            <HoldToConfirmRow
+              icon={UserMinus}
+              title={removeCopy.title}
+              screenReaderTitle={removeCopy.screenReaderTitle}
+              screenReaderConfirmTitle={removeCopy.confirmTitle}
+              busyTitle={removeCopy.busyTitle}
+              subtitle={removeCopy.subtitle(person.name)}
+              warning={() => removeCopy.warning(person.name)}
+              onConfirm={handleRemove}
+            />
+          </Animated.View>
         )}
       </Animated.ScrollView>
 
@@ -491,6 +539,9 @@ const styles = StyleSheet.create({
   },
   primaryText: {
     ...type.button,
+  },
+  removeRow: {
+    marginTop: space.lg, // a little apart from the friendly buttons above
   },
   sectionTitle: {
     ...type.heading,

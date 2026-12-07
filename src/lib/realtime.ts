@@ -6,6 +6,12 @@
 //   - The app keeps one open line to Supabase (a WebSocket). On it we open a "channel" that says
 //     "tell me about new or changed rows in `statuses` and in my suite's `shopping_items`".
 //   - Each change arrives as the row's new contents (onStatus / onItem).
+//   - We also listen for "removed from this suite" notes (`suite_removals`, from
+//     0008_removed_notice.sql). The note is about me → I've been removed. About someone
+//     else → they drop off Home straight away. (I can still read a note about me after I'm
+//     out of the suite: the read rule allows "my own note, or my suite's".)
+//   - If the channel is refused (CHANNEL_ERROR), onTrouble() runs. One reason that can happen:
+//     I was just removed, so the join rule (0006) no longer lets me in. The app then checks.
 //   - The database's security rules still decide what we hear: Realtime checks every change
 //     against the same "who may read this row" rules as a normal fetch, as the signed-in person.
 //     So there's no suite filter on statuses at all, and the one on shopping_items only saves
@@ -49,10 +55,19 @@ export type LiveItemRow = {
   deleted_at: string | null;
 };
 
+export type LiveRemovalRow = {
+  user_id: string;
+  suite_id: string;
+  suite_name: string;
+  removed_at: string;
+};
+
 export type LiveHandlers = {
   onStatus: (row: LiveStatusRow) => void;
   onItem: (row: LiveItemRow, event: 'INSERT' | 'UPDATE') => void;
+  onRemoved: (row: LiveRemovalRow) => void; // the owner just removed someone (maybe me)
   onConnected: () => void; // just (re)connected: fetch once, in case we missed something
+  onTrouble: () => void; // the channel was refused: worth checking I'm still in the suite
 };
 
 // Each channel gets its own name. (Asking for a name that's still in use, say one that's
@@ -68,6 +83,9 @@ export function listenToSuite(suiteId: string, handlers: LiveHandlers): () => vo
     channelCount += 1;
     const items = { schema: 'public', table: 'shopping_items', filter: `suite_id=eq.${suiteId}` } as const;
     const statuses = { schema: 'public', table: 'statuses' } as const;
+    // Notes about this suite: someone removed, me included. Someone removed a second time has
+    // their old note overwritten, which arrives as an UPDATE.
+    const removals = { schema: 'public', table: 'suite_removals', filter: `suite_id=eq.${suiteId}` } as const;
 
     channel = supabase
       // private: Realtime's "Allow public access to channels" is switched off (security review,
@@ -79,10 +97,13 @@ export function listenToSuite(suiteId: string, handlers: LiveHandlers): () => vo
       .on<LiveStatusRow>('postgres_changes', { event: 'UPDATE', ...statuses }, (p) => handlers.onStatus(p.new))
       .on<LiveItemRow>('postgres_changes', { event: 'INSERT', ...items }, (p) => handlers.onItem(p.new, 'INSERT'))
       .on<LiveItemRow>('postgres_changes', { event: 'UPDATE', ...items }, (p) => handlers.onItem(p.new, 'UPDATE'))
+      .on<LiveRemovalRow>('postgres_changes', { event: 'INSERT', ...removals }, (p) => handlers.onRemoved(p.new))
+      .on<LiveRemovalRow>('postgres_changes', { event: 'UPDATE', ...removals }, (p) => handlers.onRemoved(p.new))
       .subscribe((state, error) => {
         // Shown in the console while developing, like the "[den] auth:" lines.
         if (__DEV__) console.log(`[den] live: ${state}`, error ?? '');
         if (state === 'SUBSCRIBED') handlers.onConnected();
+        if (state === 'CHANNEL_ERROR') handlers.onTrouble();
       });
   };
 
