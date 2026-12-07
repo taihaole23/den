@@ -77,7 +77,7 @@ export const mapPeople: MapPerson[] = [
     id: 'alex',
     name: 'Alex',
     color: 'grey',
-    status: 'out',
+    status: 'home', // not sharing location, but the status still shows (green outline, faded)
     sharing: false,
   },
 ];

@@ -676,7 +676,7 @@ browser with fake people. Nothing about your location is read or sent yet.
 - `src/data/mockMap.ts`: the fake people (where they are, when that was) and the suite's home spot.
   Positions are `[longitude, latitude]`, MapLibre's order (the opposite of how people say it).
 - `src/lib/mapCopy.ts`: the rules. Under 5 min old = **live** (pulsing ring). Over 24 h = **idle**
-  (faded pin, hollow grey ring on the avatar). Not sharing = **off** (grey pin beside home).
+  (faded pin, hollow grey ring on the avatar). Not sharing = **off** (faded grey pin beside home, outline still their real status colour).
   Also "12m ago", and the card's line ("at home · 1 min ago": within 100 m of home counts as home).
 - `src/components/map/DenMap.web.tsx`: the map in the browser. **MapLibre** draws the streets using our
   "den. muted" style (`den-map-style.json`, made with `design/map-style/make_den_style.py`). The street

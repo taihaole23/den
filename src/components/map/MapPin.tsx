@@ -4,7 +4,8 @@
 //   live   (spot < 5 min old)  → a soft ring in their status colour pulses out from the pin
 //   recent                     → still pin + a little "12m ago" tag underneath
 //   idle   (spot > 24 h old)   → faded pin + hollow grey ring on its corner + "2d ago"
-//   off    (not sharing)       → plain grey pin, parked beside the home pin
+//   off    (not sharing)       → faded grey pin (outline still their real status colour),
+//                                 parked beside the home pin
 // The coloured outline is their status colour; the inside is their profile colour.
 // The selected pin grows a little.
 //
@@ -44,7 +45,7 @@ type Props = {
 export function MapPin({ person, fresh, ago, selected, onPress }: Props) {
   const off = fresh === 'off';
   const avatar = off ? { bg: colors.subtleFill, text: colors.textMuted } : avatarColors[person.color];
-  const outline = off ? colors.hairline : statusColors[person.status].dot;
+  const outline = statusColors[person.status].dot; // their real status, sharing or not
 
   const scale = useSharedValue(1);
   useEffect(() => {
@@ -60,7 +61,7 @@ export function MapPin({ person, fresh, ago, selected, onPress }: Props) {
       style={styles.slot}
     >
       {fresh === 'live' && <PulseRing color={outline} />}
-      <Animated.View style={[styles.pin, { borderColor: outline }, fresh === 'idle' && styles.faded, grow]}>
+      <Animated.View style={[styles.pin, { borderColor: outline }, (fresh === 'idle' || off) && styles.faded, grow]}>
         <View style={[styles.face, { backgroundColor: avatar.bg }]}>
           <Text style={[styles.initial, { color: avatar.text }]}>{Array.from(person.name)[0]?.toUpperCase()}</Text>
         </View>
