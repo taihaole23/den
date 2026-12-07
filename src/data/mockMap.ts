@@ -1,5 +1,6 @@
 // Fake people and places for the Map tab (Map step 1: see ROADMAP.md).
-// Nothing here is real or shared with anyone. In step 4 the positions come
+// Nothing here is real or shared with anyone. (You aren't in here any more: since
+// Map step 2 the Map screen adds the real you, from src/state/MyLocation.tsx.) In step 4 the positions come
 // from Supabase instead, and in step 5 the suite owner sets the real home spot.
 //
 // Positions are [longitude, latitude], the order MapLibre wants
@@ -35,17 +36,8 @@ export const suiteHome: SuiteHome = {
 const openedAt = Date.now();
 const minutesAgo = (min: number) => openedAt - min * 60_000;
 
+// Your roommates (fake).
 export const mapPeople: MapPerson[] = [
-  {
-    id: 'me',
-    name: 'You',
-    color: 'pink',
-    status: 'studying',
-    isMe: true,
-    sharing: true,
-    at: [-79.3986, 43.6612], // the library
-    updatedAt: minutesAgo(0),
-  },
   {
     id: 'jordan',
     name: 'Jordan',

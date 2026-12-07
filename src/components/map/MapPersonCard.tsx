@@ -1,6 +1,7 @@
 // The card that rises above the avatar row when you pick someone:
 //   (P)  Priya  ( ● Guests over )
 //        at home · 1 min ago
+// Your own card also gets the "share my location" switch on the right.
 // It slides in from below; picking someone else cross-fades to their card
 // (the screen gives each person's card its own `key`).
 
@@ -10,6 +11,7 @@ import Animated, { Easing, FadeInDown, FadeOutDown } from 'react-native-reanimat
 import type { MapPerson } from '../../data/mockMap';
 import { avatarColors, colors, fonts, motion, radius, shadow, space } from '../../theme';
 import { StatusPill } from '../StatusPill';
+import { Toggle } from '../Toggle';
 
 // Plain presets only (see the note in components/roommate/TomorrowCard.tsx);
 // on web, layout animations need a bezier easing, not Easing.out(...).
@@ -20,9 +22,10 @@ type Props = {
   person: MapPerson;
   line: string; // "at home · 1 min ago"
   bottom: number; // distance from the bottom of the screen
+  sharingSwitch?: { value: boolean; onChange: (next: boolean) => void }; // only on your own card
 };
 
-export function MapPersonCard({ person, line, bottom }: Props) {
+export function MapPersonCard({ person, line, bottom, sharingSwitch }: Props) {
   const avatar = avatarColors[person.color];
   return (
     <Animated.View entering={enter} exiting={leave} style={[styles.card, { bottom }]}>
@@ -38,6 +41,9 @@ export function MapPersonCard({ person, line, bottom }: Props) {
         </View>
         <Text style={styles.line}>{line}</Text>
       </View>
+      {sharingSwitch && (
+        <Toggle value={sharingSwitch.value} onChange={sharingSwitch.onChange} label="Share my location" />
+      )}
     </Animated.View>
   );
 }

@@ -91,7 +91,7 @@ den/
     ├── components/      ← REUSABLE PIECES used by screens (buttons, rows, cards)
     ├── state/           ← SHARED MEMORY that many screens read (my status, the list, the suite)
     ├── data/mock.ts     ← FAKE DATA still left (my starting status, schedules)
-    ├── data/mockMap.ts  ← FAKE map people + the suite's home spot (Map step 1)
+    ├── data/mockMap.ts  ← FAKE map roommates + the suite's home spot (you're real since Map step 2)
     ├── lib/             ← HELPERS (fun copy text, small utilities, the Supabase connection)
     └── theme.ts         ← ALL colours, fonts, sizes, radii, animation timings
 ```
@@ -114,7 +114,7 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/(tabs)/(home)/index.tsx` | `/` | Home ("who's home.") |
 | `src/app/(tabs)/(home)/roommate/[id].tsx` | `/roommate/jordan` | A roommate's detail page |
 | `src/app/(tabs)/list.tsx` | `/list` | Shared shopping list |
-| `src/app/(tabs)/map.tsx` | `/map` | Map ("where's everyone."), fake people, browser only for now |
+| `src/app/(tabs)/map.tsx` | `/map` | Map ("where's everyone."): real you, fake roommates, browser only for now |
 | `src/app/(tabs)/settings.tsx` | `/settings` | Settings |
 | `src/app/status.tsx` | `/status` | Change Status sheet |
 | `src/app/invite.tsx` | `/invite` | Invite sheet |
@@ -271,9 +271,10 @@ Things that work well:
 - "Your status ran out" card: keep going for 30 min / 1 hour / 2 hours / a custom time (Step 8b)
 
 - Map tab, step 1: the real map in the browser with **fake** people (see section 13)
+- Map tab, step 2: you're real on the map, with a "share my location" switch (on this device only)
 
 **Not yet:**
-- Map steps 2–6: sharing switch, your real location, roommates' real spots, the home spot, phones
+- Map steps 3–6: the database table, roommates' real spots, the home spot, phones
 - Plans (dinner night, movie night)
 - Google sign-in (the Google button still skips straight to Profile)
 - Building an installable Android app (EAS Build)
@@ -669,8 +670,9 @@ listens for notes about its suite:
 
 ## 13. The Map tab
 
-The plan (ROADMAP.md, "Features for later") has six steps. **Done: step 1**, a real map in the
-browser with fake people. Nothing about your location is read or sent yet.
+The plan (ROADMAP.md, "Features for later") has six steps. **Done: steps 1 and 2**: a real map in
+the browser, with the real you and fake roommates. Your location can now be read (if you switch it
+on), but it stays on your device: nothing is sent anywhere yet (that's step 4).
 
 **The pieces**
 - `src/data/mockMap.ts`: the fake people (where they are, when that was) and the suite's home spot.
@@ -693,6 +695,21 @@ as you drag and zoom. We make one empty box per person and let React draw our ow
 **Flying:** tapping an avatar or pin sets `flyTo`, and the map glides there (800 ms: longer than our
 usual 150–300 ms, because the map moves a long way). `padding` keeps the target out from under the
 title, card and island.
+
+**Your own location (step 2): `src/state/MyLocation.tsx`**
+- It sits at the top of the app (`src/app/_layout.tsx`), not in the Map screen, so it keeps following
+  you on any tab, the way the plan says ("while den. is open").
+- **Off by default.** Tap your own avatar ("You") and your card has a switch. Turning it on asks for
+  permission (`expo-location`'s `requestForegroundPermissionsAsync`). Said no? The switch flips back
+  and the card says why (`locationProblemLine` in `mapCopy.ts`).
+- While it's on and den. is in front, `watchPositionAsync` calls back each time you move about 10 m.
+  When den. (or the browser tab) goes to the background, `AppState` notices and we stop following.
+- Spots are rounded to 4 decimal places (about 10 m) straight away, so a more exact one never travels further.
+- Turning it off forgets your spot at once. The switch itself is remembered on the device
+  (`deviceCache.ts`, tagged with your account), so it's still on next time you open den.
+- The first time it finds you after you switch on, the map flies to your pin.
+- Browsers only allow location on `https://` pages or `localhost`. So testing on your computer works;
+  opening the dev server from your phone's browser (`http://192.168…`) won't let it ask.
 
 **Why maplibre-gl v5 and not v6:** v6 loads a separate helper file (its "worker") from next to itself,
 which Expo's bundler doesn't keep. v5 has the worker built in.

@@ -37,7 +37,7 @@ export function MapAvatarRow({ people, selectedId, onPress }: Props) {
         {people.map(({ person, fresh }) => {
           const avatar = avatarColors[person.color];
           return (
-            <Item key={person.id} label={person.name} selected={selectedId === person.id} onPress={() => onPress(person.id)}>
+            <Item key={person.id} label={person.isMe ? 'You' : person.name} selected={selectedId === person.id} onPress={() => onPress(person.id)}>
               <View style={[styles.avatar, { backgroundColor: avatar.bg }]}>
                 <Text style={[styles.initial, { color: avatar.text }]}>{Array.from(person.name)[0]?.toUpperCase()}</Text>
               </View>

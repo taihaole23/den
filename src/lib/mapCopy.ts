@@ -3,8 +3,12 @@
 //   - "12m ago" under a pin, "12 min ago" on the card
 //   - the one line on the card ("at home · 1 min ago")
 //   - where people who aren't sharing get drawn (grey, beside the home pin)
+//   - what to say when your own location can't be turned on (locationProblemLine)
+
+import { Platform } from 'react-native';
 
 import type { LngLat, MapPerson, SuiteHome } from '../data/mockMap';
+import type { LocationProblem } from '../state/MyLocation';
 
 const MINUTE = 60_000;
 const LIVE_FOR = 5 * MINUTE; // newer than this: pulsing ring
@@ -54,6 +58,7 @@ export function metresBetween(a: LngLat, b: LngLat): number {
 
 // The one line under the name on the card.
 export function whereLine(person: MapPerson, home: SuiteHome, now: number): string {
+  if (person.sharing && !person.at) return 'finding you…'; // switched on, waiting for the first fix
   const fresh = freshness(person, now);
   if (fresh === 'off' || !person.at || person.updatedAt === undefined) {
     return person.isMe ? "location off · roommates can't see you" : 'not sharing their location';
@@ -71,4 +76,13 @@ export function pinSpot(person: MapPerson, notSharingIndex: number, home: SuiteH
   if (person.sharing) return null; // sharing, but no spot sent yet: no pin
   const STEP = 0.0008; // roughly 65 m sideways per person
   return [home.at[0] + STEP * notSharingIndex, home.at[1] - 0.0009]; // ~100 m below home, clear of its label
+}
+
+// The card line when your own location couldn't be turned on (see src/state/MyLocation.tsx).
+export function locationProblemLine(problem: LocationProblem): string {
+  if (problem === 'denied') return 'no location, no pin. flip it on whenever.';
+  if (problem === 'unavailable') return "can't find you right now. is location on?";
+  return Platform.OS === 'web'
+    ? "location's blocked. allow it in your browser's site settings."
+    : "location's off for den. turn it on in your phone's settings.";
 }
