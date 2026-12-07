@@ -91,6 +91,7 @@ den/
     ├── components/      ← REUSABLE PIECES used by screens (buttons, rows, cards)
     ├── state/           ← SHARED MEMORY that many screens read (my status, the list, the suite)
     ├── data/mock.ts     ← FAKE DATA still left (my starting status, schedules)
+    ├── data/mockMap.ts  ← FAKE map people + the suite's home spot (Map step 1)
     ├── lib/             ← HELPERS (fun copy text, small utilities, the Supabase connection)
     └── theme.ts         ← ALL colours, fonts, sizes, radii, animation timings
 ```
@@ -113,7 +114,7 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/(tabs)/(home)/index.tsx` | `/` | Home ("who's home.") |
 | `src/app/(tabs)/(home)/roommate/[id].tsx` | `/roommate/jordan` | A roommate's detail page |
 | `src/app/(tabs)/list.tsx` | `/list` | Shared shopping list |
-| `src/app/(tabs)/map.tsx` | `/map` | Placeholder |
+| `src/app/(tabs)/map.tsx` | `/map` | Map ("where's everyone."), fake people, browser only for now |
 | `src/app/(tabs)/settings.tsx` | `/settings` | Settings |
 | `src/app/status.tsx` | `/status` | Change Status sheet |
 | `src/app/invite.tsx` | `/invite` | Invite sheet |
@@ -269,8 +270,10 @@ Things that work well:
 
 - "Your status ran out" card: keep going for 30 min / 1 hour / 2 hours / a custom time (Step 8b)
 
+- Map tab, step 1: the real map in the browser with **fake** people (see section 13)
+
 **Not yet:**
-- Map tab (placeholder)
+- Map steps 2–6: sharing switch, your real location, roommates' real spots, the home spot, phones
 - Plans (dinner night, movie night)
 - Google sign-in (the Google button still skips straight to Profile)
 - Building an installable Android app (EAS Build)
@@ -661,3 +664,36 @@ listens for notes about its suite:
 - *Test it:* run `0008`, then re-run `rls_check.sql` (all PASS). Two accounts in one suite, side by side:
   the owner holds Remove on the other's page. The other jumps to Find your suite with the notice; a third
   member's Home drops them. Then on the Invite sheet: New code, tap twice, and the code and QR change.
+
+---
+
+## 13. The Map tab
+
+The plan (ROADMAP.md, "Features for later") has six steps. **Done: step 1**, a real map in the
+browser with fake people. Nothing about your location is read or sent yet.
+
+**The pieces**
+- `src/data/mockMap.ts`: the fake people (where they are, when that was) and the suite's home spot.
+  Positions are `[longitude, latitude]`, MapLibre's order (the opposite of how people say it).
+- `src/lib/mapCopy.ts`: the rules. Under 5 min old = **live** (pulsing ring). Over 24 h = **idle**
+  (faded pin, hollow grey ring on the avatar). Not sharing = **off** (grey pin beside home).
+  Also "12m ago", and the card's line ("at home · 1 min ago": within 100 m of home counts as home).
+- `src/components/map/DenMap.web.tsx`: the map in the browser. **MapLibre** draws the streets using our
+  "den. muted" style (`den-map-style.json`, made with `design/map-style/make_den_style.py`). The street
+  tiles come free from **OpenFreeMap** (no account, no key).
+- `src/components/map/DenMap.tsx`: what phones get for now, a "coming soon" card. The phone map needs
+  native code, so it waits for the development build (step 6). Expo picks `.web.tsx` in the browser
+  and the plain `.tsx` file everywhere else, so the Map screen doesn't care which one it gets.
+- `MapPin.tsx` (pins + the black home pin), `MapAvatarRow.tsx` (the floating row), `MapPersonCard.tsx`.
+
+**How the pins get onto the map:** MapLibre has "markers", small HTML boxes that stay stuck to a spot
+as you drag and zoom. We make one empty box per person and let React draw our own pin into it
+(`createPortal`). So pins are normal React Native views, with Reanimated animations like the rest of den.
+
+**Flying:** tapping an avatar or pin sets `flyTo`, and the map glides there (800 ms: longer than our
+usual 150–300 ms, because the map moves a long way). `padding` keeps the target out from under the
+title, card and island.
+
+**Why maplibre-gl v5 and not v6:** v6 loads a separate helper file (its "worker") from next to itself,
+which Expo's bundler doesn't keep. v5 has the worker built in.
+
