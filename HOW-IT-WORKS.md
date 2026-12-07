@@ -261,8 +261,8 @@ Things that work well:
 - **Real** suites: create one (real invite code + QR) or join one with a code
 - **Real** Home roommates: names, colours and statuses from Supabase, with pull to refresh
 - **Real** Leave suite (Settings → Account)
-- **Owner buttons** (Step 12b): hold to remove a roommate (their page), tap twice for a new invite code
-  (Invite sheet). A removed person is told so, live (see "Owner buttons" in section 12)
+- **Owner buttons** (Step 12b): hold to remove a roommate (their page; their row then turns to dust on Home),
+  tap twice for a new invite code (Invite sheet). A removed person is told so, live (see "Owner buttons" in section 12)
 - **Real** status changes: yours is saved to Supabase
 - **Live updates** (Step 10): roommates' statuses and list changes appear by themselves (see section 12)
 - Invite sheet (code, QR, share link)
@@ -301,6 +301,9 @@ dashboard's SQL Editor once, in order, and never edited afterwards. Changes go i
 - `0008_removed_notice.sql`: when the owner removes someone, `remove_member` also leaves a note in a new
   `suite_removals` table, shared with live updates, so the removed person (and the rest of the suite)
   hears about it straight away (see "Owner buttons" below).
+- `0009_live_joins_and_leaves.sql`: when someone joins or leaves, a trigger stamps the suite's row
+  (`suites.members_changed_at`), and `suites` is shared with live updates, so everyone still in the suite
+  sees the new person appear / the leaver drop off without refreshing (see "Live updates" below).
 
 **Security test: `supabase/tests/rls_check.sql`.** Paste it into the SQL Editor and run it any time
 the rules change. It makes fake users (Alice, Bob, Carol, Casey, Dana), *acts as* them by setting the
@@ -584,6 +587,11 @@ When a roommate changes their status or the list, your screen changes by itself,
   `src/state/LiveUpdates.tsx` (draws nothing, sits in `_layout.tsx`) passes each change to the right
   state file: `Suite.tsx` (a roommate's status), `MyStatus.tsx` (mine, changed on another device) and
   `ShoppingList.tsx` (list items).
+- **Joins and leaves.** Leaving *deletes* a `suite_members` row, and we never listen for deletes (the
+  rules can't be checked on a row that's gone). So instead the database stamps the suite's own row
+  whenever someone joins or leaves (`0009`), and the app listens for *that* row changing. When it does,
+  it fetches the members again (the new person appears, the leaver drops off) and re-reads the suite
+  (so a new invite code shows up live too). Only people in the suite right now hear it.
 - **Never older news.** A status only replaces the one on screen if its `updated_at` is newer, so a late
   message can't undo a newer status. The echo of *my own* change is ignored (it's not newer); a list item
   with my own saves still going keeps what's on my screen.
@@ -602,7 +610,8 @@ When a roommate changes their status or the list, your screen changes by itself,
     as when you do it (no buzz: it wasn't your finger)
 - **Seeing it work:** the browser console prints `[den] live: SUBSCRIBED` when connected.
 - *Test it:* two accounts in the same suite, side by side (e.g. two browsers). Change status on one; add,
-  check, swipe and undo on one. The other follows within a second. Then turn "Pretend I'm offline" on in
+  check, swipe and undo on one. The other follows within a second. Join or leave with a third account:
+  the others' Home changes by itself. Then turn "Pretend I'm offline" on in
   one, make changes in the other, turn it off: it catches up.
 
 ### Owner buttons (Step 12b)
@@ -610,8 +619,24 @@ Whoever owns the suite (`suite_members.role = 'owner'`) gets two extra buttons. 
 "are you the owner?" itself (`0007`); the app only hides the buttons from everyone else.
 - **Remove a roommate:** on their page, a **Hold to remove** row at the bottom (not on your own page). It's
   the same hold-and-shake row as Leave suite (`HoldToConfirmRow`; screen readers get tap-twice instead).
-  When it fills, the app calls `remove_member(target)`. Once the database says yes, they drop off Home and
-  the page flies back there. Removing someone also gives the suite a new code, which the app fetches.
+  When it fills, the app calls `remove_member(target)`. Once the database says yes, the page flies back to
+  Home, the avatar lands on their row, and the row **turns to dust** (the "snap", below). Removing someone
+  also gives the suite a new code, which the app fetches.
+- **The snap** (`src/components/home/DustAway.tsx`): after a removal, `Suite.tsx` keeps the person in
+  `farewells` for a moment, and Home puts their row back in its old spot. Once Home is on screen again
+  a grid of ~26px **pieces** (about 39) is laid over the row, each drawing its own (frozen, cheap) copy of the row so
+  together they look identical (the copies leave off the card shadow: the pieces would cut it off anyway,
+  and dozens of blurry shadows made phones freeze). Drawing them is the slow part, so the snap waits until
+  they're really on screen (their layer reports its layout, plus one frame), then a 250 ms still pause. Then a
+  haptic buzz, and a wave runs left to right: each piece goes ash-grey, then drifts up and right, spins,
+  shrinks and fades, while 26 little **clouds** of dots blow off as fine dust. A cloud is animated as one
+  thing and grows as it flies, so its ~11 dots spread apart. All of it runs on one 1.6 s clock; each piece
+  and cloud just has its own random start time and direction. Every animated thing costs work on every
+  frame (on web, on the same thread as the rest of the app), so the count is kept low: pieces are the
+  expensive part, and for finer dust add dots per cloud (nearly free). Then `endFarewell()` drops the row and
+  the rows below glide up. With "reduce motion" on, the row simply fades out. Everyone else in the suite
+  sees it too, and also when someone *leaves*: the live update fetches the members again, and anyone
+  missing from the fresh list becomes a farewell (`applyMembersChanged()` in `Suite.tsx`).
 - **New code:** on the Invite sheet (from Home's + menu), a **New code** pill under the code. Tap once, it
   turns pink ("Tap again: old code stops working"); tap again within 3 s and `reset_suite_code()` hands back
   the new code, which fades in, and the QR draws again (`src/components/invite/NewCodeButton.tsx`).

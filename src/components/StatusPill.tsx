@@ -15,7 +15,7 @@
 // (With "reduce motion" on in the phone's settings, the word just swaps.)
 
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
@@ -175,6 +175,24 @@ export function StatusPill({ status, expired = false }: Props) {
         </View>
       </Animated.View>
     </Animated.View>
+  );
+}
+
+// The same pill as a plain picture: no pulse, no morphing, nothing measured. Much cheaper,
+// for when lots of frozen copies are drawn at once (a row turning to dust, see DustAway).
+export function StillStatusPill({ status, expired = false }: Props) {
+  const c = statusColors[status];
+  return (
+    <View style={[styles.pill, { backgroundColor: expired ? grey.tagBg : c.tagBg }]}>
+      <View style={styles.dotHolder}>
+        <View style={[styles.dot, styles.dotOutline, { borderColor: c.dot, backgroundColor: expired ? grey.tagBg : c.dot }]} />
+      </View>
+      <View style={styles.wordBox}>
+        <Text style={[styles.label, { color: expired ? grey.tagText : c.tagText }]} numberOfLines={1}>
+          {statusLabels[status]}
+        </Text>
+      </View>
+    </View>
   );
 }
 

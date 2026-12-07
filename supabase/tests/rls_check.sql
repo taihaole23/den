@@ -9,6 +9,8 @@
 -- Before 0007_security_batch_2.sql they FAIL. After: all PASS.
 -- Tests 90–99 are the "you were removed" notes (0008_removed_notice.sql).
 -- Before 0008 they FAIL. After: all PASS.
+-- Tests 100–109 are live joins and leaves (0009_live_joins_and_leaves.sql).
+-- Before 0009 they FAIL. After: all PASS.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -274,7 +276,19 @@ begin
         (98, 'admin', 'Dana starts her own Suite C (setup)',      'ok',
              $q$with c as (insert into public.suites (name, code, created_by) values ('Suite C (test)', 'TESTCC', {dana}) returning id)
                 insert into public.suite_members (suite_id, user_id, role) select id, {dana}, 'owner' from c$q$),
-        (99, 'dana',  'a member of ANOTHER suite reads Casey''s note', 'none', $q$select count(*) from public.suite_removals$q$)
+        (99, 'dana',  'a member of ANOTHER suite reads Casey''s note', 'none', $q$select count(*) from public.suite_removals$q$),
+
+        -- L. Live joins and leaves (0009). Bob is alone in Suite B; Casey is in no suite.
+        (100, 'admin', 'suites are shared with live updates (Realtime)', 'count:1', $q$select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'suites'$q$),
+        (101, 'bob',   'sets his suite''s "members changed" time himself', 'none', $q$update public.suites set members_changed_at = now() where id = {suite_b}$q$),
+        (102, 'admin', 'wind Suite B''s "members changed" time back to 2000 (setup)', 'ok', $q$update public.suites set members_changed_at = '2000-01-01' where id = {suite_b}$q$),
+        (103, 'admin', 'Casey joins Suite B (setup)',             'ok',      $q$insert into public.suite_members (suite_id, user_id, role) values ({suite_b}, {casey}, 'member')$q$),
+        (104, 'admin', 'joining stamped Suite B''s row (so Bob hears it live)', 'count:1', $q$select count(*) from public.suites where id = {suite_b} and members_changed_at > '2001-01-01'$q$),
+        (105, 'admin', 'wind it back to 2000 again (setup)',      'ok',      $q$update public.suites set members_changed_at = '2000-01-01' where id = {suite_b}$q$),
+        (106, 'casey', 'leaves Suite B',                          'ok',      $q$delete from public.suite_members where user_id = {casey}$q$),
+        (107, 'admin', 'leaving stamped Suite B''s row too',       'count:1', $q$select count(*) from public.suites where id = {suite_b} and members_changed_at > '2001-01-01'$q$),
+        (108, 'casey', 'once out, can''t read Suite B''s row (so she hears nothing more)', 'none', $q$select count(*) from public.suites where id = {suite_b}$q$),
+        (109, 'dana',  'a member of ANOTHER suite reads Suite B''s row', 'none', $q$select count(*) from public.suites where id = {suite_b}$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop

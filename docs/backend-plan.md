@@ -24,11 +24,18 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 11 | Security batch 1 (`docs/security-review.md`): `0005_security_batch_1.sql`; private live channel (`0006_realtime_private_channel.sql`) + public channels off | ✅ done 2026-12-06 |
 | 12 | Security batch 2: owner removes members, owner makes a new invite code, 10 wrong codes/hour (`0007_security_batch_2.sql`) | ✅ done 2026-12-06 (database + join screen) |
 | 12b | Owner buttons: **Remove** on the roommate screen, **New code** on the Invite screen, "you were removed" notice (+ `0008_removed_notice.sql`) | ✅ built, needs your test |
+| 12c | Live joins and leaves: others' Home updates without refreshing (+ `0009_live_joins_and_leaves.sql`) | ✅ built, needs your test |
 
 ## Where we stopped (2026-12-06, later)
 - **Step 12b is built** (details under Step 12b below), not committed. Needs you to run
   `0008_removed_notice.sql`, re-run `rls_check.sql` (tests 90–99 are new), then the two/three-account test.
   ⚠️ Run `0008` before opening the updated app: it asks Realtime for `suite_removals` changes.
+- **Step 12c is built** too, same commit: joining or leaving now updates everyone's Home live.
+  `0009_live_joins_and_leaves.sql` adds `suites.members_changed_at`, a trigger on `suite_members`
+  (insert/delete) that stamps it, and `suites` to the Realtime publication. The app listens for
+  UPDATE on its own suite's row → `refreshMembers()` + `recheckSuite()` (so a new code arrives live too).
+  Run `0009` after `0008`, then `rls_check.sql` (tests 100–109 are new).
+  ⚠️ Run `0009` before opening the updated app: it asks Realtime for `suites` changes.
 
 ### Earlier (2026-12-06)
 - **Security batches 1 and 2 are done, tested and committed** (`6b7f210`, `5500e80`, `6866768`).
@@ -566,8 +573,8 @@ so you still only hear about your own suite).
   the note) also runs on every (re)connect and on `CHANNEL_ERROR`, in case Realtime refuses the channel
   once I'm out (not checked whether it does). On app open: remembered suite gone → read the note first,
   so Find your suite opens with the notice already there; a note older than my `joinedAt` is ignored.
-- **Not covered:** someone who *leaves* (Settings) still only drops off others' Home on their next
-  refresh/reconnect (no note for leaving). The notice lives in memory only.
+- Someone who *leaves* (Settings) now drops off others' Home live too: Step 12c (`0009`).
+  The notice lives in memory only.
 - Checked: type check, lint, web bundle. **Not yet in the browser or against the real database.**
 - *Your test:* run `0008` (its check queries: 3 tables in the publication, 1 policy), re-run
   `rls_check.sql` (all PASS, incl. 90–99). Then three accounts in one suite (owner, A, B) in three browsers:

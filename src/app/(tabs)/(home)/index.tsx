@@ -9,15 +9,21 @@
 //   nobody here but me              → "just you so far." + Invite button
 //   otherwise                       → one row each: current statuses first, then
 //                                     "no status yet", then run-out ones at the bottom
+//
+// Just removed someone (owner, from their page)? Their row is put back in its old spot
+// (useSuite().farewells) so the avatar has somewhere to fly home to. Once this screen is
+// back in focus, the row turns to dust (DustAway), and the rows below glide up.
+// Someone left or was removed while I'm watching (live update)? Same: their row turns to dust.
 
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Bell, Calendar, ShoppingBag, UserPlus } from 'lucide-react-native';
 
+import { DustAway } from '../../../components/home/DustAway';
 import { MyStatusCard } from '../../../components/home/MyStatusCard';
 import { PlusButton } from '../../../components/home/PlusButton';
 import { PlusMenu } from '../../../components/home/PlusMenu';
@@ -61,20 +67,39 @@ export default function HomeScreen() {
   const islandClearance = useIslandClearance();
   const { me, myView, myCheckIn, extendMyStatus } = useMyStatus(); // shared, so it updates the moment "Update status" is tapped
   const { userId } = useSession();
-  const { suite, members, membersFailed, refreshMembers } = useSuite();
+  const { suite, members, membersFailed, refreshMembers, farewells, endFarewell } = useSuite();
   const { requestInputFocus } = useShoppingList();
   const now = useNow(); // ticks every minute, so statuses run out on their own
   const openStatus = () => router.push('/status');
   const openInvite = () => router.push('/invite');
 
+  // Is this screen the one on screen? (Not while a roommate's page is open on top.)
+  const [focused, setFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, [])
+  );
+
+  // Everyone, plus anyone just removed, put back where they were (until their dust settles).
+  const everyone = [...(members ?? [])];
+  const leavingIds = new Set<string>();
+  if (members) {
+    for (const { member, index } of [...farewells].sort((a, b) => a.index - b.index)) {
+      leavingIds.add(member.id);
+      if (!everyone.some((m) => m.id === member.id)) everyone.splice(Math.min(index, everyone.length), 0, member);
+    }
+  }
+
   // Everyone but me, each with what their status means right now.
-  const rows = (members ?? [])
+  const rows = everyone
     .filter((person) => person.id !== userId)
-    .map((person) => ({ person, view: describeStatus(person.status, now) }))
+    .map((person) => ({ person, view: describeStatus(person.status, now), leaving: leavingIds.has(person.id) }))
     .sort((a, b) => RANK[a.view.kind] - RANK[b.view.kind]);
-  // Only current statuses count towards the banner and the headcount.
-  const present: Present[] = rows.flatMap(({ person, view }) =>
-    view.kind === 'current' ? [{ name: person.name, status: view.key }] : []
+  // Only current statuses count towards the banner and the headcount (and not the person leaving).
+  const present: Present[] = rows.flatMap(({ person, view, leaving }) =>
+    view.kind === 'current' && !leaving ? [{ name: person.name, status: view.key }] : []
   );
   const vibe = getVibe(present);
 
@@ -172,9 +197,26 @@ export default function HomeScreen() {
       </Animated.View>
     );
   } else {
-    roommatesSection = rows.map(({ person, view }, i) => (
-      <Animated.View key={person.id} entering={enter(ROWS_START + i * ROW_STAGGER)} layout={glide}>
-        <RoommateRow person={person} view={view} onPress={(avatar) => openRoommate(person.id, avatar)} />
+    roommatesSection = rows.map(({ person, view, leaving }, i) => (
+      <Animated.View
+        key={person.id}
+        entering={enter(ROWS_START + i * ROW_STAGGER)}
+        layout={glide}
+        pointerEvents={leaving ? 'none' : 'auto'}
+        style={leaving && styles.onTop} // the dust drifts over the rows below
+      >
+        {leaving ? (
+          <DustAway
+            go={focused}
+            radius={radius.cardLg}
+            onDone={() => endFarewell(person.id)}
+            copy={<RoommateRow person={person} view={view} still flat />}
+          >
+            <RoommateRow person={person} view={view} still />
+          </DustAway>
+        ) : (
+          <RoommateRow person={person} view={view} onPress={(avatar) => openRoommate(person.id, avatar)} />
+        )}
       </Animated.View>
     ));
   }
@@ -305,5 +347,8 @@ const styles = StyleSheet.create({
   },
   rows: {
     gap: space.sm + 2,
+  },
+  onTop: {
+    zIndex: 1,
   },
 });

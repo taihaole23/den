@@ -10,6 +10,11 @@
 //     0008_removed_notice.sql). The note is about me → I've been removed. About someone
 //     else → they drop off Home straight away. (I can still read a note about me after I'm
 //     out of the suite: the read rule allows "my own note, or my suite's".)
+//   - We listen for my suite's own row (`suites`) changing. The database stamps it whenever
+//     someone joins or leaves (0009_live_joins_and_leaves.sql), and it also changes when the
+//     owner makes a new invite code or the suite is renamed → onSuiteChanged().
+//     (Why not listen to suite_members? Leaving DELETES a row there, and we never listen for
+//     deletes: see below.)
 //   - If the channel is refused (CHANNEL_ERROR), onTrouble() runs. One reason that can happen:
 //     I was just removed, so the join rule (0006) no longer lets me in. The app then checks.
 //   - The database's security rules still decide what we hear: Realtime checks every change
@@ -66,6 +71,7 @@ export type LiveHandlers = {
   onStatus: (row: LiveStatusRow) => void;
   onItem: (row: LiveItemRow, event: 'INSERT' | 'UPDATE') => void;
   onRemoved: (row: LiveRemovalRow) => void; // the owner just removed someone (maybe me)
+  onSuiteChanged: () => void; // someone joined or left, or the code / name changed
   onConnected: () => void; // just (re)connected: fetch once, in case we missed something
   onTrouble: () => void; // the channel was refused: worth checking I'm still in the suite
 };
@@ -86,6 +92,8 @@ export function listenToSuite(suiteId: string, handlers: LiveHandlers): () => vo
     // Notes about this suite: someone removed, me included. Someone removed a second time has
     // their old note overwritten, which arrives as an UPDATE.
     const removals = { schema: 'public', table: 'suite_removals', filter: `suite_id=eq.${suiteId}` } as const;
+    // My suite's own row. Only UPDATE: it's created before I'm in it, and deleted after I'm out.
+    const suiteRow = { schema: 'public', table: 'suites', filter: `id=eq.${suiteId}` } as const;
 
     channel = supabase
       // private: Realtime's "Allow public access to channels" is switched off (security review,
@@ -99,6 +107,7 @@ export function listenToSuite(suiteId: string, handlers: LiveHandlers): () => vo
       .on<LiveItemRow>('postgres_changes', { event: 'UPDATE', ...items }, (p) => handlers.onItem(p.new, 'UPDATE'))
       .on<LiveRemovalRow>('postgres_changes', { event: 'INSERT', ...removals }, (p) => handlers.onRemoved(p.new))
       .on<LiveRemovalRow>('postgres_changes', { event: 'UPDATE', ...removals }, (p) => handlers.onRemoved(p.new))
+      .on('postgres_changes', { event: 'UPDATE', ...suiteRow }, () => handlers.onSuiteChanged())
       .subscribe((state, error) => {
         // Shown in the console while developing, like the "[den] auth:" lines.
         if (__DEV__) console.log(`[den] live: ${state}`, error ?? '');

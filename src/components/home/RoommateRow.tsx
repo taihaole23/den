@@ -12,6 +12,11 @@
 //
 // When their status changes live, nothing snaps: the pill morphs (StatusPill), the line
 // underneath swaps softly (SwapText), and a first-ever pill fades in.
+//
+// `still` = a frozen picture of the row: not tappable, nothing animated or measured. Used for
+// the pieces of a row turning to dust (DustAway), which each draw their own copy, so it
+// has to be cheap. `flat` also leaves off the card's shadow: the pieces cut it off anyway,
+// and drawing dozens of blurry shadows is what made phones freeze at the start of the dust.
 
 import { useRef } from 'react';
 import type { ComponentRef } from 'react';
@@ -23,7 +28,7 @@ import type { StatusView } from '../../lib/statusCopy';
 import { avatarColors, colors, fonts, motion, radius, shadow, space } from '../../theme';
 import { PressableScale } from '../PressableScale';
 import type { Anchor } from './PlusMenu';
-import { StatusPill } from '../StatusPill';
+import { StatusPill, StillStatusPill } from '../StatusPill';
 import { SwapText } from '../SwapText';
 import { statusLabels } from '../statusIcons';
 
@@ -31,9 +36,11 @@ type Props = {
   person: Pick<Member, 'id' | 'name' | 'color'>;
   view: StatusView;
   onPress?: (avatar: Anchor | null) => void; // where the avatar is, if it could be measured
+  still?: boolean;
+  flat?: boolean; // no shadow (only with `still`)
 };
 
-export function RoommateRow({ person, view, onPress }: Props) {
+export function RoommateRow({ person, view, onPress, still = false, flat = false }: Props) {
   const avatar = avatarColors[person.color];
   const avatarRef = useRef<ComponentRef<typeof View>>(null);
 
@@ -44,16 +51,8 @@ export function RoommateRow({ person, view, onPress }: Props) {
     node.measureInWindow((x, y, width, height) => onPress({ x, y, width, height }));
   };
 
-  return (
-    <PressableScale
-      onPress={handlePress}
-      style={styles.row}
-      scaleTo={0.97} // big cards need less shrink than small buttons
-      accessibilityRole="button"
-      accessibilityLabel={
-        view.kind === 'current' ? `${person.name}, ${statusLabels[view.key]}, ${view.line}` : `${person.name}, ${view.line}`
-      }
-    >
+  const content = (
+    <>
       {/* collapsable={false} makes sure this View really exists on Android, so it can be measured */}
       <View ref={avatarRef} collapsable={false} style={[styles.avatar, { backgroundColor: avatar.bg }]}>
         <Text style={[styles.initial, { color: avatar.text }]}>{Array.from(person.name)[0]?.toUpperCase() ?? '?'}</Text>
@@ -63,16 +62,41 @@ export function RoommateRow({ person, view, onPress }: Props) {
         <Text style={styles.name} numberOfLines={1}>
           {person.name}
         </Text>
-        <SwapText style={styles.note} numberOfLines={1}>
-          {view.line}
-        </SwapText>
+        {still ? (
+          <Text style={styles.note} numberOfLines={1}>
+            {view.line}
+          </Text>
+        ) : (
+          <SwapText style={styles.note} numberOfLines={1}>
+            {view.line}
+          </SwapText>
+        )}
       </View>
 
-      {view.kind !== 'none' && (
-        <Animated.View entering={FadeIn.duration(motion.normal)}>
-          <StatusPill status={view.key} expired={view.kind === 'expired'} />
-        </Animated.View>
-      )}
+      {view.kind !== 'none' &&
+        (still ? (
+          <StillStatusPill status={view.key} expired={view.kind === 'expired'} />
+        ) : (
+          <Animated.View entering={FadeIn.duration(motion.normal)}>
+            <StatusPill status={view.key} expired={view.kind === 'expired'} />
+          </Animated.View>
+        ))}
+    </>
+  );
+
+  if (still) return <View style={[styles.row, !flat && styles.shadow]}>{content}</View>;
+
+  return (
+    <PressableScale
+      onPress={handlePress}
+      style={[styles.row, styles.shadow]}
+      scaleTo={0.97} // big cards need less shrink than small buttons
+      accessibilityRole="button"
+      accessibilityLabel={
+        view.kind === 'current' ? `${person.name}, ${statusLabels[view.key]}, ${view.line}` : `${person.name}, ${view.line}`
+      }
+    >
+      {content}
     </PressableScale>
   );
 }
@@ -87,6 +111,8 @@ const styles = StyleSheet.create({
     paddingRight: space.lg,
     borderRadius: radius.cardLg,
     backgroundColor: colors.card,
+  },
+  shadow: {
     ...shadow.card,
   },
   avatar: {

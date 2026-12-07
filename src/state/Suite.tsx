@@ -10,6 +10,11 @@
 //   - Settings → "Leave suite" calls leaveSuite(). Once the database says yes, the suite is
 //     forgotten here too, and the tabs (src/app/(tabs)/_layout.tsx) send you to Find your suite.
 //   - Owner only: the roommate screen calls removeMember(), the Invite sheet calls resetCode().
+//     Someone just removed is also kept in `farewells` for a moment, so Home can still draw
+//     their row while it turns to dust; Home calls endFarewell() when the dust has settled.
+//   - Everyone else sees the dust too: when a live update says someone left or was removed,
+//     applyMembersChanged() fetches the members, and anyone missing from the fresh list
+//     becomes a farewell.
 //
 // Being removed by the owner: the suite is forgotten the same way as leaving, and
 // `removedFrom` holds the suite's name, so Find your suite can say "You were removed from …".
@@ -32,6 +37,8 @@
 // Live updates (src/state/LiveUpdates.tsx) call applyLiveStatus() when a roommate's status
 // changes: just that person's status is swapped, so their pill morphs in place. Someone we
 // don't know yet (they've just joined) → the members are fetched again.
+// Someone joins or leaves → LiveUpdates.tsx hears my suite's row change and calls
+// refreshMembers() (and recheckSuite(), for the code).
 
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -56,6 +63,10 @@ import type { LeaveResult, MySuite, NewCodeResult, RemoveResult, SuiteActionResu
 import type { LiveRemovalRow, LiveStatusRow } from '../lib/realtime';
 import { useSession } from './Session';
 
+// Someone who just left or was removed, still drawn on Home until their row has turned to dust.
+// `index` = where they were in `members`, so the row goes back in the same spot.
+export type Farewell = { member: Member; index: number };
+
 // What screens draw if there's no suite. They're only shown once you're in one,
 // so this should never really appear.
 const NO_SUITE: Suite = { name: 'your suite', code: '' };
@@ -72,9 +83,12 @@ type SuiteState = {
   leaveSuite: () => Promise<LeaveResult>;
   removeMember: (personId: string) => Promise<RemoveResult>; // owner only
   resetCode: () => Promise<NewCodeResult>; // owner only
+  farewells: Farewell[]; // just removed by me, row not gone from Home yet
+  endFarewell: (personId: string) => void; // their row has turned to dust
   removedFrom: string | null; // the suite's name, if the owner just removed me (else null)
   applyLiveStatus: (row: LiveStatusRow) => void; // someone's status changed (live updates)
   applyRemoval: (row: LiveRemovalRow) => void; // the owner removed someone, maybe me (live updates)
+  applyMembersChanged: () => void; // someone joined or left (live updates): fetch, with dust for leavers
   recheckSuite: () => Promise<void>; // am I still in it, and is the code still the same?
 };
 
@@ -92,6 +106,8 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
   const [membersFound, setMembersFound] = useState<MembersFound | null>(null);
   // "You were removed from …", tagged with whose it is like everything else.
   const [removed, setRemoved] = useState<{ userId: string; suiteName: string } | null>(null);
+  // Tagged with the suite, so a farewell never shows up in a different one.
+  const [farewellsFound, setFarewellsFound] = useState<(Farewell & { suiteId: string })[]>([]);
 
   const mine = found !== null && found.userId === userId;
   const savedSuite = mine ? found.suite : null;
@@ -104,6 +120,7 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
   const members = membersMine ? membersFound.members : null;
   const membersFailed = membersMine && membersFound.failed;
   const removedFrom = removed !== null && removed.userId === userId ? removed.suiteName : null;
+  const farewells = farewellsFound.filter((f) => f.suiteId === suiteId);
 
   // Create or join on the server; if it worked (or you turn out to be in one already),
   // remember that suite so the whole app updates at once.
@@ -161,7 +178,7 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
       forgetSuite(userId, removal.suiteName);
       return;
     }
-    refreshMembers();
+    applyMembersChanged();
     recheckSuite();
   };
 
@@ -183,14 +200,22 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
   };
 
   // ─── Owner buttons ───
-  // Remove: once the database says yes, they disappear from my list straight away, then
-  // everyone (and the suite's brand-new code) is fetched again.
+  // Remove: once the database says yes, they disappear from my list straight away (into
+  // `farewells`, for Home's dust), then everyone (and the suite's brand-new code) is fetched again.
   const removeMember = async (personId: string) => {
     const result = await removeOnServer(personId);
     if (result.ok || result.reason === 'notInSuite') {
       if (userId && suiteId) {
         const forUser = userId;
         const forSuite = suiteId;
+        const index = membersRef.current?.findIndex((m) => m.id === personId) ?? -1;
+        const member = membersRef.current?.[index];
+        if (member) {
+          setFarewellsFound((prev) => [
+            ...prev.filter((f) => f.member.id !== personId),
+            { member, index, suiteId: forSuite },
+          ]);
+        }
         setMembersFound((prev) =>
           prev?.userId === forUser && prev.suiteId === forSuite && prev.members
             ? { ...prev, members: prev.members.filter((m) => m.id !== personId) }
@@ -202,6 +227,9 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
     }
     return result;
   };
+
+  const endFarewell = (personId: string) =>
+    setFarewellsFound((prev) => prev.filter((f) => f.member.id !== personId));
 
   // New code: swap it in everywhere at once (Invite sheet, QR, the device copy).
   const resetCode = async () => {
@@ -215,9 +243,24 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
   };
 
   // Ask the database again. If it fails, whatever's on screen stays (just marked as failed).
-  const loadMembers = async (forUser: string, forSuite: string) => {
+  // withDust: anyone on screen who's missing from the fresh list (they left or were removed)
+  // turns to dust on Home instead of just vanishing.
+  const loadMembers = async (forUser: string, forSuite: string, withDust = false) => {
     const result = await fetchSuiteMembers(forSuite);
     if (result.ok) {
+      const before = membersRef.current;
+      if (withDust && before) {
+        const gone = before
+          .map((member, index) => ({ member, index }))
+          .filter(({ member }) => member.id !== forUser && !result.members.some((m) => m.id === member.id));
+        if (gone.length > 0) {
+          const goneIds = new Set(gone.map((f) => f.member.id));
+          setFarewellsFound((prev) => [
+            ...prev.filter((f) => !goneIds.has(f.member.id)),
+            ...gone.map((f) => ({ ...f, suiteId: forSuite })),
+          ]);
+        }
+      }
       setMembersFound({ userId: forUser, suiteId: forSuite, members: result.members, failed: false });
     } else {
       setMembersFound((prev) =>
@@ -230,6 +273,9 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
   };
 
   const refreshMembers = async () => (userId && suiteId ? loadMembers(userId, suiteId) : false);
+  const applyMembersChanged = () => {
+    if (userId && suiteId) loadMembers(userId, suiteId, true);
+  };
 
   // The latest members, for live updates (they arrive between re-draws).
   const membersRef = useRef(members);
@@ -321,9 +367,12 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
         leaveSuite,
         removeMember,
         resetCode,
+        farewells,
+        endFarewell,
         removedFrom,
         applyLiveStatus,
         applyRemoval,
+        applyMembersChanged,
         recheckSuite,
       }}
     >

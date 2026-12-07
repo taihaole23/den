@@ -6,7 +6,8 @@
 //
 // The suite's owner also sees "Hold to remove" at the bottom (never on their own page): the
 // same hold-and-shake row as Leave suite (HoldToConfirmRow). Once the database says yes
-// (remove_member, via Suite.tsx), the page flies back to Home, where they're already gone.
+// (remove_member, via Suite.tsx), the page flies back to Home, where their row is still
+// drawn (Suite's `farewells`) so the avatar lands on it, and then the row turns to dust.
 //
 // The avatar "flies" from the row you tapped into the big avatar up top.
 // Reanimated's real shared element transitions are switched off by default in
@@ -311,7 +312,7 @@ function RoommateDetail({ person, view, schedule, from, onBack, onRemove }: Deta
 
   const handleInvite = () => toast.show(planSoonToast);
 
-  // Removed: fly back to Home (they've already dropped off the list there).
+  // Removed: fly back to Home, onto their row (which then turns to dust).
   const handleRemove = async () => {
     if (!onRemove) return;
     const failed = await onRemove();

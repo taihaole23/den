@@ -7,6 +7,8 @@
 //   a list item changed    → ShoppingList.tsx
 //   the owner removed me   → Suite.tsx forgets the suite → Find your suite, with a notice
 //   …or removed someone else → Suite.tsx fetches the members again, so they drop off Home
+//   someone joined or left → fetch the members again (they appear / drop off Home), and the
+//                            suite too (the same signal fires when the invite code changes)
 //   just (re)connected     → fetch the suite, members, my status and the list once, to catch up
 //   channel refused        → check I'm still in the suite (being removed is one way to get refused)
 //
@@ -54,6 +56,12 @@ export function LiveUpdates() {
       },
       onItem: (row, event) => latest.current.list.applyLiveItem(row, event),
       onRemoved: (row) => latest.current.suite.applyRemoval(row),
+      // Someone joined or left (or the code changed): fetch the people, and the suite itself
+      // (that brings a new invite code along too).
+      onSuiteChanged: () => {
+        latest.current.suite.applyMembersChanged(); // anyone who left turns to dust on Home
+        recheck();
+      },
       onTrouble: recheck,
       onConnected: () => {
         const now = latest.current;
