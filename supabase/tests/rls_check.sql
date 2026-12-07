@@ -11,6 +11,8 @@
 -- Before 0008 they FAIL. After: all PASS.
 -- Tests 100–109 are live joins and leaves (0009_live_joins_and_leaves.sql).
 -- Before 0009 they FAIL. After: all PASS.
+-- Tests 110–133 are Map locations (0010_locations.sql).
+-- Run 0010 BEFORE this script: it needs the locations table (or it stops with an error).
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -288,7 +290,33 @@ begin
         (106, 'casey', 'leaves Suite B',                          'ok',      $q$delete from public.suite_members where user_id = {casey}$q$),
         (107, 'admin', 'leaving stamped Suite B''s row too',       'count:1', $q$select count(*) from public.suites where id = {suite_b} and members_changed_at > '2001-01-01'$q$),
         (108, 'casey', 'once out, can''t read Suite B''s row (so she hears nothing more)', 'none', $q$select count(*) from public.suites where id = {suite_b}$q$),
-        (109, 'dana',  'a member of ANOTHER suite reads Suite B''s row', 'none', $q$select count(*) from public.suites where id = {suite_b}$q$)
+        (109, 'dana',  'a member of ANOTHER suite reads Suite B''s row', 'none', $q$select count(*) from public.suites where id = {suite_b}$q$),
+
+        -- M. Map locations (0010). Bob is alone in Suite B, Casey is in no suite, Dana owns Suite C.
+        (110, 'admin', 'locations are shared with live updates (Realtime)', 'count:1', $q$select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'locations'$q$),
+        (111, 'casey', 'shares her spot while in no suite',       'none',    $q$insert into public.locations (user_id, lat, lng) values ({casey}, 43.6612, -79.3965)$q$),
+        (112, 'admin', 'Casey joins Suite B again (setup)',       'ok',      $q$insert into public.suite_members (suite_id, user_id, role) values ({suite_b}, {casey}, 'member')$q$),
+        (113, 'bob',   'shares a very exact spot',                'ok',      $q$insert into public.locations (user_id, lat, lng) values ({bob}, 43.66123456, -79.39654321)$q$),
+        (114, 'bob',   'it was saved rounded to ~10 m (4 decimal places)', 'count:1', $q$select count(*) from public.locations where user_id = {bob} and lat = 43.6612 and lng = -79.3965$q$),
+        (115, 'bob',   'fakes his "updated" time',                'none',    $q$update public.locations set updated_at = '2000-01-01' where user_id = {bob}$q$),
+        (116, 'admin', 'even the admin''s fake time gets replaced by the server''s clock (setup)', 'ok', $q$update public.locations set updated_at = '2000-01-01' where user_id = {bob}$q$),
+        (117, 'admin', 'Bob''s "updated" time is the real time, not 2000', 'count:1', $q$select count(*) from public.locations where user_id = {bob} and updated_at > '2001-01-01'$q$),
+        (118, 'casey', 'sees suitemate Bob''s spot',              'count:1', $q$select count(*) from public.locations where user_id = {bob}$q$),
+        (119, 'casey', 'moves Bob''s pin',                        'none',    $q$update public.locations set lat = 0, lng = 0 where user_id = {bob}$q$),
+        (120, 'casey', 'writes a spot as Bob',                    'none',    $q$insert into public.locations (user_id, lat, lng) values ({bob}, 0, 0)$q$),
+        (121, 'casey', 'overwrites Bob''s spot with an upsert',   'none',    $q$insert into public.locations (user_id, lat, lng) values ({bob}, 0, 0) on conflict (user_id) do update set lat = excluded.lat, lng = excluded.lng$q$),
+        (122, 'dana',  'a member of ANOTHER suite reads any spots', 'none',  $q$select count(*) from public.locations$q$),
+        (123, 'anon',  'read all spots',                          'none',    $q$select count(*) from public.locations$q$),
+        (124, 'anon',  'write a spot',                            'none',    $q$insert into public.locations (user_id, lat, lng) values ({bob}, 0, 0)$q$),
+        (125, 'bob',   'saves a spot that isn''t on Earth (latitude 123)', 'refused', $q$update public.locations set lat = 123 where user_id = {bob}$q$),
+        (126, 'bob',   'saves half a spot (longitude only)',      'refused', $q$update public.locations set lat = null where user_id = {bob}$q$),
+        (127, 'bob',   'pauses sharing (wipes his spot)',         'ok',      $q$update public.locations set lat = null, lng = null where user_id = {bob}$q$),
+        (128, 'casey', 'sees Bob''s row, now with no spot in it (so her map shows "not sharing" live)', 'count:1', $q$select count(*) from public.locations where user_id = {bob} and lat is null and lng is null$q$),
+        (129, 'bob',   'really deletes his row (the app can''t: pause is an update)', 'none', $q$delete from public.locations where user_id = {bob}$q$),
+        (130, 'casey', 'shares her own spot',                     'ok',      $q$insert into public.locations (user_id, lat, lng) values ({casey}, 43.6612, -79.3965)$q$),
+        (131, 'casey', 'leaves Suite B',                          'ok',      $q$delete from public.suite_members where user_id = {casey}$q$),
+        (132, 'admin', 'leaving deleted her spot',                'count:0', $q$select count(*) from public.locations where user_id = {casey}$q$),
+        (133, 'admin', 'Casey leaving didn''t touch Bob''s row', 'count:1', $q$select count(*) from public.locations where user_id = {bob}$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
@@ -389,6 +417,7 @@ begin
   select (select count(*) from auth.users where id in (alice, bob, carol, casey, dana))
        + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTFK') or id in (suite_a, suite_b))
        + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item, bob_hidden_item))
+       + (select count(*) from public.locations where user_id in (alice, bob, carol, casey, dana))
     into leftovers;
   report := report || jsonb_build_object(
     'verdict', case when leftovers = 0 then 'PASS' else 'FAIL' end,

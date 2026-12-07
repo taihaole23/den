@@ -1,7 +1,6 @@
-// Fake people and places for the Map tab (Map step 1: see ROADMAP.md).
-// Nothing here is real or shared with anyone. (You aren't in here any more: since
-// Map step 2 the Map screen adds the real you, from src/state/MyLocation.tsx.) In step 4 the positions come
-// from Supabase instead, and in step 5 the suite owner sets the real home spot.
+// The Map tab's shapes, and its one fake thing left: the suite's home spot.
+// (The fake roommates went in Map step 4: everyone on the map is real now. In step 5 the
+// suite owner sets the real home spot.)
 //
 // Positions are [longitude, latitude], the order MapLibre wants
 // (careful: that's the opposite of how people usually say "lat, long").
@@ -14,7 +13,7 @@ export type MapPerson = {
   id: string;
   name: string;
   color: AvatarColorKey;
-  status: StatusKey;
+  status: StatusKey | null; // null = no status right now (never set one, or it ran out)
   isMe?: boolean;
   sharing: boolean; // false = location turned off (shown grey, at the suite's home spot)
   at?: LngLat; // their latest spot (only when sharing)
@@ -26,50 +25,8 @@ export type SuiteHome = {
   at: LngLat;
 };
 
-// A generic downtown spot, used only for the fake data.
+// A generic downtown spot, standing in until the owner sets the real one (Map step 5).
 export const suiteHome: SuiteHome = {
   name: 'unit 1',
   at: [-79.395, 43.6624],
 };
-
-// "x minutes ago", counted from when the app opened.
-const openedAt = Date.now();
-const minutesAgo = (min: number) => openedAt - min * 60_000;
-
-// Your roommates (fake).
-export const mapPeople: MapPerson[] = [
-  {
-    id: 'jordan',
-    name: 'Jordan',
-    color: 'lavender',
-    status: 'sleeping',
-    sharing: true,
-    at: [-79.3958, 43.6628], // home (the far end of the building)
-    updatedAt: minutesAgo(12),
-  },
-  {
-    id: 'sam',
-    name: 'Sam',
-    color: 'mint',
-    status: 'out',
-    sharing: true,
-    at: [-79.3925, 43.6651], // the gym, two days ago
-    updatedAt: minutesAgo(2 * 24 * 60),
-  },
-  {
-    id: 'priya',
-    name: 'Priya',
-    color: 'peach',
-    status: 'guests',
-    sharing: true,
-    at: [-79.3942, 43.6621], // home (the other end)
-    updatedAt: minutesAgo(1),
-  },
-  {
-    id: 'alex',
-    name: 'Alex',
-    color: 'grey',
-    status: 'home', // not sharing location, but the status still shows (green outline, faded)
-    sharing: false,
-  },
-];

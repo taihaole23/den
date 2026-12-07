@@ -37,7 +37,7 @@ export function MapPersonCard({ person, line, bottom, sharingSwitch }: Props) {
           <Text style={styles.name} numberOfLines={1}>
             {person.name}
           </Text>
-          <StatusPill status={person.status} />
+          {person.status && <StatusPill status={person.status} />}
         </View>
         <Text style={styles.line}>{line}</Text>
       </View>

@@ -25,6 +25,8 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 12 | Security batch 2: owner removes members, owner makes a new invite code, 10 wrong codes/hour (`0007_security_batch_2.sql`) | ✅ done 2026-12-06 (database + join screen) |
 | 12b | Owner buttons: **Remove** on the roommate screen, **New code** on the Invite screen, "you were removed" notice (+ `0008_removed_notice.sql`) | ✅ built, needs your test |
 | 12c | Live joins and leaves: others' Home updates without refreshing (+ `0009_live_joins_and_leaves.sql`) | ✅ built, needs your test |
+| Map 3 | `locations` table for the Map (+ `0010_locations.sql`, `rls_check.sql` tests 110–133) | ✅ built, needs your run |
+| Map 4 | Real spots: send mine (15 s / 2 min), pause wipes, suitemates' pins live (`src/lib/locations.ts`, `src/state/RoommateSpots.tsx`) | ✅ built, needs your test |
 
 ## Where we stopped (2026-12-06, later)
 - **Step 12b is built** (details under Step 12b below), not committed. Needs you to run

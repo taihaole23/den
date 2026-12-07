@@ -91,7 +91,7 @@ den/
     ├── components/      ← REUSABLE PIECES used by screens (buttons, rows, cards)
     ├── state/           ← SHARED MEMORY that many screens read (my status, the list, the suite)
     ├── data/mock.ts     ← FAKE DATA still left (my starting status, schedules)
-    ├── data/mockMap.ts  ← FAKE map roommates + the suite's home spot (you're real since Map step 2)
+    ├── data/mockMap.ts  ← the Map's shapes + the FAKE suite home spot (everyone's real since Map step 4)
     ├── lib/             ← HELPERS (fun copy text, small utilities, the Supabase connection)
     └── theme.ts         ← ALL colours, fonts, sizes, radii, animation timings
 ```
@@ -114,7 +114,7 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/(tabs)/(home)/index.tsx` | `/` | Home ("who's home.") |
 | `src/app/(tabs)/(home)/roommate/[id].tsx` | `/roommate/jordan` | A roommate's detail page |
 | `src/app/(tabs)/list.tsx` | `/list` | Shared shopping list |
-| `src/app/(tabs)/map.tsx` | `/map` | Map ("where's everyone."): real you, fake roommates, browser only for now |
+| `src/app/(tabs)/map.tsx` | `/map` | Map ("where's everyone."): you and your real suitemates, browser only for now |
 | `src/app/(tabs)/settings.tsx` | `/settings` | Settings |
 | `src/app/status.tsx` | `/status` | Change Status sheet |
 | `src/app/invite.tsx` | `/invite` | Invite sheet |
@@ -272,9 +272,11 @@ Things that work well:
 
 - Map tab, step 1: the real map in the browser with **fake** people (see section 13)
 - Map tab, step 2: you're real on the map, with a "share my location" switch (on this device only)
+- Map tab, step 3: the `locations` table in the database, with its security rules and tests
+- Map tab, step 4: your spot is sent to your suitemates, and theirs show up on your map, live
 
 **Not yet:**
-- Map steps 3–6: the database table, roommates' real spots, the home spot, phones
+- Map steps 5–6: the real home spot, phones
 - Plans (dinner night, movie night)
 - Google sign-in (the Google button still skips straight to Profile)
 - Building an installable Android app (EAS Build)
@@ -308,6 +310,10 @@ dashboard's SQL Editor once, in order, and never edited afterwards. Changes go i
 - `0009_live_joins_and_leaves.sql`: when someone joins or leaves, a trigger stamps the suite's row
   (`suites.members_changed_at`), and `suites` is shared with live updates, so everyone still in the suite
   sees the new person appear / the leaver drop off without refreshing (see "Live updates" below).
+- `0010_locations.sql`: the Map's `locations` table, one row per person with their latest spot only. The
+  database rounds every spot to about 10 m and stamps the time itself. Only you and your current suitemates
+  can read it. Pausing **wipes** your spot (lat/lng set to empty) instead of deleting the row, so Realtime
+  can check who's allowed to hear about it. Leaving the suite deletes the row (see "The Map tab" below).
 
 **Security test: `supabase/tests/rls_check.sql`.** Paste it into the SQL Editor and run it any time
 the rules change. It makes fake users (Alice, Bob, Carol, Casey, Dana), *acts as* them by setting the
@@ -670,12 +676,12 @@ listens for notes about its suite:
 
 ## 13. The Map tab
 
-The plan (ROADMAP.md, "Features for later") has six steps. **Done: steps 1 and 2**: a real map in
-the browser, with the real you and fake roommates. Your location can now be read (if you switch it
-on), but it stays on your device: nothing is sent anywhere yet (that's step 4).
+The plan (ROADMAP.md, "Features for later") has six steps. **Done: steps 1–4**: a real map in the
+browser with you and your real suitemates. Switch sharing on and your spot goes to the database, and
+your suitemates' pins move live. Still fake: the suite's home spot (step 5). Phones: step 6.
 
 **The pieces**
-- `src/data/mockMap.ts`: the fake people (where they are, when that was) and the suite's home spot.
+- `src/data/mockMap.ts`: the shapes the Map uses, and the (still fake) suite home spot.
   Positions are `[longitude, latitude]`, MapLibre's order (the opposite of how people say it).
 - `src/lib/mapCopy.ts`: the rules. Under 5 min old = **live** (pulsing ring). Over 24 h = **idle**
   (faded pin, hollow grey ring on the avatar). Not sharing = **off** (faded grey pin beside home, outline still their real status colour).
@@ -710,6 +716,33 @@ title, card and island.
 - The first time it finds you after you switch on, the map flies to your pin.
 - Browsers only allow location on `https://` pages or `localhost`. So testing on your computer works;
   opening the dev server from your phone's browser (`http://192.168…`) won't let it ask.
+
+**The database side (step 3): `supabase/migrations/0010_locations.sql`**
+- One row per person in `locations`: `lat`, `lng`, `updated_at`. Each save overwrites it: no history.
+- A trigger rounds every spot to 4 decimal places on the server too, so even a tampered app can't store
+  a more exact one. It also sets `updated_at` from the server's clock ("12m ago" can't be faked).
+- Only you can write your row, and only while you're in a suite. You and your current suitemates can read it.
+- **Pause = wipe, not delete.** Turning sharing off will set `lat`/`lng` to empty. Realtime can't check who
+  may hear about a *deleted* row, so a delete would go to every suite; an update only reaches your suitemates,
+  and their maps can show "not sharing" live.
+- Leaving or being removed deletes your row (a trigger on `suite_members`).
+- Tests 110–133 in `rls_check.sql` try to break all of this.
+
+**Sharing for real (step 4)**
+- **Sending** (`MyLocation.tsx` → `saveMySpot` in `src/lib/locations.ts`): only while sharing is on, den. is in
+  front, and you're in a suite. When you move, at most once every **15 s** (the newest spot waits for the
+  15 s to be up). Standing still sends nothing new, so every **2 min** it re-sends "still here", which keeps
+  your pin live for others. Your own pin always counts as live while sharing: den. is following you.
+- **Pausing** (`wipeMySpot`): empties your spot on the server. If that fails (offline), it retries every 30 s,
+  and the "still need to wipe" flag is saved on the device (`den.mapWipePending`), so it finishes even if
+  you close den. first. Permission taken away in settings wipes it too.
+- **Roommates** (`src/state/RoommateSpots.tsx`): loads everyone's spot when your suite loads, then each
+  new / changed `locations` row arrives live (`realtime.ts` listens for INSERT and UPDATE; `LiveUpdates.tsx`
+  passes it on). A paused person's row arrives with no spot, so their pin goes grey beside home.
+  Spots are never saved on the device, on purpose.
+- **Who's on the map:** you, then the suite's member list (same as Home). Someone who leaves drops off
+  because the member list updates live; their spot was deleted by the database anyway.
+- **No status right now** (never set one, or it ran out): no colour, so a plain outline and no pill.
 
 **Why maplibre-gl v5 and not v6:** v6 loads a separate helper file (its "worker") from next to itself,
 which Expo's bundler doesn't keep. v5 has the worker built in.

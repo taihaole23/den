@@ -43,9 +43,9 @@ export function MapAvatarRow({ people, selectedId, onPress }: Props) {
               </View>
               {fresh === 'idle' ? (
                 <View style={[styles.cornerDot, styles.idleRing]} />
-              ) : (
+              ) : person.status ? (
                 <View style={[styles.cornerDot, { backgroundColor: statusColors[person.status].dot }]} />
-              )}
+              ) : null}
             </Item>
           );
         })}

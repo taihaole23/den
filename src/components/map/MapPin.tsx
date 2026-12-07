@@ -45,7 +45,8 @@ type Props = {
 export function MapPin({ person, fresh, ago, selected, onPress }: Props) {
   const off = fresh === 'off';
   const avatar = off ? { bg: colors.subtleFill, text: colors.textMuted } : avatarColors[person.color];
-  const outline = statusColors[person.status].dot; // their real status, sharing or not
+  // Their real status, sharing or not. No status right now: a plain hairline.
+  const outline = person.status ? statusColors[person.status].dot : colors.hairline;
 
   const scale = useSharedValue(1);
   useEffect(() => {

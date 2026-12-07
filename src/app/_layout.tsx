@@ -18,6 +18,7 @@ import { FakeOfflineBadge } from '../components/FakeOfflineBadge';
 import { LiveUpdates } from '../state/LiveUpdates';
 import { MyLocationProvider } from '../state/MyLocation';
 import { MyStatusProvider } from '../state/MyStatus';
+import { RoommateSpotsProvider } from '../state/RoommateSpots';
 import { SessionProvider } from '../state/Session';
 import { ShoppingListProvider } from '../state/ShoppingList';
 import { SuiteProvider } from '../state/Suite';
@@ -44,40 +45,43 @@ export default function RootLayout() {
           <MyStatusProvider>
             {/* My spot on the Map: followed only while den. is open, and only if I've switched it on. */}
             <MyLocationProvider>
-              <ShoppingListProvider>
-                {/* Draws nothing: keeps all of the above in step with roommates' changes (Realtime). */}
-                <LiveUpdates />
-                <Stack
-                  screenOptions={{
-                    headerShown: false,
-                    contentStyle: { backgroundColor: colors.background },
-                  }}
-                >
-                  {/* The tabs send you to onboarding first if you're signed out or not set up yet. */}
-                  <Stack.Screen name="(tabs)" />
-                  {/* Swapped in for the tabs (router.replace), so there's no "back" into the app. */}
-                  <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
-                  {/* See-through, with no built-in animation: the screen draws its own
+              {/* Suitemates' spots on the Map (from the database, kept up to date live). */}
+              <RoommateSpotsProvider>
+                <ShoppingListProvider>
+                  {/* Draws nothing: keeps all of the above in step with roommates' changes (Realtime). */}
+                  <LiveUpdates />
+                  <Stack
+                    screenOptions={{
+                      headerShown: false,
+                      contentStyle: { backgroundColor: colors.background },
+                    }}
+                  >
+                    {/* The tabs send you to onboarding first if you're signed out or not set up yet. */}
+                    <Stack.Screen name="(tabs)" />
+                    {/* Swapped in for the tabs (router.replace), so there's no "back" into the app. */}
+                    <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+                    {/* See-through, with no built-in animation: the screen draws its own
                     sheet that slides up over the tabs (and can be swiped down). */}
-                  <Stack.Screen
-                    name="status"
-                    options={{
-                      presentation: 'transparentModal',
-                      animation: 'none',
-                      contentStyle: { backgroundColor: 'transparent' },
-                    }}
-                  />
-                  {/* Same as status: a see-through screen that draws its own sheet. */}
-                  <Stack.Screen
-                    name="invite"
-                    options={{
-                      presentation: 'transparentModal',
-                      animation: 'none',
-                      contentStyle: { backgroundColor: 'transparent' },
-                    }}
-                  />
-                </Stack>
-              </ShoppingListProvider>
+                    <Stack.Screen
+                      name="status"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                    />
+                    {/* Same as status: a see-through screen that draws its own sheet. */}
+                    <Stack.Screen
+                      name="invite"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                    />
+                  </Stack>
+                </ShoppingListProvider>
+              </RoommateSpotsProvider>
             </MyLocationProvider>
           </MyStatusProvider>
         </SuiteProvider>

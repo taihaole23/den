@@ -1,8 +1,10 @@
 // The Map tab: "where's everyone."
 //
-// Map steps 1–2 (see ROADMAP.md): you are real (your name, colour, status and, if you
-// switch sharing on, your real spot from src/state/MyLocation.tsx); your roommates are
-// still fake (src/data/mockMap.ts), and only on this device. Browser only for now.
+// Map steps 1–4 (see ROADMAP.md): everyone is real now.
+//   - you: your name, colour, status and, if you switch sharing on, your spot (src/state/MyLocation.tsx)
+//   - your suitemates: from the suite's member list (src/state/Suite.tsx), with their latest
+//     spots from the database, kept up to date live (src/state/RoommateSpots.tsx)
+// Still fake: the suite's home spot (src/data/mockMap.ts), until Map step 5. Browser only for now.
 // Layers, bottom to top:
 //   1. the map itself (DenMap: real map on web, a stand-in on phones for now)
 //   2. the "where's everyone." pill, top left
@@ -24,11 +26,15 @@ import { AVATAR_ROW_HEIGHT, MapAvatarRow } from '../../components/map/MapAvatarR
 import { MapPersonCard } from '../../components/map/MapPersonCard';
 import type { MapPinData } from '../../components/map/types';
 import type { LngLat, MapPerson } from '../../data/mockMap';
-import { mapPeople, suiteHome } from '../../data/mockMap';
+import { suiteHome } from '../../data/mockMap';
 import { agoShort, freshness, locationProblemLine, pinSpot, whereLine } from '../../lib/mapCopy';
+import { describeStatus } from '../../lib/statusCopy';
 import { useNow } from '../../lib/useNow';
 import { useMyLocation } from '../../state/MyLocation';
 import { useMyStatus } from '../../state/MyStatus';
+import { useRoommateSpots } from '../../state/RoommateSpots';
+import { useSession } from '../../state/Session';
+import { useSuite } from '../../state/Suite';
 import { colors, fonts, motion, radius, shadow, space } from '../../theme';
 
 const CARD_ROOM = 96; // roughly how tall the person card is, for keeping pins clear of it
@@ -41,7 +47,10 @@ export default function MapScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null); // a person's id, 'home', or nothing
   const [flyTo, setFlyTo] = useState<{ at: LngLat; seq: number } | null>(null);
 
-  // The real me, first in the row, followed by the (fake) roommates.
+  // Me first in the row, then my suitemates in the order Home has them.
+  const { userId } = useSession();
+  const { members } = useSuite();
+  const { spots } = useRoommateSpots();
   const { me, myView } = useMyStatus();
   const location = useMyLocation();
   const myStatus = myView.kind === 'none' ? me.status : myView.key;
@@ -54,10 +63,27 @@ export default function MapScreen() {
       isMe: true,
       sharing: location.sharing,
       at: location.spot?.at,
-      updatedAt: location.spot?.updatedAt,
+      // While sharing, den. is following you right now, so you always count as "live"
+      // (standing still doesn't send new fixes, but you're still exactly there).
+      updatedAt: location.spot ? now : undefined,
     };
-    return [meOnMap, ...mapPeople];
-  }, [me.name, me.color, myStatus, location.sharing, location.spot]);
+    const roommates = (members ?? [])
+      .filter((member) => member.id !== userId)
+      .map((member): MapPerson => {
+        const view = describeStatus(member.status, new Date(now));
+        const spot = spots.get(member.id); // undefined = never shared; at null = paused
+        return {
+          id: member.id,
+          name: member.name,
+          color: member.color,
+          status: view.kind === 'current' ? view.key : null, // no status, or it ran out: no colour
+          sharing: !!spot?.at,
+          at: spot?.at ?? undefined,
+          updatedAt: spot?.at ? spot.updatedAt : undefined,
+        };
+      });
+    return [meOnMap, ...roommates];
+  }, [me.name, me.color, myStatus, location.sharing, location.spot, members, userId, spots, now]);
 
   // Work out each person's pin: where it goes, how fresh it is, and its little tag.
   const pins = useMemo(() => {
