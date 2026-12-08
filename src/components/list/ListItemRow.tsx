@@ -42,7 +42,7 @@ import {
   usePanGesture,
   useTapGesture,
 } from 'react-native-gesture-handler';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../../lib/haptics';
 import { Check, Trash2 } from 'lucide-react-native';
 
 import type { ListItem } from '../../lib/list';

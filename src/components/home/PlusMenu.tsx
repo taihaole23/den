@@ -17,7 +17,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../../lib/haptics';
 import type { LucideIcon } from 'lucide-react-native';
 
 import { colors, fonts, motion, radius, shadow, space } from '../../theme';

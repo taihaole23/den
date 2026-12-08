@@ -11,7 +11,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../lib/haptics';
 import { X } from 'lucide-react-native';
 
 import { colors, motion, radius, shadow, space, touchTarget, type } from '../theme';

@@ -21,7 +21,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../../lib/haptics';
 import { ChevronRight, HousePlus, ScanQrCode, UserMinus } from 'lucide-react-native';
 
 import { CODE_LENGTH, CodeInput } from '../../components/onboarding/CodeInput';

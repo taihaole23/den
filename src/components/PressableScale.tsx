@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { Pressable } from 'react-native';
 import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../lib/haptics';
 
 import { motion } from '../theme';
 

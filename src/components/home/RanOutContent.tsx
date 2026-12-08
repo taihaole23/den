@@ -16,7 +16,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeIn } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../../lib/haptics';
 import { ChevronRight } from 'lucide-react-native';
 
 import { formatUntil, ranOutCopy, untilIChange } from '../../lib/statusCopy';

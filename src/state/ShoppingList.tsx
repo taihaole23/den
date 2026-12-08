@@ -32,7 +32,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../lib/haptics';
 
 import { CHECK_HOLD } from '../components/list/ListItemRow';
 import { useToast } from '../components/Toast';

@@ -2,7 +2,7 @@
 // plus what den. says when creating or joining a suite doesn't work (at the bottom).
 
 import type { Member } from './members';
-import type { OwnerProblem, SuiteProblem, SuiteActionProblem } from './suite';
+import type { OwnerProblem, RenameProblem, SuiteProblem, SuiteActionProblem } from './suite';
 import type { StatusKey } from '../theme';
 
 // Someone with a CURRENT status. Home only passes these in: run-out statuses and
@@ -145,4 +145,22 @@ export const newCodeCopy = {
 export const removedCopy = {
   title: (suiteName: string) => `You were removed from ${suiteName}.`,
   line: 'Got a new code? Pop it in below.',
+};
+
+// ─── Renaming the suite (Settings, owner only) ────────────────────────────────
+export const renameCopy = {
+  title: 'Suite name',
+  rename: 'Rename',
+  save: 'Save',
+  saving: 'Saving…',
+  hint: 'Everyone sees it', // under the box while typing
+  placeholder: 'Suite 4B', // same as onboarding's "name your suite."
+  ownerOnly: (owner: string | null) => (owner ? `Only ${owner} can rename it` : 'Only the owner can rename it'),
+  problems: {
+    notOwner: "Only the suite's owner can rename it.",
+    badName: 'Give it a name first (up to 24 letters).',
+    offline: "Can't reach den. right now. The name didn't change.",
+    signedOut: "You're signed out. Sign in and try again.",
+    unknown: "That didn't work. The name didn't change.",
+  } satisfies Record<RenameProblem, string>,
 };

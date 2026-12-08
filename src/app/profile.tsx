@@ -22,7 +22,7 @@ import { BackHandler, ScrollView, StyleSheet, Text, TextInput, useWindowDimensio
 import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../lib/haptics';
 import { scheduleOnRN } from 'react-native-worklets';
 import { ChevronLeft } from 'lucide-react-native';
 

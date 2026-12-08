@@ -26,7 +26,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../lib/haptics';
 import type { LucideIcon } from 'lucide-react-native';
 
 import { colors, fonts, radius, shadow, space, statusColors, touchTarget } from '../theme';
@@ -47,7 +47,7 @@ const FILL_COLORS = [statusColors.hang.tagBg, '#FFB4A2', '#EE6A52'];
 const TEXT_COLORS = [statusColors.hang.tagText, '#4A0F06'];
 
 type Props = {
-  icon: LucideIcon;
+  icon?: LucideIcon; // left out = no round icon (Settings' rows, like the design)
   title: string; // "Hold to leave"
   busyTitle: string; // "Leaving…"
   subtitle: string; // shown when calm
@@ -199,10 +199,12 @@ function HoldRow({ icon: Icon, title, busyTitle, subtitle, warning, onConfirm }:
       <Animated.View style={[styles.row, rowStyle]}>
         <View style={styles.clip} onLayout={(e) => setRowWidth(e.nativeEvent.layout.width)}>
           <Animated.View pointerEvents="none" style={[styles.fill, fillStyle]} />
-          <View style={styles.content}>
-            <View style={[styles.icon, red && styles.iconWarn]}>
-              <Icon size={20} color={red ? statusColors.hang.tagText : colors.text} strokeWidth={2.2} />
-            </View>
+          <View style={[styles.content, !Icon && styles.contentNoIcon]}>
+            {Icon && (
+              <View style={[styles.icon, red && styles.iconWarn]}>
+                <Icon size={20} color={red ? statusColors.hang.tagText : colors.text} strokeWidth={2.2} />
+              </View>
+            )}
             <View style={styles.text}>
               <SwapText style={[styles.title, red && textStyle]}>{shownTitle}</SwapText>
               <SwapText
@@ -253,6 +255,9 @@ const styles = StyleSheet.create({
     gap: space.md,
     paddingVertical: space.lg,
     paddingHorizontal: space.lg,
+  },
+  contentNoIcon: {
+    paddingHorizontal: 20, // lines up with Settings' other rows
   },
   icon: {
     width: touchTarget,

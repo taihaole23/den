@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../../lib/haptics';
 import { RefreshCw } from 'lucide-react-native';
 
 import { PressableScale } from '../PressableScale';

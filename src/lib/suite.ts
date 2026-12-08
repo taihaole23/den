@@ -9,6 +9,7 @@
 //   removeMember(personId)    → owner only: take someone out of the suite (their code goes stale too)
 //   resetSuiteCode()          → owner only: a new invite code; the old one stops working
 //   setSuiteHome(at)          → owner only: the suite's home spot on the Map (null = clear it)
+//   renameSuite(name)         → owner only: a new name for the suite (Settings)
 //   fetchMyRemoval()          → the "you were removed from …" note, if there is one
 //   forgetSuiteOnDevice(me)   → wipe the device copies of the suite and its people
 //
@@ -220,6 +221,26 @@ export async function setSuiteHome(at: LngLat | null): Promise<HomeResult> {
   const { error, status } = await supabase.rpc('set_suite_home', { lat: home?.[1] ?? null, lng: home?.[0] ?? null });
   if (error) return { ok: false, reason: reasonFrom(error, status, 'set_suite_home', homeProblemWords) };
   return { ok: true, home };
+}
+
+// rename_suite(new_name) → the name as saved (trimmed). Owner only (0013_rename_suite.sql).
+export type RenameProblem = 'notOwner' | 'badName' | SuiteProblem;
+export type RenameResult = { ok: true; name: string } | { ok: false; reason: RenameProblem };
+
+const renameProblemWords: Record<string, RenameProblem> = {
+  not_owner: 'notOwner',
+  bad_name: 'badName',
+  not_signed_in: 'signedOut',
+};
+
+export async function renameSuite(name: string): Promise<RenameResult> {
+  const { data: auth } = await supabase.auth.getSession();
+  if (!auth.session) return { ok: false, reason: 'signedOut' };
+
+  const { data, error, status } = await supabase.rpc('rename_suite', { new_name: name.trim() });
+  if (error) return { ok: false, reason: reasonFrom(error, status, 'rename_suite', renameProblemWords) };
+  if (typeof data !== 'string' || !data) return { ok: false, reason: 'unknown' };
+  return { ok: true, name: data };
 }
 
 // ─── "You were removed" (0008_removed_notice.sql) ─────────────────────────────

@@ -28,7 +28,7 @@ import Animated, {
 import type { SharedValue } from 'react-native-reanimated';
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../lib/haptics';
 
 import { colors, fonts, radius, shadow, space } from '../theme';
 import { useSheetGesture } from './Sheet';

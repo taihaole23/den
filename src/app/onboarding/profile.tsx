@@ -10,7 +10,7 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../../lib/haptics';
 
 import { ColourSwatches } from '../../components/onboarding/ColourSwatches';
 import { OnboardingHeader } from '../../components/onboarding/OnboardingHeader';

@@ -80,6 +80,15 @@ export default function RootLayout() {
                         contentStyle: { backgroundColor: 'transparent' },
                       }}
                     />
+                    {/* Settings → Location sharing (a stand-in for now). See-through like profile. */}
+                    <Stack.Screen
+                      name="location-sharing"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                    />
                     {/* Same as status: a see-through screen that draws its own sheet. */}
                     <Stack.Screen
                       name="invite"

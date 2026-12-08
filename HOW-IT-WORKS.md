@@ -115,7 +115,9 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/(tabs)/(home)/roommate/[id].tsx` | `/roommate/jordan` | A roommate's detail page |
 | `src/app/(tabs)/list.tsx` | `/list` | Shared shopping list |
 | `src/app/(tabs)/map.tsx` | `/map` | Map ("where's everyone."): you and your real suitemates, browser only for now |
-| `src/app/(tabs)/settings.tsx` | `/settings` | Settings |
+| `src/app/(tabs)/settings.tsx` | `/settings` | Settings (see "Settings" in section 12) |
+| `src/app/profile.tsx` | `/profile` | Settings → Profile ("you.") |
+| `src/app/location-sharing.tsx` | `/location-sharing` | Settings → Location sharing (a stand-in for now) |
 | `src/app/status.tsx` | `/status` | Change Status sheet |
 | `src/app/invite.tsx` | `/invite` | Invite sheet |
 | `src/app/onboarding/...` | `/onboarding/...` | Welcome → Email → Code → Profile → Suite → Invite |
@@ -242,6 +244,12 @@ npx expo lint        # code style check
   Now List plays its slide-in **only the first time** you open it: it's built hidden at startup, and
   one shared "clock" (`<Rise>` in `list.tsx`) fades each piece in as it passes that piece's start time.
   The clock never resets, so later visits are just the cross-fade.
+- **Reduce motion:** if the phone's accessibility settings ask for less motion, Reanimated skips
+  animations by itself (its default, `ReduceMotion.System`). The few bigger effects (dust, shimmer, the
+  roommate page's fly-in) also check `useReducedMotion()`. It's read when den. opens, so changing the
+  phone setting shows next time. Settings → feel → Motion says which one you're getting.
+- **Haptics go through `src/lib/haptics.ts`,** never straight to `expo-haptics`, so Settings → feel →
+  Haptics can switch every buzz off at once. Same three functions, so files just import it instead.
 - **Web quirks:** in the browser, animations share time with everything else, so heavy work at the same moment can make them stutter. That's why tabs are all built at startup (`lazy: false`). Usually, though, a glitch has turned out to be our code, not "just the web".
 
 ---
@@ -302,6 +310,8 @@ Things that work well:
 - Map tab, step 4: your spot is sent to your suitemates, and theirs show up on your map, live
 - Map tab, step 5a: the suite's home spot in the database (owner only), with tests
 - Map tab, step 5b: the owner pins the home spot on the map (drag the map under the pin, or jump to me)
+- Settings rebuilt to the design: profile card, suite name (owner renames), roommates, invite, leave,
+  haptics on/off, motion, sign out, developer tools; notifications greyed out "coming soon" (see section 12)
 
 **Not yet:**
 - Map step 6: phones
@@ -468,7 +478,7 @@ restart Expo with `npx expo start -c`.
 - The roommate page and the Invite sheet use the same real list. Schedules are still fake, so real
   people's pages don't show one yet.
 
-**Leaving a suite (Step 7b).** Settings → Suite → "Hold to leave".
+**Leaving a suite (Step 7b).** Settings → your suite → "Hold to leave".
 - **Press and hold for 3 seconds** (`src/components/HoldToConfirmRow.tsx`). While you hold, the warning
   shows, a fill sweeps across (pale pink deepening to strong red, with the words darkening to match),
   haptic ticks speed up and the row shakes harder as it fills. Full →
@@ -487,7 +497,7 @@ restart Expo with `npx expo start -c`.
   suite and send you to Find your suite. No screen has to navigate itself.
 - **Security Advisor** shows 3 warnings, all expected. See "Security Advisor" in `docs/backend-plan.md`.
 
-**Testing error states: "Pretend I'm offline" (Settings → For development).**
+**Testing error states: "Pretend I'm offline" (Settings → developer).**
 - Every Supabase request goes through `fetch`. `src/lib/supabase.ts` hands Supabase our own
   `devFetch` (`src/lib/devNetwork.ts`) instead, through the `global.fetch` option of `createClient`.
 - Switch off: `devFetch` just calls the normal `fetch`. Switch on: it waits 0.6 s (so spinners show),
@@ -723,6 +733,36 @@ matching `design/Settings — your profile@2x.png`).
   save with its own clock (you can't fake it), and the app keeps whichever version is newest.
 - *Test it:* run `rls_check.sql` first (146, 147, 149, 150 FAIL), then `0012`, then `rls_check.sql`
   again (all PASS). Two browsers, same suite: change your colour on one and watch the other's Home.
+
+### Settings (rebuilt to the design)
+`src/app/(tabs)/settings.tsx`, matching `design/Settings extended.png` (that shows the bottom half;
+the top half follows the same look). Lowercase section labels, white rounded cards, rows split by
+hairlines. The pieces are in `src/components/settings/SettingsList.tsx` (`SectionLabel`, `Group`, `Row`).
+It scrolls, with room at the bottom so the island never covers the last row.
+- **Profile card** → Settings → Profile (above).
+- **your suite:** the suite's name, everyone in it (you, the owner, when the others joined), **Invite a
+  roommate** (opens the same Invite sheet as Home's + menu, and shows "3 of 8"), then **Hold to leave**
+  on its own card.
+- **Renaming the suite (owner only).** Tap **Rename**, type, then **Save** or Enter (`SuiteNameRow.tsx`).
+  It doesn't save as you type, because everyone sees the suite's name. Everyone else just sees "Only Sam
+  can rename it". The database decides, not the app: `0013_rename_suite.sql` adds `rename_suite()`, which
+  checks you're the owner, trims spaces and refuses an empty name or one over 40 letters. It also takes
+  away the old "any member can rename it directly" permission (security finding 9). Roommates get the new
+  name live, because a rename changes the suite's row and the app already listens for that.
+- **notifications:** faded to 45% and untouchable, labelled "coming soon", until push notifications exist.
+- **privacy → Location sharing:** shows On/Off (the Map's switch) and opens a stand-in page.
+- **feel → Haptics:** on/off, saved on this phone (not your account). It's stored as `device.haptics`,
+  NOT a `den.` key, so signing out (which wipes `den.` keys) leaves it alone.
+- **feel → Motion:** "Match my phone" (see section 8). On Android, tapping it opens the phone's
+  accessibility settings (`Linking.sendIntent`), where the reduce-motion switch lives.
+- **account → Sign out:** tap twice, as before. Shows your email.
+- **developer** (dashed card, only in development builds): Pretend I'm offline, **Expire my status in
+  1 minute** (same status, ending a minute from now: the quick way to see the "ran out" card), and
+  Restart onboarding. The whole section is hidden in release builds now (`__DEV__`).
+- **Footer:** "den. 1.0.0 · made in Waterloo". The version comes from `app.json`.
+- *Test it:* run `rls_check.sql` (158–169 FAIL), then `0013`, then `rls_check.sql` again (all PASS).
+  Two browsers, same suite: the owner renames, and the other's Home and Settings change by themselves.
+  The other one sees no Rename button.
 
 ---
 

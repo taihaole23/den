@@ -16,6 +16,8 @@
 -- Tests 134–145 are the suite's home spot (0011_suite_home.sql). Before 0011 they FAIL.
 -- Tests 146–157 are live profile changes (0012_live_profiles.sql). Before 0012, 146, 147, 149
 -- and 150 FAIL (no updated_at column yet, profiles not shared with Realtime). After: all PASS.
+-- Tests 158–169 are renaming the suite (0013_rename_suite.sql). Before 0013 they FAIL (no
+-- rename_suite yet, and members can still rename directly). After: all PASS.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -349,7 +351,22 @@ begin
         (154, 'casey', 'sees suitemate Bob''s new colour',        'count:1', $q$select count(*) from public.profiles where id = {bob} and color = 'grey'$q$),
         (155, 'dana',  'a member of ANOTHER suite reads Bob''s profile', 'none', $q$select count(*) from public.profiles where id = {bob}$q$),
         (156, 'casey', 'recolours Bob',                           'none',    $q$update public.profiles set color = 'pink' where id = {bob}$q$),
-        (157, 'anon',  'renames Bob',                             'none',    $q$update public.profiles set name = 'hacked' where id = {bob}$q$)
+        (157, 'anon',  'renames Bob',                             'none',    $q$update public.profiles set name = 'hacked' where id = {bob}$q$),
+
+        -- P. Renaming the suite (0013). Bob owns Suite B and Casey is a plain member of it
+        --    (since test 153). Dana owns Suite C.
+        (158, 'bob',   'owner renames his suite',                 'ok',      $q$select public.rename_suite('The Den')$q$),
+        (159, 'casey', 'suitemate sees the new name',             'count:1', $q$select count(*) from public.suites where id = {suite_b} and name = 'The Den'$q$),
+        (160, 'bob',   'spaces at both ends are trimmed off',     'ok',      $q$select public.rename_suite('   Den 2   ')$q$),
+        (161, 'admin', 'it was saved as "Den 2"',                 'count:1', $q$select count(*) from public.suites where id = {suite_b} and name = 'Den 2'$q$),
+        (162, 'casey', 'plain member tries to rename the suite',  'error:not_owner', $q$select public.rename_suite('hacked')$q$),
+        (163, 'casey', 'plain member renames it directly (skipping the function)', 'none', $q$update public.suites set name = 'hacked' where id = {suite_b}$q$),
+        (164, 'bob',   'owner renames it directly (skipping the function)', 'none', $q$update public.suites set name = 'hacked' where id = {suite_b}$q$),
+        (165, 'bob',   'renames it to just spaces',               'error:bad_name', $q$select public.rename_suite('     ')$q$),
+        (166, 'bob',   'renames it with 41 letters',              'error:bad_name', $q$select public.rename_suite(repeat('d', 41))$q$),
+        (167, 'anon',  'renames a suite',                         'refused', $q$select public.rename_suite('hacked')$q$),
+        (168, 'dana',  'another owner renames HER suite',         'ok',      $q$select public.rename_suite('Dana''s place')$q$),
+        (169, 'admin', 'Dana''s rename didn''t touch Suite B',    'count:1', $q$select count(*) from public.suites where id = {suite_b} and name = 'Den 2'$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop

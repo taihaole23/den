@@ -14,7 +14,7 @@ import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../../lib/haptics';
 
 import { CodeBoxes, type CodeTone } from '../../components/onboarding/CodeBoxes';
 import { OnboardingHeader } from '../../components/onboarding/OnboardingHeader';

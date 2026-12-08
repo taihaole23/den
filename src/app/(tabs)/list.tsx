@@ -22,7 +22,7 @@ import type { SharedValue } from 'react-native-reanimated';
 import { ScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../../lib/haptics';
 import { Plus, Refrigerator } from 'lucide-react-native';
 
 import { useIslandClearance } from '../../components/IslandTabBar';

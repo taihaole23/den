@@ -1,6 +1,9 @@
 // An on/off switch drawn to match den. (React Native's built-in Switch looks
 // different on every platform). Black track when on, grey when off; the white
 // knob glides across.
+//
+// `disabled` = shown but can't be flipped (Settings' "coming soon" notifications): the screen
+// fades the whole row, so the switch itself just stops listening.
 
 import { useEffect } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
@@ -12,7 +15,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../lib/haptics';
 
 import { colors, radius } from '../theme';
 
@@ -26,9 +29,10 @@ type Props = {
   value: boolean;
   onChange: (next: boolean) => void;
   label: string; // read out by screen readers
+  disabled?: boolean;
 };
 
-export function Toggle({ value, onChange, label }: Props) {
+export function Toggle({ value, onChange, label, disabled = false }: Props) {
   const on = useSharedValue(value ? 1 : 0);
 
   useEffect(() => {
@@ -49,9 +53,10 @@ export function Toggle({ value, onChange, label }: Props) {
         Haptics.selectionAsync().catch(() => {});
         onChange(!value);
       }}
+      disabled={disabled}
       hitSlop={8} // a bit easier to hit than it looks
       accessibilityRole="switch"
-      accessibilityState={{ checked: value }}
+      accessibilityState={{ checked: value, disabled }}
       accessibilityLabel={label}
     >
       <Animated.View style={[styles.track, trackStyle]}>

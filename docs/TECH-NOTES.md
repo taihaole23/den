@@ -1,8 +1,856 @@
-# den. — tech notes
+# den. — tech notes (study + interview guide)
 
-(Placeholder: this file gets written properly when asked. For now it holds the request below.)
+Written 2026-12-08 from the actual code, `package.json`, the migrations, `docs/backend-plan.md`,
+`docs/security-review.md` and `ROADMAP.md`. Every file path is real, so you can open the code.
 
-## Profile page request (2026-12-08)
+**How to use this:** read sections 1–4 to know *what* den. is made of, 5 for *how it's protected*,
+6 for the words, and 7–9 for the *why* (the bit interviews care about most).
+
+- ★ = a good interview topic.
+- ⚠️ **Unsure** = I couldn't confirm this from the files. Treat it as a question, not a fact.
+- **Keep it updated:** whenever a library, service, migration or feature is added, or a design decision
+  is made or discussed, this file changes in the same step.
+
+---
+
+## 1. Tech stack
+
+Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor updates too).
+
+### App framework
+| Library | Version | What it does | Why this one |
+|---|---|---|---|
+| `expo` | ~58.1.1 | The toolkit around React Native: dev server, builds, device APIs. | Android first, iOS later from the same code. |
+| `react-native` | 0.88.1 | Writes real phone apps in JavaScript/TypeScript. | Comes with Expo. |
+| `react` | 19.3.0 | Components and state (`useState`, Context). | Comes with React Native. |
+| `expo-router` | ~58.0.34 | Screens are files: `src/app/status.tsx` becomes the `/status` screen. Tabs, stacks, `<Redirect>`. | Expo's standard router. |
+| `expo-dev-client` | ~58.0.22 | Turns den. into its own "Expo Go" (a **development build**) that can include native code. | Needed for the phone map (MapLibre). Expo Go can't load new native code. |
+| `react-native-web` + `react-dom` | ^0.21.4 / 19.3.0 | Runs the same app in a browser. `react-dom`'s `createPortal` also draws our pins inside MapLibre's markers on web (`DenMap.web.tsx`). | Most testing happens in the browser view. |
+| `typescript` | ~6.0.3 | Type checking: catches mistakes before running. | Expo default. Check with `npx tsc --noEmit`. |
+
+### UI and animation
+| Library | Version | What it does | Why this one |
+|---|---|---|---|
+| `react-native-reanimated` | 4.7.1 | Smooth animations that run off the main JS work (58 files use it). | The design rules ask for it. We use eased `withTiming`, not springs (too wobbly). |
+| `react-native-worklets` | 0.13.0 | The engine Reanimated 4 uses to run animation code on the UI thread. | Required by Reanimated 4. |
+| `react-native-gesture-handler` | ~3.3.0 | Drags and swipes: sheet drag-to-close, swipe-to-hide on the list. | Works with Reanimated. |
+| `react-native-safe-area-context` | ~5.11.1 | Keeps content clear of the notch and the system bars. | Expo standard. |
+| `react-native-svg` | 15.16.0 | Draws vector shapes. Used for the QR code (`src/components/invite/QrCode.tsx`). | |
+| `qrcode` | ^1.5.4 | Turns the invite link into QR squares, which we draw with SVG. | |
+| `lucide-react-native` | ^1.87.0 | The icon set (about 30 files use it). | |
+| `@expo-google-fonts/figtree` | ^0.4.1 | The Figtree font files, loaded in `src/app/_layout.tsx` with `useFonts`. | The brand font. The files ship inside the app (see section 2). |
+| `expo-status-bar` | ~58.0.5 | Sets the colour of the clock/battery bar (`src/app/_layout.tsx`). | |
+| `expo-system-ui` | ~58.0.7 | Makes `"userInterfaceStyle": "light"` in `app.json` work on Android (den. stays light in dark mode). | Not imported by code; it's read from `app.json`. |
+
+### Maps
+| Library | Version | What it does | Why this one |
+|---|---|---|---|
+| `@maplibre/maplibre-react-native` | ^11.5.2 | The phone map: `Map`, `Camera`, `Marker` (`src/components/map/DenMap.tsx`). | MapLibre decision, section 7. v11 needs React Native's "new architecture". |
+| `maplibre-gl` | ^5.24.1 | The browser map (`src/components/map/DenMap.web.tsx`). | **Kept on v5 on purpose:** v6 loads a separate "worker" file that Expo's bundler (Metro) doesn't serve. |
+
+### Backend and device SDKs
+| Library | Version | What it does | Why this one |
+|---|---|---|---|
+| `@supabase/supabase-js` | ^2.120.0 | Talks to Supabase: database, RPC functions, sign-in, Realtime. One shared client in `src/lib/supabase.ts`. | Supabase decision, section 7. |
+| `@react-native-async-storage/async-storage` | 2.2.0 | Simple key → text storage on the device (`localStorage` on web). Holds the sign-in session and den.'s copies of your data. | Supabase's default for Expo. Encrypted storage was deferred (section 7). |
+| `expo-haptics` | ~58.0.8 | Small vibrations on taps, saves and errors. | The design rules ask for it. |
+| `expo-clipboard` | ~58.0.4 | Copies the invite code/link. | |
+| `expo-crypto` | ~58.0.9 | `randomUUID()`: the phone makes a new list item's id itself (`src/lib/list.ts`). | So an optimistic row keeps the same id after it's saved. |
+| `expo-location` | ~58.0.24 | Asks for location permission and follows you while den. is open (`src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts`). | Foreground only for now (section 7). |
+
+### Dev tools
+| Tool | Version | What it does |
+|---|---|---|
+| `eslint` + `eslint-config-expo` | ^9 / ~58.0.4 | Finds code problems. Run with `npm run lint`. No Prettier (the files aren't Prettier-formatted). |
+| `@types/react`, `@types/react-dom`, `@types/qrcode` | | Type information for TypeScript. |
+| EAS Build (`eas.json`) | | Expo's cloud builds. Profile `development` makes an installable `.apk` with the dev client. |
+| `plugins/withGradleProjectName.js` | ours | A small config plugin. Android's build tool (Gradle) rejects the project name "den." (trailing period), so the plugin gives Gradle `den` instead. The app name under the icon stays "den.". |
+| `design/map-style/make_den_style.py` | ours | Builds the "den. muted" map style from OpenFreeMap's Positron. |
+
+### Supporting packages (installed, but our code doesn't import them)
+These are in `package.json` because Expo or expo-router needs them. I checked expo-router's `peerDependencies`.
+- `@expo/metro-runtime`, `expo-constants`, `expo-linking`, `react-native-screens`: needed by expo-router.
+- `expo-font`: used by `@expo-google-fonts/figtree` and listed as a plugin in `app.json`.
+
+---
+
+## 2. Services and APIs
+
+**API** = a service you call over the internet. **SDK** = a library that wraps an API for you.
+**Library** = code that runs only on the device.
+
+### External services
+| Service | What den. uses it for | Called from | Type |
+|---|---|---|---|
+| **Supabase database (REST)** | Read and write tables: `from('statuses').upsert(...)`, `.select()`, `.update()` | `src/lib/profile.ts`, `status.ts`, `members.ts`, `list.ts`, `suite.ts`, `locations.ts` | API, through the supabase-js SDK |
+| **Supabase RPC** (database functions) | `create_suite`, `join_suite`, `remove_member`, `reset_suite_code`, `set_suite_home` | `src/lib/suite.ts` (`supabase.rpc(...)`) | API, through the SDK |
+| **Supabase Auth** | Email code sign-in (`signInWithOtp`, `verifyOtp`), session refresh, sign-out | `src/lib/auth.ts`, `src/state/Session.tsx`, `src/lib/supabase.ts` | API, through the SDK |
+| **Supabase Realtime** | Live updates over one WebSocket: Postgres Changes on a private channel | `src/lib/realtime.ts`, `src/state/LiveUpdates.tsx` | API (WebSocket), through the SDK |
+| **Resend (SMTP)** | Sends the sign-in code emails from `codes@den.ericzhong.ca`. **Supabase** talks to Resend, not the app. | Supabase dashboard → SMTP settings. Templates in `supabase/email-templates/` | Email service |
+| **OpenFreeMap** | Map tiles, map label fonts ("glyphs") and icon sprites | `src/components/map/den-map-style.json` (`tiles.openfreemap.org`) | Public tile API, no key |
+| **EAS (Expo Application Services)** | Builds the Android development app in the cloud | `eas.json`, `npx eas build` | Cloud service |
+| **Google Fonts** | ⚠️ **Not called at runtime.** `@expo-google-fonts/figtree` ships the `.ttf` files inside the npm package, so the app loads them from its own bundle. Google Fonts is only where the files came from. | `src/app/_layout.tsx` | Library (font files) |
+
+### Device APIs
+| API | What for | Called from | Type |
+|---|---|---|---|
+| Haptics | Light buzz on main actions, error buzz on rollback | `expo-haptics`, always through `src/lib/haptics.ts` (an on/off switch, Settings → feel), used in about 29 files (e.g. `PressableScale.tsx`, `Toast.tsx`, `HoldToConfirmRow.tsx`) | Library over a device API |
+| Clipboard | Copy the invite code/link | `src/components/invite/CopyButton.tsx`, `InvitePanel.tsx` | Library |
+| Share sheet | "Share invite" opens the phone's share menu | `Share.share()` from React Native, in `InvitePanel.tsx` | Built into React Native |
+| Storage | Sign-in session, device copies (`den.*` keys, wiped on sign-out) and phone settings (`device.*` keys, kept) | `src/lib/supabase.ts`, `src/lib/deviceCache.ts`, `src/lib/haptics.ts` | Library (AsyncStorage) |
+| Reduce motion | Animations follow the phone's accessibility setting | Reanimated's default (`ReduceMotion.System`) + `useReducedMotion()` in a few files | Library over a device API |
+| Android settings intent | Settings → Motion opens the phone's accessibility settings | `Linking.sendIntent('android.settings.ACCESSIBILITY_SETTINGS')` in `settings.tsx` (Android only) | Built into React Native |
+| Crypto | Random ids for new list items | `expo-crypto` in `src/lib/list.ts` | Library |
+| Location | Your spot on the Map, foreground only | `expo-location` in `src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts` | Library over a device API |
+| AppState | Knows when den. goes to the background: pauses token refresh, restarts the live channel, stops location | `src/lib/supabase.ts`, `src/lib/realtime.ts`, `src/state/MyLocation.tsx` | Built into React Native |
+| Screen reader check | Hold-to-confirm swaps to tap-twice for screen readers (phones only) | `HoldToConfirmRow.tsx` / `ConfirmRow.tsx` | Built into React Native |
+
+---
+
+## 3. How each feature works
+
+### Sign-in (email code)
+1. Welcome → `src/app/onboarding/email.tsx`: you type your email. `sendCode()` (`src/lib/auth.ts`) calls `signInWithOtp`.
+2. Supabase makes the account the first time it sees that email, and Resend emails a 6-digit code.
+3. `onboarding/code.tsx` → `checkCode()` → `verifyOtp`. On success the session is saved in AsyncStorage.
+4. `src/state/Session.tsx` listens with `onAuthStateChange`. `src/state/startRoute.ts` decides where you go:
+   no profile → Profile, no suite → Find your suite, otherwise → Home.
+5. Sign out = `signOut({ scope: 'local' })`. On `SIGNED_OUT`, `clearDeviceCache()` wipes every `den.*` key.
+
+- **Key technique:** passwordless one-time codes. Plus routing driven by session state ("listen, don't
+  trust a button"), so expired or revoked sessions are handled too.
+- **Limits:** one code per address every 60 s (`RESEND_SECONDS`). 10 auth emails per hour for the whole project.
+
+### Profiles (name and colour)
+1. Onboarding: `onboarding/profile.tsx` → `updateProfile()` → `saveMyProfile()` (`src/lib/profile.ts`).
+   It saves by **update, then insert if no row**. It doesn't use upsert, because the grants only allow
+   updating `name` and `color`.
+2. Settings → Profile (`src/app/profile.tsx`): `editProfile()` in `src/state/MyStatus.tsx` shows the change
+   straight away (`pendingProfile`) and saves in the background, one save at a time.
+   `SaveIndicator.tsx` shows "saving… → ✓ saved".
+3. If the save fails, the old name/colour comes back, with an error buzz and a toast.
+4. `0012_live_profiles.sql`: the server stamps `profiles.updated_at`, and `profiles` is in the Realtime
+   publication. Roommates get `applyLiveProfile()` (`src/state/Suite.tsx`).
+5. Your own save also comes back to you live (the "echo"). `isNewerProfile()` keeps whichever version is
+   newest by server time.
+
+- **Key techniques:** optimistic update + rollback, a save queue, server timestamps, caching (`den.myProfile`)
+  so a placeholder name never flashes.
+
+### Suites and invites
+1. Start one: `name-suite.tsx` → `createSuite()` → RPC `create_suite(name)`. It makes the suite, a random
+   6-character code and your owner membership, all at once.
+2. Join: `onboarding/suite.tsx` → `joinSuite(code)` → RPC `join_suite(code)`. A wrong code is written down
+   and returns **no suite** (null). After 10 wrong codes in an hour → `too_many_tries`.
+3. Invite screens (`src/app/invite.tsx`, `onboarding/invite.tsx`, `InvitePanel.tsx`) show the code, a QR of
+   `den://join/<CODE>` and a Share button.
+4. Owner only: **New code** (tap twice, `NewCodeButton.tsx`) → RPC `reset_suite_code()`. The old code dies at once.
+4b. Owner only: **Rename** (Settings → your suite, `SuiteNameRow.tsx`) → RPC `rename_suite(name)` (0013). Trims
+   spaces, 1–40 letters (the app stops at 24, like onboarding). Roommates get the new name live: it's an
+   UPDATE on the `suites` row, which the app already listens for (0009 → `recheckSuite`).
+5. Errors come back as words (`bad_code`, `suite_full`, `already_in_suite`…) and are turned into friendly
+   lines in `src/lib/suiteCopy.ts`.
+
+- **Key techniques:** RPC functions as the only way into a table (`SECURITY DEFINER`), a row lock for the
+  8-person cap, rate limiting.
+- ⚠️ **Unsure:** whether tapping a `den://join/…` link actually opens den. and fills in the code. I found
+  the link text and the QR, but no code that handles an incoming link.
+
+### Statuses
+1. Centre island button → `src/app/status.tsx` (status wheel + time pills: 30 min / 1 hour / Tonight /
+   Custom / Until I change).
+2. `updateMyStatus()` (`src/state/MyStatus.tsx`) puts the new status on screen at once as `pending`
+   (optimistic).
+3. `saveMyStatus()` (`src/lib/status.ts`) upserts my `statuses` row and gets the saved row back, including
+   the **server's** `updated_at`.
+4. Each save gets a number (`lastSaveId`). Only the newest save is allowed to change the screen, so two
+   quick changes can't finish in the wrong order.
+5. If it fails, `pending` is dropped and the card animates back, with an error buzz and a toast
+   (the toast is drawn in `src/app/(tabs)/_layout.tsx`).
+6. Roommates see it live. `describeStatus()` (`src/lib/statusCopy.ts`) + `useNow()` turn `ends_at` into
+   "until 11:00 pm" or the greyed-out "expired" look. Nothing is ever deleted.
+
+- **Key techniques:** optimistic update, rollback, race guard, server clock, computed (not stored) expiry.
+
+### The ran-out card
+1. Your timed status passes `ends_at` (or "Until I change" is over 24 h old). `useNow()` re-draws on the minute.
+2. `MyStatusCard.tsx` cross-fades to `RanOutContent.tsx`: "your status ran out. still studying?"
+3. Keep going for 30m / 1h / 2h / Custom (`TimeStepper.tsx`; typed times are read by `src/lib/typedTime.ts`,
+   which never picks a time in the past) → `extendMyStatus(until)`: same status, new end time,
+   same optimistic save.
+4. "Doing something else" opens the status sheet.
+
+- **Key techniques:** derived state (expired is worked out from the clock, not saved), `AutoHeight.tsx` for
+  the height animation (Reanimated's layout animations scaled the content on web).
+
+### Shopping list
+1. Add: `ShoppingList.tsx` makes an id on the phone (`expo-crypto`), shows the row at once, then
+   `addListItem()` (`src/lib/list.ts`). The server fills `added_by` = you.
+2. Check/uncheck: `setItemDone()`. Swipe away: `setItemHidden(id, true)`, which sets `deleted_at` (**soft delete**).
+3. Undo: `setItemHidden(id, false)` brings back the same row: same id, same "added by".
+4. Saves for one item wait in line (a per-item queue). A fetch that overlaps a local change is thrown away
+   and run again.
+5. On the server, the `shopping_items_limit_size` trigger refuses item 501 (`list_full`) and permanently
+   removes items hidden more than a day ago.
+
+- **Key techniques:** optimistic update + rollback, soft delete, client-made ids, per-item queue, device
+  cache (`den.shoppingList`).
+
+### Live updates (Realtime)
+1. `listenToSuite()` (`src/lib/realtime.ts`) opens **one private channel** named `suite:<suite id>:<n>` on
+   one WebSocket.
+2. It listens for INSERT/UPDATE on `statuses`, `shopping_items`, `suite_removals`, `suites`, `profiles`
+   and `locations`. **Never DELETE.**
+3. Realtime checks each change against that table's read rule **as the listener**, so you only hear about
+   your own suite.
+4. `src/state/LiveUpdates.tsx` routes each change: `applyLiveStatus`, `applyLiveItem`, `applyLiveProfile`,
+   `refreshMembers`…
+5. Every (re)connect fetches once to catch up (Realtime doesn't replay what you missed). It restarts on
+   back-from-background, on the browser's `online` event, and on the dev offline switch.
+
+- **Key techniques:** push instead of polling, an RLS-checked subscription, catch-up fetch on reconnect,
+  "newest `updated_at` wins".
+
+### Leave and remove
+1. **Leave** (Settings → your suite, `HoldToConfirmRow.tsx`, hold ~3 s): `leaveSuite()` deletes your own
+   `suite_members` row. The warning text comes from `leaveWarning()` in `suiteCopy.ts`.
+2. Trigger `handle_member_left`: if you were the owner, the longest-standing member becomes owner. If
+   nobody's left, the suite and its list are deleted.
+3. **Remove** (owner, on a roommate's page, hold to confirm) → RPC `remove_member(person)`. It removes them,
+   **makes a new invite code**, and writes a note in `suite_removals`.
+4. The removed person's app hears the note live (or reads it on next open) and lands on Find your suite
+   with "You were removed from …".
+5. Everyone else's Home updates live through `suites.members_changed_at` (0009), because a DELETE can't be
+   listened to safely.
+
+- **Key techniques:** database triggers for the follow-on work, hold-to-confirm for actions you can't undo,
+  a "signal row" instead of delete events.
+
+### Map
+1. Off by default. You turn sharing on from your own card on the Map tab. `expo-location` asks for permission.
+2. `MyLocation.tsx` (at the app root) follows you only while den. is in front. It rounds to 4 decimals
+   (~10 m) and sends at most every 15 s, plus a "still here" every 2 min (`saveMySpot`).
+3. Pause = `wipeMySpot()` sets lat/lng to null (an UPDATE, not a delete). If it fails it retries every 30 s
+   (`den.mapWipePending` flag).
+4. `RoommateSpots.tsx` loads suitemates' spots, then follows them live. Spots are never cached on the device.
+5. The owner sets the suite's home spot with `MapHomePicker.tsx` (drag the map under a fixed pin) →
+   RPC `set_suite_home(lat, lng)`.
+
+- **Key techniques:** throttling + heartbeat, rounding enforced by the server, "the device in front decides".
+
+### Settings (2026-12-08)
+`src/app/(tabs)/settings.tsx`, built to `design/Settings extended.png` (the bottom half; the top half uses
+the same look). Building blocks in `src/components/settings/SettingsList.tsx`: `SectionLabel`, `Group` (a
+white card that puts a hairline between its rows), `Row`.
+1. **Profile card** → `/profile` (Settings → Profile, above).
+2. **your suite:** name (`SuiteNameRow.tsx`: owner gets Rename; others see "Only Sam can rename it"), every
+   member (read-only: name, colour, "You", "Owner" or join date), **Invite a roommate** → `/invite` with
+   "3 of 8", and **Hold to leave** on its own card.
+3. **notifications:** two rows faded to 45%, `pointerEvents="none"`, switches `disabled`, label "coming
+   soon". Nothing is stored: there's nothing to send yet.
+4. **privacy → Location sharing:** shows On/Off from `useMyLocation()` and opens `/location-sharing`, a
+   see-through stand-in page (`PlaceholderScreen`).
+5. **feel → Haptics:** `src/lib/haptics.ts` has the same three functions as `expo-haptics`
+   (`impactAsync`, `notificationAsync`, `selectionAsync`) and checks a switch first. All 29 files import it
+   instead of `expo-haptics`. The switch is saved in AsyncStorage as `device.haptics`, and screens read it
+   with `useSyncExternalStore` (same pattern as Pretend I'm offline).
+6. **feel → Motion:** "Match my phone". Reanimated already skips animations when the phone asks for less
+   motion (default `ReduceMotion.System`, checked in `node_modules`). It reads the setting once when the
+   app starts, so a change applies the next time den. opens. The row's subtitle shows which you're getting.
+7. **account → Sign out** (tap twice, `ConfirmRow`, now without an icon, like the design).
+8. **developer** (dashed card, `__DEV__` only): Pretend I'm offline, Expire my status in 1 minute, Restart
+   onboarding. Restart onboarding used to show in release builds too; now the whole section is dev-only.
+9. **Footer:** `den. <version> · made in Waterloo`, the version from `app.json` (`expo-constants`).
+
+- **Key techniques:** one wrapper module as a single switch for a device API; `useSyncExternalStore`
+  for a setting that lives outside React; checking a library's real default in its source instead of
+  guessing.
+
+### Dev tools
+1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
+   request waits 0.6 s and then fails like a phone with no signal. Switch it from Settings → developer
+   or `FakeOfflineBadge.tsx`. Only in `__DEV__`, so it never ships.
+2. **Expire my status in 1 minute** (Settings → developer): calls `extendMyStatus()` with an end time one
+   minute away, so the "ran out" card can be tested without waiting. (Earlier versions of this file
+   couldn't find the "expire-status button" `ROADMAP.md` mentions: this is it now.)
+3. `[den] …` console warnings on failed calls, also `__DEV__` only.
+4. `supabase/tests/rls_check.sql` and `realtime_check.mjs` (section 5).
+
+---
+
+## 4. Database (Supabase Postgres, project `den-dev`)
+
+### Tables
+| Table | One row per | Main columns |
+|---|---|---|
+| `profiles` | person | `id` (= login id), `name` (1–30), `color` (7 keys), `updated_at` (0012) |
+| `suites` | suite | `name` (1–40), `code` (6 chars, unique), `created_by`, `members_changed_at` (0009), `home_lat/home_lng` (0011) |
+| `suite_members` | person in a suite | `suite_id`, `user_id` (**unique** = one suite each), `role` (owner/member), `joined_at` |
+| `statuses` | person | `status`, `ends_at`, `note`, `updated_at` (current status only, no history) |
+| `shopping_items` | list item | `suite_id`, `name` (1–80), `added_by` (set to null if that account is deleted), `done`, `done_at`, `deleted_at` (0003) |
+| `suite_removals` | removed person | `user_id`, `suite_id` (no foreign key, so the note outlives the suite), `suite_name`, `removed_at` |
+| `locations` | person | `lat`, `lng` (both or neither), `updated_at` (latest only) |
+| `private.join_attempts` | wrong code guess | `user_id`, `attempted_at` (unreachable from the app) |
+
+### Migrations (`supabase/migrations/`)
+Each one is pasted into the SQL Editor and run once. Already-run files are never edited: changes go in a new file.
+| # | One line |
+|---|---|
+| 0001 | Everything to start: 5 tables, RLS on, `private.my_suite_id()`, `create_suite`/`join_suite`, owner handover trigger, column grants, every policy. |
+| 0002 | Locks down Supabase's own `rls_auto_enable()` helper so only `postgres` can run it. |
+| 0003 | Soft delete for the list: `deleted_at` + permission to set it. |
+| 0004 | Realtime: adds `statuses` and `shopping_items` to the `supabase_realtime` publication. |
+| 0005 | Security batch 1: no real list deletes, honest name lengths, 500-item list cap trigger. |
+| 0006 | Private Realtime channel: one listen-only rule on `realtime.messages` for `suite:<my suite id>:*`. |
+| 0007 | Security batch 2: owner-only `remove_member` (also resets the code) + `reset_suite_code`, 10 wrong codes per hour. |
+| 0008 | `suite_removals` notes ("you were removed"), readable by you or your suite, live. |
+| 0009 | `suites.members_changed_at` stamped on join/leave, `suites` added to live updates. |
+| 0010 | `locations` table: rounded, server-timed, readable by your suite, wiped when you leave. |
+| 0011 | `suites.home_lat/home_lng` + owner-only `set_suite_home()`. |
+| 0012 | `profiles.updated_at` (server clock) + `profiles` added to live updates. |
+| 0013 | Owner-only `rename_suite()`. Takes back the direct `update (name)` on `suites` and drops its policy, so nobody writes `suites` directly any more. |
+
+### The RLS + GRANT approach ★
+The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
+and both must say yes:
+1. **GRANT** (which table/columns at all): everything is revoked first, then granted to `authenticated`
+   only. Nothing goes to `anon` (signed out). Grants are **column-level**, for example
+   `grant update (name, color) on profiles`, so nobody can rewrite `id`, `added_by` or `updated_at`.
+2. **RLS policy** (which rows): mostly "my own row" (`auth.uid()`) or "my suite"
+   (`private.my_suite_id()`).
+
+Supabase project settings make this strict: RLS turns on automatically for new tables, and automatic API
+access is **off**, so a forgotten grant means "permission denied" (safe), never "open".
+
+Things that aren't allowed directly at all go through **RPC functions** that check everything themselves:
+joining, creating, removing, resetting the code, setting home, renaming the suite.
+
+### Functions
+| Function | What it does |
+|---|---|
+| `private.my_suite_id()` | Returns the asker's suite id. Used by almost every policy. `security definer`, to avoid a policy checking itself in a loop. |
+| `private.my_owned_suite_id()` | Same, but stops with `not_owner` if you aren't the owner (0007). |
+| `private.generate_suite_code()` / `private.new_suite_code(suite)` | Random 6-character codes from 32 look-alike-free symbols, using `gen_random_bytes`. Tries again on a clash. |
+| `public.create_suite(name)` | Makes the suite + code + you as owner, in one transaction. |
+| `public.join_suite(code)` | Rate-limited join. Locks the suite row so the cap of 8 can't be beaten by two people joining at once. |
+| `public.remove_member(person)` | Owner only. Removes them, makes a new code, writes the removal note. |
+| `public.reset_suite_code()` | Owner only. Returns the new code. |
+| `public.set_suite_home(lat, lng)` | Owner only. Rounds to ~10 m. `null, null` clears it. Bad input → `bad_spot`. |
+| `public.rename_suite(name)` | Owner only (0013). Trims spaces, 1–40 letters, else `bad_name`. Returns the name as saved. |
+
+### Triggers (code the database runs by itself when a row changes)
+| Trigger | When | Does |
+|---|---|---|
+| `statuses_touch_updated_at` | before a status is saved | stamps `updated_at` with the server's clock |
+| `profiles_touch_updated_at` | before a profile update | same (0012) |
+| `suite_members_after_delete` → `handle_member_left` | after someone leaves or is removed | passes ownership on, or deletes the empty suite |
+| `suite_members_touch_suite` | after a join or leave | stamps `suites.members_changed_at` (the live "people changed" signal) |
+| `suite_members_forget_location` | after a leave | deletes that person's `locations` row |
+| `shopping_items_limit_size` | before each new item | permanently deletes items hidden over a day ago, refuses item 501 |
+| `locations_prepare` | before a spot is saved | rounds to 4 decimals, stamps `updated_at` |
+
+**Realtime publication** (`supabase_realtime`): `statuses`, `shopping_items` (0004), `suite_removals`
+(0008), `suites` (0009), `locations` (0010), `profiles` (0012).
+
+---
+
+## 5. Security
+
+**The attacker we design for:** someone with the app, its publishable key (which is inside every copy, so
+treat it as public) and their own normal account. They have no secret key.
+
+### What's protected, and how
+| Protected | How |
+|---|---|
+| Other suites' data | RLS: every read is "me or my suite". Tested in `rls_check.sql`. |
+| Signed-out access | No grants to `anon` at all. Every table and function → permission denied. |
+| Faking who did something | Column grants: `added_by`, `updated_at` and `created_at` can't be written. Triggers stamp times with the server's clock. |
+| Getting into a suite | Only through `join_suite` with a real code. 10 wrong codes per hour. Cap of 8 under a row lock. |
+| A leaked code / a bad roommate | Owner can reset the code or remove someone (which also resets the code). |
+| Filling the database | 500-item list cap, counting recently hidden items too. |
+| Realtime as a free relay | Public channels off. One private, **listen-only** channel per suite. |
+| Location precision and history | Rounded to ~10 m **by the server**. One row per person, no history, pause = wipe. |
+| Secrets | Only the URL + publishable key are in the app (`.env.local`, git-ignored). The secret key never leaves the dashboard. `.gitignore` covers every `.env*`. |
+| Device copies | Tagged with the account id, and wiped on sign-out. |
+
+### The test scripts
+- **`supabase/tests/rls_check.sql`** (169 numbered tests): paste it into the SQL Editor. It plays fake users
+  (Alice, Bob, Carol, Casey, Dana) by setting `role` and `request.jwt.claims`, tries every attack, and prints
+  PASS/FAIL. It all runs inside a function that **rolls itself back**, so nothing is saved. New features add
+  tests *first*, so you see them FAIL, then PASS after the migration.
+- **`supabase/tests/realtime_check.mjs`**: run `node --env-file=.env.local supabase/tests/realtime_check.mjs`.
+  It acts as a signed-out stranger, joins a public and a private channel, and tries to echo a message to
+  itself. "Refused / no echo" = PASS.
+
+### Red-team findings (`docs/security-review.md`, 2026-12-05)
+| # | Finding | What happened |
+|---|---|---|
+| 1 🔴 | Codes last forever, nobody can be removed | Fixed: 0007 (`remove_member`, `reset_suite_code`) + owner buttons (12b) |
+| 2 🔴 | Anyone can use up the 10 emails/hour and block all sign-ins | **Deferred**: CAPTCHA + bigger email plan before public release |
+| 3 🔴 | One account can fill the shared database | Fixed: 0005 list cap. Usage alerts still to do. |
+| 4 🟠 | Invite codes can be guessed | Fixed: 0007, 10 wrong codes per account per hour |
+| 5 🟠 | Spaces get past length limits | Fixed: 0005, real length + no leading/trailing spaces |
+| 6 🟠 | Copycat or invisible names | Accepted (known limit) |
+| 7 🟠 | Realtime is an open relay (proven live) | Fixed: 0006 + public channels off in the dashboard |
+| 8 🟠 | A member can permanently delete the whole list | Fixed: 0005 revokes DELETE |
+| 9 🟡 | Members can reword others' items, rename the suite | **Half fixed:** 0013 makes renaming the suite owner-only (the app now has a Rename button). Rewording items is still accepted (no edit button). |
+| 10 🟡 | Database accepts things the app never sends (notes, odd times) | Accepted (only to your own status) |
+| 11 🟡 | Tokens unencrypted on the device | **Deferred**: encrypted storage before public release |
+| 12 🟡 | `.gitignore` missed a plain `.env` | Fixed |
+| 13 ⚪ | Small leaks (deleted ids, table names, "full" vs "bad code", `den://`) | Avoided deletes. The rest is before public release. |
+| 14 ⚪ | `npm audit`: 3 moderate, developer tools only | Accepted. **Never** `npm audit fix --force` (it downgrades Expo). |
+
+**What held up:** no cross-suite reads or edits, nothing while signed out, no self-promotion to owner,
+secure code randomness, and code-only emails (so link-scanners can't use up a sign-in).
+
+### Known limits (accepted for now)
+Findings 6, 9 (items only), 10 and 14 above. Plus:
+- Sign-out is local: an already-copied access token works for up to an hour.
+- No CAPTCHA yet.
+- Invite codes don't expire.
+- If the owner is away, nobody else can reset a leaked code.
+- OpenFreeMap has no uptime guarantee.
+
+These are OK while den. is a few suites of people who know each other. Revisit before strangers can sign up.
+
+---
+
+## 6. Concepts glossary
+
+| Term | One-line definition | Where den. uses it |
+|---|---|---|
+| **RLS (Row Level Security)** ★ | A rule on a table that the database checks for every row on every request. | Every table. "Me or my suite". |
+| **GRANT** ★ | Permission for a role to touch a table, or only some of its columns. | Everything to `authenticated`, nothing to `anon`, column-level. |
+| **Least privilege** ★ | Give each person or part only the access it needs, nothing more. | Column grants, listen-only channel, no list DELETE. |
+| **Defense in depth** ★ | Several independent locks, so one mistake isn't fatal. | GRANT + RLS + RPC checks + server-side rounding. |
+| **SECURITY DEFINER** ★ | A function that runs with its owner's rights, not the caller's. Must check everything itself. | `create_suite`, `join_suite`, `remove_member`, `my_suite_id`. |
+| `search_path = ''` | Makes a function use full names, so nobody can trick it with a look-alike table. | Every function we write. |
+| **RPC** | Calling a database function by name over the API. | `supabase.rpc('join_suite', …)`. |
+| **Publishable vs secret key** ★ | Publishable = public, RLS applies. Secret = skips RLS, server only. | Only the publishable key is in the app. |
+| **Race condition** ★ | Two things happen at about the same time and the result depends on which finishes first. | Status saves (`lastSaveId`), late echoes, two people joining as #8. |
+| **Row lock** (`for update`) | Makes others wait for a row until your transaction finishes. | `join_suite` (cap of 8, guess count), list cap. |
+| **Optimistic update** ★ | Show the change first, save in the background. | Statuses, profile, list. |
+| **Rollback** ★ | Undo: put the old state back when a save fails (app), or cancel a transaction (database). | Status/list toasts. `rls_check.sql` rolls itself back. |
+| **Soft delete** ★ | Mark a row hidden (`deleted_at`) instead of removing it. | List swipe + Undo. |
+| **Cascade delete** | Deleting a parent row deletes its children automatically. | Suite → members and list. Account → profile, status. |
+| **Migration** ★ | A numbered file of database changes, run in order, kept in git. | `supabase/migrations/0001…0012`. |
+| **Transaction** ★ | A group of changes that all happen or none do. | Migrations use `begin; … commit;`. An exception inside an RPC undoes its writes, which is why a wrong code returns null instead of raising (otherwise the guess log would be undone too). |
+| **Trigger** | Code the database runs automatically when a row changes. | Owner handover, timestamps, list cap, rounding. |
+| **Constraint / partial unique index** | Rules the database refuses to break. | Name lengths, one owner per suite. |
+| **WebSocket** ★ | One connection that stays open so the server can push to you. | Realtime. |
+| **Publication** | A named list of tables whose changes Postgres shares from its change log. | `supabase_realtime`. |
+| **Postgres Changes** | Realtime's feature that sends table changes, checked against RLS. | All of den.'s live updates. |
+| **Polling vs push** | Asking "anything new?" over and over, vs being told. | Push (Realtime) + a fetch on reconnect / pull-to-refresh. |
+| **Stale-while-revalidate** ★ | Show the saved copy at once, then fetch the fresh one. | `deviceCache.ts`: profile, suite, members, status, list. |
+| **Cache tagging** | Save the owner's id with each copy, and ignore copies that aren't yours. | `readCache(key, userId)`. |
+| **Rate limiting** ★ | Capping how often something can happen. | 10 wrong codes/hour, 10 emails/hour, one code per 60 s. |
+| **Throttling / heartbeat** | Send at most every N seconds, plus a regular "still here". | Location: 15 s throttle, 2 min heartbeat. |
+| **Idempotent** | Doing it twice has the same effect as once. | `already_in_suite` treated as success. `not_in_suite` on remove = done. Wipe only touches a row that has a spot. |
+| **Upsert** | Insert, or update if the row exists. | `statuses`, `locations`. Not profiles (column grants). |
+| **OTP** | One-time password: a short code that works once. | Email sign-in. |
+| **Access / refresh token (JWT)** | Short-lived login proof (1 h) plus a long-lived token to get new ones. | Stored by supabase-js. Refresh paused in the background. |
+| **SMTP / SPF / DMARC** | How email is sent / DNS records that prove a sender is allowed. | Resend on `den.ericzhong.ca`. |
+| **CAPTCHA** | A test that blocks bots. | Deferred (Cloudflare Turnstile). |
+| **React Context** | Shared state any screen can read. | `MyStatus.tsx`, `Suite.tsx`, `ShoppingList.tsx`. |
+| **Development build vs Expo Go** | Your own app with native code baked in, vs Expo's ready-made app. | Needed for MapLibre on Android. |
+| **Foreground vs background** | App on screen vs not. Background location needs extra permissions and a Play declaration. | Location is foreground-only. |
+| **Deep link / App Link** | A link that opens an app. Verified `https://` App Links can't be hijacked by other apps. | `den://join/CODE` for now. |
+
+---
+
+## 7. Decisions log
+
+The format for each: **Context** (the problem) · **Options** · **What mattered** · **Choice** · **Why** ·
+**Revisit if**.
+
+### Backend and data
+
+**Supabase vs Firebase** ★
+- **Context:** den. needed accounts, a shared database and live updates. The project brief said "Supabase or
+  Firebase", and the plan was approved 2026-12-03.
+- **Options:** Supabase (Postgres + RLS + Realtime) or Firebase (Firestore + security rules + `onSnapshot`).
+- **What mattered:** privacy ("only my suite"), complexity, cost (free tier).
+- **Choice:** Supabase, project `den-dev`.
+- **Why:** ⚠️ **The comparison itself wasn't written down**; earlier notes only say both offer live
+  subscriptions. What the build relies on: the data is relational (suites ↔ members ↔ items) and suits SQL;
+  security rules are plain SQL we can test in `rls_check.sql`; database functions handle joins and caps;
+  migrations live in git.
+- **Revisit if:** we need offline-first sync, or Supabase's free-tier limits stop fitting.
+
+**Session storage: AsyncStorage vs encrypted (LargeSecureStore)**
+- **Context:** the login has to survive closing the app.
+- **Options:** AsyncStorage (Supabase's Expo default), or LargeSecureStore (`expo-secure-store` + AES).
+- **What mattered:** web testing, time, risk of getting crypto subtly wrong.
+- **Choice:** AsyncStorage for now.
+- **Why:** LargeSecureStore doesn't work on web (where we test), and the docs warn that hand-modified
+  crypto is easy to get wrong. Switching later only means everyone signs in once more.
+- **Revisit if:** before public release (it's on the list), or if den. ever stores something more
+  sensitive than statuses.
+
+**Email codes vs passwords**
+- **Context:** how people sign in.
+- **Options:** password, magic link, email code (OTP), Google.
+- **What mattered:** simplicity for users, security, time.
+- **Choice:** 6-digit email code first, Google later.
+- **Why:** ⚠️ **Partly reconstructed.** What's recorded: no passwords means no password storage, resets or
+  "leaked password" risk (Supabase's warning about that is harmless here); codes, unlike links, can't be used
+  up by email link-scanners; and Google on Android needs extra Google Cloud setup.
+- **Revisit if:** email limits keep biting, or Google sign-in is ready.
+
+**Custom SMTP on a subdomain (Resend, `den.ericzhong.ca`)**
+- **Context:** Supabase's built-in sender only mails team members (2/hour), and it locks template editing.
+- **Options:** built-in sender, Resend, Postmark. Main domain or a subdomain.
+- **What mattered:** cost (free), deliverability, protecting `ericzhong.ca`'s email reputation.
+- **Choice:** Resend from `codes@den.ericzhong.ca`. Project limit lowered to 10/hour (Resend free = 100/day).
+- **Why:** a subdomain keeps bounces and spam reports away from the main domain. Only new DNS records were
+  added.
+- **Revisit if:** real users arrive (paid plan, higher limit), or bounces pile up.
+
+**One suite per person, cap of 8**
+- **Context:** how membership works.
+- **Choice:** `suite_members.user_id` is unique, max 8 people (enforced in `join_suite` under a row lock).
+- **Why:** much simpler rules (`my_suite_id()` returns one value) and screens.
+- **Revisit if:** people want a second group (that needs a migration and new rules).
+
+**Owner handover**
+- **Context:** what happens when the owner leaves or deletes their account.
+- **Choice:** a trigger makes the longest-standing member owner (ties broken by id). An empty suite is
+  deleted. `created_by` becomes null.
+- **Why:** it's predictable, and no orphaned suite is left with a working code.
+- **Revisit if:** owners want to pick their successor.
+
+**Statuses: current only, expiry worked out not stored, "Until I change" never expires**
+- **Context:** old statuses lying around.
+- **Options:** delete expired rows, a 12-hour auto-expiry, or never expire.
+- **Choice:** nothing is deleted. Expired = `ends_at` has passed, shown greyed. No `ends_at` = "Until I
+  change", which never expires. After 24 h, only *your own* card asks "still home?" (changed 2026-12-05,
+  your decision).
+- **Why:** roommates can see how old a status is ("since Tuesday") instead of it silently vanishing.
+  ⚠️ Why the check-in is on your own card only wasn't written down.
+- **Revisit if:** stale statuses confuse people.
+
+**Server clock for times**
+- **Context:** "since 8:40 pm" and "12m ago" have to agree on every phone.
+- **Choice:** triggers stamp `updated_at`. The app can't write it.
+- **Why:** one clock, which can't be faked, and it also decides which live echo is newest.
+
+**Profile save = update then insert (not upsert)**
+- **Why:** the grants allow updating only `name` and `color`. An upsert's "on conflict do update" may try to
+  set `id` as well.
+
+**Three plain selects instead of PostgREST embedding** (`src/lib/members.ts`)
+- **Why:** `statuses` has no foreign key to `suite_members`, and three simple queries are easier to read.
+  RLS already limits them to my suite.
+
+**Client-made ids for list items** (`expo-crypto`)
+- **Why:** the optimistic row keeps its key after saving, so there's no flicker and Undo has a stable target.
+
+### List
+
+**Soft delete vs recycle bin vs delayed delete** ★
+- **Context:** swipe-to-delete needs Undo, and Undo must restore *the same* item. But the insert rule says
+  `added_by` must be **you**, and `created_at` is fresh, so re-inserting a roommate's item would turn it
+  into "added by you, just now".
+- **Options:**
+  1. **Hide:** set `deleted_at`, and Undo clears it.
+  2. **Recycle bin:** a separate table plus a `restore_shopping_item()` function.
+  3. **Delayed delete:** wait until the Undo toast closes, then really delete.
+- **What mattered:** keeping the security rule, complexity, data loss if the app closes mid-toast.
+- **Choice:** hide (0003), decided 2026-12-05.
+- **Why:** it's one column and one grant, and the existing "my suite" UPDATE rule already covers it. The id,
+  `added_by` and position stay exactly right. A delayed delete loses the item if the app closes, and a
+  recycle bin is a whole extra table and function.
+- **Revisit if:** hidden rows grow large. (Cleanup now happens: hidden over a day → deleted on the next add.)
+
+**List cap counts recently hidden items**
+- **Context:** finding 3. One account could fill the shared database.
+- **Options:** count only visible items, count everything, or count visible + hidden in the last day.
+- **Choice:** 500 = visible + hidden in the last 24 h. Older hidden items are deleted for good on the next add.
+- **Why:** otherwise "add 500, hide 500, repeat" gets round the cap. Undo lasts seconds, so day-old hidden
+  items can never come back anyway. 500 also stays under Supabase's 1,000-rows-per-request limit.
+- **Revisit if:** a real suite hits 500.
+
+### Suites and invites
+
+**Owner-only code reset**
+- **Context:** finding 1. A leaked code worked forever.
+- **Options:** anyone can reset, owner only, or codes expire.
+- **Choice:** owner only (2026-12-06). Codes don't expire.
+- **Why:** ⚠️ the reason wasn't written down (the review just calls it "a choice"). A likely one: there's one
+  clear person in charge, and members can't keep resetting the code on each other.
+- **Trade-off:** if the owner is away when a code leaks, nobody else can reset it.
+- **Revisit if:** that actually happens, or suites get larger.
+
+**Removing a member also resets the code**
+- **Why:** otherwise the removed person could rejoin straight away with the old code. Both happen in one
+  function, so there's no gap.
+
+**Wrong code returns null instead of raising an error**
+- **Context:** counting wrong guesses for the rate limit.
+- **Why:** `raise exception` rolls back the whole function, *including* writing down the guess. Returning
+  null keeps the record. The app treats "no suite came back" as a wrong code.
+
+**Hold-to-confirm for Leave/Remove, tap-twice for Sign out/New code**
+- **Context:** confirming actions.
+- **Options:** a modal dialog, tap twice, or press and hold.
+- **Choice:** hold ~3 s (deepening fill, speeding haptics, growing shake) for actions you can't take back.
+  Tap twice for easy-to-undo ones. Screen readers get tap-twice.
+- **Why:** your call (2026-12-04 for Leave, 2026-12-06 for Remove, "not a modal"). ⚠️ The reason wasn't
+  written down.
+
+**Renaming the suite: owner only, checked by the database** (2026-12-08)
+- **Context:** you asked for "suite name (owner can rename)" in Settings. But since 0001, *any* member could
+  rename the suite with a direct `update` (finding 9, accepted only because the app had no button).
+- **Options:** (a) use the direct update and just hide the button from non-owners; (b) an owner-only RPC
+  and take the direct permission away.
+- **What mattered:** an app-only check can be skipped by anyone with the publishable key and their login.
+- **Choice:** (b), `rename_suite()` in 0013. My call while building, following the fix the security review
+  suggested for finding 9 and the same pattern as `reset_suite_code` / `set_suite_home`.
+- **Why:** the rule "only the owner renames" then holds even outside the app.
+- **Revisit if:** you want any member to be able to rename (then: grant it back, or let the RPC skip the
+  owner check).
+
+**Rename saves on Save, not as you type** (2026-12-08)
+- **Context:** your own name on the Profile page saves by itself after a pause.
+- **Choice:** the suite's name waits for Save / Enter, with Cancel. My call.
+- **Why:** everyone sees the suite's name live, so saving while typing would flash half-typed names on
+  every roommate's phone.
+
+**Roommates in Settings are read-only** (2026-12-08)
+- **Context:** tapping a roommate on Home opens their page, which lives in the Home tab's stack.
+- **Choice:** Settings just lists them. My call. **Why:** opening their page from Settings would jump you
+  to the Home tab, and Back would land on Home, not Settings. Remove still lives on their page.
+- **Revisit if:** you want the rows tappable (then: a copy of the roommate page in Settings' own stack).
+
+**Removal notes readable by the whole suite**
+- **Choice:** `suite_removals` can be read by the removed person **or** the current suite (your decision).
+- **Why:** the removed person still needs to read it after they're out, and suitemates see the removal live.
+  They only learn an account id and a time.
+
+### Live updates
+
+**Postgres Changes vs Broadcast from the database**
+- **Choice:** Postgres Changes.
+- **Why:** it reuses the tables' RLS with very little machinery. Broadcast scales further but needs triggers,
+  private channels and more rules.
+- **Revisit if:** den. reaches many thousands of users.
+
+**Private Realtime channels, listen-only** ★
+- **Context:** finding 7. Strangers could use den-dev's Realtime as a free message relay (proven live).
+- **Options:** leave public channels on (the table rules still protect the data), or switch public off and use
+  private channels with rules.
+- **Choice:** public access off. One rule on `realtime.messages`: you may **listen** on `suite:<your suite
+  id>:*`. There's no send rule (0006).
+- **Why:** least privilege. den. only listens to database changes, so nobody needs to send anything.
+- **Discovered along the way:** with no rule at all, *nobody* can join a private channel.
+- **Revisit if:** we add Broadcast features like "typing…" (they'd need a send rule).
+
+**Never listen to DELETE** ★
+- **Context:** Realtime can't check RLS on a deleted row, because there's nothing left to check. Delete events
+  could leak other suites' row ids.
+- **Choice:** listen to INSERT/UPDATE only, and design around deletes:
+  - the list uses soft delete;
+  - leaving is announced by a `suites.members_changed_at` UPDATE (0009);
+  - pausing the Map is an UPDATE to null, not a delete (0010).
+
+### Map
+
+**Map provider: MapLibre + OpenFreeMap (vs Mapbox, Google Maps)** ★, decided 2026-12-07
+- **Context:** the Map tab needed a muted, custom-styled map that matches den., works in the browser (where we
+  test) and on Android, with no surprise bills.
+- **Options** (compared 2026-12-07):
+  | | Mapbox | Google Maps (`react-native-maps`) | MapLibre + OpenFreeMap |
+  |---|---|---|---|
+  | Free tier | 25,000 mobile users / 50,000 web map loads a month (from third-party write-ups, not the official page) | Unclear for Android | Free. Open source library, tiles with no stated limits |
+  | Billing card | Sources disagreed | Very likely (Google needs a billing account) | **None. No account, no key** |
+  | Expo | Development build. Only partial web support | Runs in Expo Go, but **no web** | Development build. Web via `maplibre-gl` |
+  | Styling | Very high (Mapbox Studio) | Medium (JSON recolours and hides; can't redesign) | **Very high. One style file for web and Android**, free editor (Maputnik) |
+- **What mattered:** cost and no card, styling control, browser testing, Expo support.
+- **Choice:** MapLibre (`maplibre-gl` v5 on web, `@maplibre/maplibre-react-native` on Android) with OpenFreeMap
+  tiles and our recoloured Positron style ("den. muted", `den-map-style.json`).
+- **Why:**
+  - $0 with no card, so a spike can't become a bill.
+  - Full control of every layer, and the same style works in the browser and on the phone.
+  - MapLibre uses Mapbox's style format, so moving to MapTiler or Mapbox later is a tile address change, not a
+    redesign. Google's styles can't be carried anywhere.
+- **Costs we accepted:** a development build for Android, no uptime guarantee from OpenFreeMap, and map labels
+  in Noto Sans (Figtree needs self-hosted glyphs, later).
+- **Revisit if:**
+  - OpenFreeMap becomes unreliable or adds limits → switch the tile address to MapTiler/Mapbox, keep the style;
+  - we need search, directions or traffic;
+  - den. outgrows "free with no guarantees" (a paid tile host with an SLA).
+
+**Map privacy** ★, decided 2026-12-07 (Life360-like, with a smaller bite)
+- **Opt-in, per person, off by default.** Why: location is the most sensitive thing den. touches.
+  The switch is remembered per device.
+- **Precise (rounded to ~10 m) vs approximate / "home or not home" only.** Choice: precise, rounded by the
+  **server** too (this replaced the older "home/not home only" idea). Why: you wanted a real Life360
+  alternative. Rounding means even a tampered app can't store more.
+- **No history.** One row per person, overwritten each time. Why: less to leak. Only "where now" exists.
+- **Foreground-only first.** Location is only used while den. is open, and the `app.json` background location
+  and foreground service are off. Why: no background permission or Google Play declaration, and less battery.
+- **Pause = wipe.** It sets the spot to null (UPDATE), so suitemates see it live. Leaving deletes the row.
+- **Revisit if:** we build Map v2 (background + arrive/leave alerts).
+
+**Non-sharers get no pin** (changed 2026-12-08 after testing)
+- **Options:** grey "not sharing" pins grouped at home, or only a faded avatar in the row.
+- **Choice:** faded avatar only. **Why:** parked grey pins looked like random floating bubbles.
+
+**"The device in front decides"** (2026-12-08)
+- **Context:** the switch is per device, but the spot is per account. An incognito window said "roommates
+  can't see you" while another device showed a 4-hour-old spot.
+- **Choice:** opening den. with the switch off wipes any server spot.
+- **Why:** what the screen says must be true.
+
+**Owner sets the home spot** (2026-12-07/08)
+- **How:** drag the map under a fixed pin, plus "jump to me". The label is the suite name.
+- **Why owner only:** same reason as the code reset.
+
+**Idle marker = hollow grey ring, not yellow**
+- **Why:** yellow already means Studying ("pastel colour only where it means something").
+
+### Build and tooling
+
+**EAS cloud build vs a local Android Studio build** (2026-12-08)
+- **Choice:** EAS cloud. **Why:** no Android Studio or Java on your PC, and less setup.
+- **Revisit if:** build queue times or free-build limits get annoying.
+
+**Eased timing, no springs.** **Why:** the springs wobbled, and you want motion quick and calm (150–300 ms).
+
+**Haptics switch saved on the phone, and kept after sign-out** (2026-12-08)
+- **Context:** you asked for "haptics on/off (saved on the device)".
+- **Options:** save per account in the database; save on the phone as a `den.` key (wiped on sign-out);
+  save on the phone under a separate `device.` key (kept).
+- **Choice:** `device.haptics`, kept after sign-out. My call on the "kept" part.
+- **Why:** it's a preference about the phone in your hand, not about you, so it shouldn't vanish when you
+  sign out or follow you to another phone.
+
+**One wrapper for every buzz** (2026-12-08)
+- **Options:** check the switch in all 29 places, or one module with the same function names.
+- **Choice:** `src/lib/haptics.ts`. **Why:** one place to change, and nothing can forget to check the
+  switch. Files only changed their import line.
+
+**Motion follows the phone, no in-app override** (2026-12-08)
+- **Context:** you asked for motion "following the phone's reduce-motion setting". The design's row has a
+  chevron, which hints at choices (e.g. "always reduce").
+- **Choice:** follow the phone only. Reanimated already does this by default, so no code was needed beyond
+  showing it. On Android the row opens the phone's accessibility settings.
+- **Revisit if:** someone wants den. calmer than their phone. Reanimated's `<ReducedMotionConfig mode=…>`
+  can force it (it logs a warning in development).
+
+**No Prettier.** **Why:** the files were never Prettier-formatted, and running it would rewrite everything.
+TypeScript + ESLint are the checks.
+
+---
+
+## 8. Decisions in progress (undecided)
+
+**How den. reaches real users**
+- **Context:** the development build is internal-only.
+- **Options:** Google Play (internal testing → public), a direct APK link, EAS Update for over-the-air JS updates.
+- **What mattered:** effort, review time, the Play Store's data-safety and privacy rules, how roommates install it.
+- **Choice:** undecided (you asked not to decide yet; nothing in Map step 6 locks it in).
+- **Revisit when:** roommates are ready for a week-long trial.
+
+**Deleting your account (Profile phase 2)**
+- **Context:** the app can't delete a Supabase login with the publishable key, and the secret key must never be
+  in the app.
+- **Options to research:** ⚠️ not checked against the docs yet. A server-side function holding the secret key
+  (e.g. a Supabase Edge Function), or a database function. Each needs care about what it can delete.
+- **Already decided:**
+  - list items stay, shown as "Someone" (`added_by` already becomes null when the profile is deleted);
+  - hold-to-confirm with a clear warning;
+  - Google Play's "web link for account deletion" goes on the before-release list.
+- **Choice:** undecided.
+
+**Background location (Map v2)**
+- **Options:** stay foreground-only, or share in the background + arrive/leave alerts.
+- **What mattered:** privacy, battery, Google Play's background-location declaration, needing push notifications.
+- **Choice:** undecided (roadmap "later").
+
+**When to add Google sign-in**
+- **What mattered:** Google Cloud setup on Android vs email-limit friction.
+- **Choice:** undecided ("later").
+
+**Settings → help (Send feedback, Privacy policy)**
+- **Context:** the design has a "help" section, but there's nowhere for feedback to go and no privacy
+  policy page yet. Rows that do nothing felt worse than no rows, so they're left out for now.
+- **Options:** an email link (`mailto:`), a form, an in-app feedback box saved to Supabase; a privacy
+  policy web page (Google Play needs one anyway, like the account-deletion link).
+- **Choice:** undecided.
+
+**Version in the footer**
+- **Context:** the design says "den. 0.1 beta"; `app.json` says `1.0.0`. The footer shows whatever
+  `app.json` says.
+- **Choice:** undecided. Changing `app.json`'s version also changes what EAS builds are labelled.
+
+**"Suite full" vs "bad code" wording** (finding 13)
+- **Context:** "full" tells a guesser the code is real.
+- **Options:** keep the friendly words, or merge them into "not found".
+- **Choice:** undecided (before public release).
+
+---
+
+## 9. Interview stories (about a minute each)
+
+**1. Locking down a database the app talks to directly** ★
+- **Problem:** with Supabase there's no server of ours in between. Anyone can pull the key out of the app and
+  send their own requests.
+- **Options:** trust the app to only ask for the right things, or make the database itself refuse everything else.
+- **Chose:** the database. Revoke everything, grant column by column to signed-in users only, add RLS
+  policies, and push risky actions into checked functions. Then I ran a red-team review against it.
+- **Result:** 14 findings, including an open Realtime relay proven live, list wiping and code guessing. Fixed
+  in two migration batches, each with SQL tests that FAILED first and PASSED after. 157 automated tests now
+  guard it.
+
+**2. The status save race** ★
+- **Problem:** status changes save in the background. Tap two quickly and the first save can finish *last*,
+  so the screen shows the wrong status. Live updates add echoes of your own saves arriving late.
+- **Options:** block the UI while saving (feels slow), or optimistic updates with guards.
+- **Chose:** optimistic + a save counter, so only the newest save may change the screen. Plus server-stamped
+  `updated_at`, so an older echo never beats a newer version. Failures roll back with a buzz and a toast.
+- **Result:** instant-feeling and always ends on your last pick. Profile edits reuse the same pattern.
+
+**3. Realtime can't check deletes** ★
+- **Problem:** Realtime filters each change through RLS as the listener, but a deleted row has nothing left to
+  check. Delete events could leak to other suites.
+- **Options:** listen to deletes anyway, or design so deletes don't need to be heard.
+- **Chose:** never listen to DELETE.
+  - Leaving stamps `suites.members_changed_at`, an UPDATE that only current members can see.
+  - Map pause sets the spot to null instead of deleting the row.
+  - The list hides instead of deleting.
+- **Result:** joins, leaves, removals and pauses all show up live, and nothing leaks across suites.
+
+**4. Soft delete vs Undo** ★ (security and UX together)
+- **Problem:** swipe-to-delete needed Undo. A normal Undo re-inserts the item, but the security rule says new
+  items are always "added by **you**", with a fresh time. Undoing a roommate's item would quietly turn it into
+  yours, at the top of the list.
+- **Options:** (1) hide with a `deleted_at` column, (2) a recycle-bin table + restore function, (3) delay the
+  real delete until the toast closes.
+- **Chose:** hide. It's one column, one grant, and the existing "my suite" rule covers it. The delayed delete
+  loses data if the app closes, and the recycle bin is a lot of extra machinery.
+- **Result:** Undo restores the exact row (same id, same "added by", same place). It later paid off twice:
+  - when the security review found DELETE could wipe the list, we just revoked it;
+  - Realtime never has to deal with deletes.
+
+  The list cap counts recently hidden items so hiding can't be used to get round it.
+
+**5. Getting a custom map onto Android**
+- **Problem:** the muted map worked in the browser, but the phone map library has native code that Expo Go
+  can't load. The first cloud build also failed.
+- **Options:** switch to a map that runs in Expo Go (no web, little styling), or make a development build.
+- **Chose:** a development build via EAS in the cloud (no Android Studio needed).
+- **Result:** found that Gradle rejects the project name "den." because of the trailing period, and wrote a
+  small config plugin to give Gradle `den` while the app keeps "den.". One style file now drives both the web
+  and Android maps.
+
+---
+
+## 10. Requests on file
+
+Your requests, copied as you wrote them.
+
+### Profile page request (2026-12-08)
 
 Let's build the profile page in Settings to match design/profile-settings.png, in phases. Commit between
 phases and update TECH-NOTES.md as you go. Explain each phase before building, and for any database change,
@@ -27,3 +875,13 @@ code. Check the Supabase docs for how email change confirmation works, and remem
 initial instead. Store photos in Supabase Storage with security rules (only I can upload or replace mine,
 only my suitemates can see it), resize and compress before uploading, and set a size limit. Add Storage
 tests too. The initial stays as the default fallback everywhere.
+
+### Settings rebuild request (2026-12-08)
+
+Rebuild the Settings tab to match design/settings.png. Link the profile card to the profile page. Wire up what
+already works: suite name (owner can rename), roommates list, invite, leave suite, sign out, haptics on/off
+(saved on the device), motion following the phone's reduce-motion setting, and the developer section (dev
+builds only). Show the notifications section greyed out with "coming soon" until push notifications exist.
+Location sharing can open a placeholder. Update TECH-NOTES.md.
+
+(There's no `design/settings.png`. It was built to `design/Settings extended.png`.)

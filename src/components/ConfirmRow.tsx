@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../lib/haptics';
 import type { LucideIcon } from 'lucide-react-native';
 
 import { colors, fonts, radius, shadow, space, statusColors, touchTarget } from '../theme';
@@ -20,7 +20,7 @@ import { SwapText } from './SwapText';
 const CONFIRM_MS = 3000; // how long the red "Tap again…" waits before calming down
 
 type Props = {
-  icon: LucideIcon;
+  icon?: LucideIcon; // left out = no round icon (Settings' rows, like the design)
   title: string; // "Sign out"
   confirmTitle: string; // "Tap again to sign out"
   busyTitle: string; // "Signing out…"
@@ -68,15 +68,17 @@ export function ConfirmRow({ icon: Icon, title, confirmTitle, busyTitle, subtitl
 
   return (
     <PressableScale
-      style={styles.row}
+      style={[styles.row, !Icon && styles.rowNoIcon]}
       onPress={press}
       accessibilityRole="button"
       accessibilityLabel={shownTitle}
       accessibilityHint={shownSubtitle}
     >
-      <View style={[styles.icon, red && styles.iconWarn]}>
-        <Icon size={20} color={red ? statusColors.hang.tagText : colors.text} strokeWidth={2.2} />
-      </View>
+      {Icon && (
+        <View style={[styles.icon, red && styles.iconWarn]}>
+          <Icon size={20} color={red ? statusColors.hang.tagText : colors.text} strokeWidth={2.2} />
+        </View>
+      )}
       <View style={styles.text}>
         <SwapText style={[styles.title, red && styles.titleWarn]}>{shownTitle}</SwapText>
         <SwapText style={[styles.subtitle, problem !== null && !red && styles.subtitleProblem]} numberOfLines={2}>
@@ -97,6 +99,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     backgroundColor: colors.card,
     ...shadow.card,
+  },
+  rowNoIcon: {
+    paddingHorizontal: 20, // lines up with Settings' other rows
   },
   icon: {
     width: touchTarget,

@@ -1,146 +1,147 @@
-// Settings:
-//   - Profile: your avatar and name; opens Settings → Profile ("you.", src/app/profile.tsx).
-//   - Account: who you're signed in as, and "Sign out" (tap twice: ConfirmRow), so a stray
-//     tap doesn't cost you a new email code.
-//   - Suite: "Hold to leave" (press and hold ~3 s: HoldToConfirmRow), so leaving is never an accident.
-//     Neither navigates anywhere itself: the tabs notice you're signed out (→ Welcome) or
-//     in no suite (→ Find your suite) and go there (src/app/(tabs)/_layout.tsx).
-//   - For development: shortcuts that are handy while building the app, including
-//     "Pretend I'm offline" (only shown in development: never in a release build).
+// Settings (design/Settings extended.png). Scrolls, top to bottom:
+//
+//   - Profile card: me, as roommates see me. Opens Settings → Profile ("you.", src/app/profile.tsx).
+//   - your suite: its name (the owner can rename it: SuiteNameRow), everyone in it, Invite
+//     (opens the same Invite sheet as Home's + menu), and "Hold to leave" (HoldToConfirmRow).
+//   - notifications: greyed out, "coming soon", until push notifications exist.
+//   - privacy: Location sharing → a stand-in page for now (src/app/location-sharing.tsx).
+//   - feel: Haptics on/off (saved on this phone: src/lib/haptics.ts), and Motion, which follows
+//     the phone's "reduce motion" setting (Reanimated does that by itself).
+//   - account: Sign out (tap twice: ConfirmRow).
+//   - developer: only in development builds (__DEV__), never in a release build.
+//
+// Leaving and signing out don't navigate anywhere themselves: the tabs notice you're in no
+// suite (→ Find your suite) or signed out (→ Welcome) and go there (src/app/(tabs)/_layout.tsx).
+//
+// Like every tab, this one is built when the app opens (lazy: false), so its entrance plays
+// then, not each time you switch to it.
 
-import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ChevronRight, DoorOpen, LogOut, RotateCcw, WifiOff } from 'lucide-react-native';
+import Constants from 'expo-constants';
+import { ChevronRight } from 'lucide-react-native';
 
 import { ConfirmRow } from '../../components/ConfirmRow';
 import { HoldToConfirmRow } from '../../components/HoldToConfirmRow';
+import { useIslandClearance } from '../../components/IslandTabBar';
 import { PressableScale } from '../../components/PressableScale';
+import { Group, Row, SectionLabel } from '../../components/settings/SettingsList';
+import { SuiteNameRow } from '../../components/settings/SuiteNameRow';
 import { Toggle } from '../../components/Toggle';
 import { setFakeOffline, useFakeOffline } from '../../lib/devNetwork';
+import * as Haptics from '../../lib/haptics';
+import { setHapticsEnabled, useHapticsEnabled } from '../../lib/haptics';
+import type { Member } from '../../lib/members';
 import { leaveCopy, leaveWarning } from '../../lib/suiteCopy';
-import { useMyProfile } from '../../state/MyStatus';
+import { useMyLocation } from '../../state/MyLocation';
+import { useMyProfile, useMyStatus } from '../../state/MyStatus';
 import { useSession } from '../../state/Session';
 import { useSuite } from '../../state/Suite';
-import { avatarColors, colors, fonts, motion, radius, shadow, space, touchTarget, type } from '../../theme';
+import { avatarColors, colors, fonts, motion, radius, space, shadow, type } from '../../theme';
+import type { AvatarColorKey } from '../../theme';
 
+const SUITE_MAX = 8; // the database's cap (0001_init.sql)
 const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
+  const islandClearance = useIslandClearance();
   const router = useRouter();
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top + space.xxl }]}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: insets.top + space.xxl, paddingBottom: islandClearance + space.xl },
+      ]}
+      showsVerticalScrollIndicator={false}
+    >
       <Animated.View entering={enter(0)}>
         <Text style={type.title}>settings.</Text>
       </Animated.View>
 
-      <Animated.View entering={enter(60)}>
-        <ProfileRow onPress={() => router.push('/profile')} />
+      <Animated.View entering={enter(40)}>
+        <ProfileCard onPress={() => router.push('/profile')} />
       </Animated.View>
 
-      <Animated.View entering={enter(120)} style={styles.section}>
-        <Text style={styles.sectionLabel}>Account</Text>
+      <Animated.View entering={enter(80)}>
+        <SuiteSection onInvite={() => router.push('/invite')} />
+      </Animated.View>
+
+      <Animated.View entering={enter(120)}>
+        <NotificationsSection />
+      </Animated.View>
+
+      <Animated.View entering={enter(160)}>
+        <PrivacySection onLocation={() => router.push('/location-sharing')} />
+      </Animated.View>
+
+      <Animated.View entering={enter(200)}>
+        <FeelSection />
+      </Animated.View>
+
+      <Animated.View entering={enter(240)}>
+        <SectionLabel>account</SectionLabel>
         <SignOutRow />
       </Animated.View>
 
-      <Animated.View entering={enter(180)} style={styles.section}>
-        <Text style={styles.sectionLabel}>Suite</Text>
-        <LeaveSuiteRow />
-      </Animated.View>
+      {/* __DEV__ is false in a real release build, so this section never ships. */}
+      {__DEV__ && (
+        <Animated.View entering={enter(280)}>
+          <DeveloperSection onRestartOnboarding={() => router.replace('/onboarding')} />
+        </Animated.View>
+      )}
 
-      <Animated.View entering={enter(240)} style={styles.section}>
-        <Text style={styles.sectionLabel}>For development</Text>
-        <PressableScale
-          style={[styles.card, styles.row]}
-          // Replace (not push): onboarding takes over the whole app, like it will for a new user.
-          onPress={() => router.replace('/onboarding')}
-          accessibilityRole="button"
-          accessibilityLabel="Restart onboarding"
-        >
-          <View style={styles.rowIcon}>
-            <RotateCcw size={20} color={colors.text} strokeWidth={2.2} />
-          </View>
-          <View style={styles.rowText}>
-            <Text style={styles.rowTitle}>Restart onboarding</Text>
-            <Text style={styles.rowSubtitle}>See the welcome screens again</Text>
-          </View>
-          <ChevronRight size={20} color={colors.textMuted} strokeWidth={2.2} />
-        </PressableScale>
-        {/* __DEV__ is false in a real release build, so this row never ships. */}
-        {__DEV__ && <FakeOfflineRow />}
-      </Animated.View>
-    </View>
+      <Text style={styles.footer}>den. {Constants.expoConfig?.version ?? ''} · made in Waterloo</Text>
+    </ScrollView>
   );
 }
 
+// ─── Profile ──────────────────────────────────────────────────────────────────
 // Me, as roommates see me: tap to change name and colour.
-function ProfileRow({ onPress }: { onPress: () => void }) {
+function ProfileCard({ onPress }: { onPress: () => void }) {
   const { me } = useMyProfile();
-  const avatar = avatarColors[me.color];
   return (
     <PressableScale
-      style={[styles.card, styles.row]}
+      style={styles.profileCard}
       scaleTo={0.97}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`Profile, ${me.name}`}
+      accessibilityHint="Change your name and colour"
     >
-      <View style={[styles.rowIcon, { backgroundColor: avatar.bg }]}>
-        <Text style={[styles.initial, { color: avatar.text }]}>{Array.from(me.name)[0]?.toUpperCase() ?? '?'}</Text>
-      </View>
-      <View style={styles.rowText}>
-        <Text style={styles.rowTitle} numberOfLines={1}>
+      <Avatar name={me.name} color={me.color} size={56} />
+      <View style={styles.profileText}>
+        <Text style={styles.profileName} numberOfLines={1}>
           {me.name}
         </Text>
-        <Text style={styles.rowSubtitle}>Profile · name, colour, email</Text>
+        <Text style={styles.profileSub}>Profile · name, colour, email</Text>
       </View>
       <ChevronRight size={20} color={colors.textMuted} strokeWidth={2.2} />
     </PressableScale>
   );
 }
 
-function SignOutRow() {
-  const { email, signOut } = useSession();
+function Avatar({ name, color, size }: { name: string; color: AvatarColorKey; size: number }) {
+  const avatar = avatarColors[color];
   return (
-    <ConfirmRow
-      icon={LogOut}
-      title="Sign out"
-      confirmTitle="Tap again to sign out"
-      busyTitle="Signing out…"
-      subtitle={`Signed in as ${email ?? 'you'}`}
-      warning={() => "You'll need a new code to get back in."}
-      onConfirm={signOut} // the tabs then swap themselves for Welcome
-    />
-  );
-}
-
-// Makes every Supabase request fail like there's no signal (src/lib/devNetwork.ts),
-// so the error states can be tried on purpose. Turns itself off on reload.
-function FakeOfflineRow() {
-  const offline = useFakeOffline();
-  return (
-    <View style={[styles.card, styles.row]}>
-      <View style={styles.rowIcon}>
-        <WifiOff size={20} color={colors.text} strokeWidth={2.2} />
-      </View>
-      <View style={styles.rowText}>
-        <Text style={styles.rowTitle}>{"Pretend I'm offline"}</Text>
-        <Text style={styles.rowSubtitle}>
-          {offline ? 'Every request fails. Reload to reset.' : 'Make every request fail'}
-        </Text>
-      </View>
-      <Toggle value={offline} onChange={setFakeOffline} label="Pretend I'm offline" />
+    <View style={[styles.avatar, { width: size, height: size, backgroundColor: avatar.bg }]}>
+      <Text style={[styles.initial, { color: avatar.text, fontSize: size * 0.4 }]}>
+        {Array.from(name)[0]?.toUpperCase() ?? '?'}
+      </Text>
     </View>
   );
 }
 
-// The warning depends on who's left (see leaveWarning in src/lib/suiteCopy.ts).
-function LeaveSuiteRow() {
+// ─── your suite ───────────────────────────────────────────────────────────────
+function SuiteSection({ onInvite }: { onInvite: () => void }) {
   const { userId } = useSession();
   const { suite, members, leaveSuite } = useSuite();
+  const owner = members?.find((m) => m.role === 'owner') ?? null;
+  const isOwner = owner !== null && owner.id === userId;
 
   const leave = async () => {
     const result = await leaveSuite(); // worked → the tabs swap themselves for Find your suite
@@ -148,16 +149,172 @@ function LeaveSuiteRow() {
   };
 
   return (
-    <HoldToConfirmRow
-      icon={DoorOpen}
-      title={leaveCopy.title}
-      screenReaderTitle={leaveCopy.screenReaderTitle}
-      screenReaderConfirmTitle={leaveCopy.confirmTitle}
-      busyTitle={leaveCopy.busyTitle}
-      subtitle={leaveCopy.subtitle(suite.name)}
-      warning={() => leaveWarning(members, userId, suite.name)}
-      onConfirm={leave}
+    <View style={styles.sectionGap}>
+      <View>
+        <SectionLabel>your suite</SectionLabel>
+        <Group>
+          <SuiteNameRow isOwner={isOwner} ownerName={owner?.name ?? null} />
+          {members?.map((m) => <RoommateRow key={m.id} member={m} isMe={m.id === userId} />)}
+          <Row
+            title="Invite a roommate"
+            subtitle="Code, QR or a link"
+            value={members ? `${members.length} of ${SUITE_MAX}` : undefined}
+            onPress={onInvite}
+          />
+        </Group>
+      </View>
+      {/* Its own card, like the design's "Delete account": it's the one row here you can't undo. */}
+      <HoldToConfirmRow
+        title={leaveCopy.title}
+        screenReaderTitle={leaveCopy.screenReaderTitle}
+        screenReaderConfirmTitle={leaveCopy.confirmTitle}
+        busyTitle={leaveCopy.busyTitle}
+        subtitle={leaveCopy.subtitle(suite.name)}
+        warning={() => leaveWarning(members, userId, suite.name)}
+        onConfirm={leave}
+      />
+    </View>
+  );
+}
+
+const joinedOn = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+function RoommateRow({ member, isMe }: { member: Member; isMe: boolean }) {
+  const subtitle = [isMe && 'You', member.role === 'owner' ? 'Owner' : `Joined ${joinedOn(member.joinedAt)}`]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <Row title={member.name} subtitle={subtitle} leading={<Avatar name={member.name} color={member.color} size={36} />} />
+  );
+}
+
+// ─── notifications (coming soon) ──────────────────────────────────────────────
+// Faded and untouchable until push notifications exist. The switches show "off", which is
+// the truth: den. doesn't send any yet.
+function NotificationsSection() {
+  return (
+    <View accessibilityState={{ disabled: true }}>
+      <SectionLabel note="coming soon">notifications</SectionLabel>
+      <View style={styles.comingSoon} pointerEvents="none">
+        <Group>
+          <Row
+            title="Down to hang"
+            subtitle="When a roommate's free"
+            right={<Toggle value={false} onChange={() => {}} label="Down to hang notifications" disabled />}
+          />
+          <Row
+            title="The list"
+            subtitle="When something's added"
+            right={<Toggle value={false} onChange={() => {}} label="List notifications" disabled />}
+          />
+        </Group>
+      </View>
+    </View>
+  );
+}
+
+// ─── privacy ──────────────────────────────────────────────────────────────────
+function PrivacySection({ onLocation }: { onLocation: () => void }) {
+  const { sharing } = useMyLocation();
+  return (
+    <View>
+      <SectionLabel>privacy</SectionLabel>
+      <Group>
+        <Row
+          title="Location sharing"
+          subtitle="Only your suite can see it"
+          value={sharing ? 'On' : 'Off'}
+          onPress={onLocation}
+        />
+      </Group>
+    </View>
+  );
+}
+
+// ─── feel ─────────────────────────────────────────────────────────────────────
+// Motion: Reanimated slows every animation down to nothing when the phone asks for less motion
+// (its default, ReduceMotion.System), and the few bigger effects check useReducedMotion()
+// themselves. It reads the setting when den. opens, so a change shows next time.
+// On Android, tapping the row opens the phone's accessibility settings, where the switch lives.
+const openPhoneMotionSettings =
+  Platform.OS === 'android'
+    ? () => Linking.sendIntent('android.settings.ACCESSIBILITY_SETTINGS').catch(() => {})
+    : undefined;
+
+function FeelSection() {
+  const hapticsOn = useHapticsEnabled();
+  const reduceMotion = useReducedMotion();
+  return (
+    <View>
+      <SectionLabel>feel</SectionLabel>
+      <Group>
+        <Row
+          title="Haptics"
+          subtitle={hapticsOn ? 'Little taps when you do things' : 'No buzzing'}
+          right={
+            <Toggle
+              value={hapticsOn}
+              onChange={(on) => {
+                setHapticsEnabled(on);
+                if (on) Haptics.selectionAsync().catch(() => {}); // one tap to say hello again
+              }}
+              label="Haptics"
+            />
+          }
+        />
+        <Row
+          title="Motion"
+          subtitle={reduceMotion ? 'Your phone asks for less motion' : 'Full motion, like your phone'}
+          value="Match my phone"
+          onPress={openPhoneMotionSettings}
+          accessibilityHint={openPhoneMotionSettings ? "Opens your phone's accessibility settings" : undefined}
+        />
+      </Group>
+    </View>
+  );
+}
+
+// ─── account ──────────────────────────────────────────────────────────────────
+function SignOutRow() {
+  const { email, signOut } = useSession();
+  return (
+    <ConfirmRow
+      title="Sign out"
+      confirmTitle="Tap again to sign out"
+      busyTitle="Signing out…"
+      subtitle={email ?? 'Signed in'}
+      warning={() => "You'll need a new code to get back in."}
+      onConfirm={signOut} // the tabs then swap themselves for Welcome
     />
+  );
+}
+
+// ─── developer (dev builds only) ──────────────────────────────────────────────
+function DeveloperSection({ onRestartOnboarding }: { onRestartOnboarding: () => void }) {
+  const offline = useFakeOffline();
+  const { myStatus, extendMyStatus } = useMyStatus();
+  return (
+    <View>
+      <SectionLabel note="only in dev builds">developer</SectionLabel>
+      <Group dashed>
+        {/* Makes every Supabase request fail like there's no signal (src/lib/devNetwork.ts),
+            so the error states can be tried on purpose. Turns itself off on reload. */}
+        <Row
+          title="Pretend I'm offline"
+          subtitle={offline ? 'Every request fails. Reload to reset.' : undefined}
+          right={<Toggle value={offline} onChange={setFakeOffline} label="Pretend I'm offline" />}
+        />
+        {/* Same status, ending a minute from now: the quick way to see the "ran out" card. */}
+        <Row
+          title="Expire my status in 1 minute"
+          subtitle={myStatus ? undefined : 'Set a status first'}
+          onPress={myStatus ? () => extendMyStatus(new Date(Date.now() + 60_000)) : undefined}
+          chevron={!!myStatus}
+        />
+        {/* Replace (not push): onboarding takes over the whole app, like it will for a new user. */}
+        <Row title="Restart onboarding" subtitle="See the welcome screens again" onPress={onRestartOnboarding} />
+      </Group>
+    </View>
   );
 }
 
@@ -165,53 +322,54 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  content: {
     paddingHorizontal: space.xl,
     gap: space.xl,
   },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.card,
-    padding: space.xl,
-    ...shadow.card,
-  },
-  section: {
+  sectionGap: {
     gap: space.sm,
   },
-  sectionLabel: {
-    ...type.label,
-    marginLeft: space.xs,
-  },
-  row: {
+  profileCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.lg,
-    paddingHorizontal: space.lg,
+    gap: space.lg,
+    padding: 20,
+    borderRadius: radius.cardLg,
+    backgroundColor: colors.card,
+    ...shadow.card,
   },
-  rowIcon: {
-    width: touchTarget,
-    height: touchTarget,
+  profileText: {
+    flex: 1,
+    gap: 2,
+  },
+  profileName: {
+    fontFamily: fonts.extraBold,
+    fontSize: 20,
+    letterSpacing: -0.3,
+    color: colors.text,
+  },
+  profileSub: {
+    fontFamily: fonts.medium,
+    fontSize: 14,
+    color: colors.textMuted,
+  },
+  avatar: {
     borderRadius: radius.pill,
-    backgroundColor: colors.subtleFill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   initial: {
     fontFamily: fonts.extraBold,
-    fontSize: 18,
   },
-  rowText: {
-    flex: 1,
-    gap: 2,
+  comingSoon: {
+    opacity: 0.45,
   },
-  rowTitle: {
-    fontFamily: fonts.bold,
-    fontSize: 16,
-    color: colors.text,
-  },
-  rowSubtitle: {
-    fontFamily: fonts.medium,
-    fontSize: 14,
+  footer: {
+    fontFamily: fonts.semiBold,
+    fontSize: 13,
     color: colors.textMuted,
+    textAlign: 'center',
+    marginTop: space.sm,
   },
 });

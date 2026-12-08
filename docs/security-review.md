@@ -607,7 +607,7 @@ Revisit if den. opens up to strangers.
 
 | Finding | What stays possible | Why it's OK for now |
 |---|---|---|
-| 9 | Any member can reword an item someone else added (still shows "added by" them), or rename the suite. Only from outside the app: it has no rename button. | Needs someone already inside your suite. Batch 2's "remove member" is the answer to a bad roommate. |
+| 9 | Any member can reword an item someone else added (still shows "added by" them). Only from outside the app: it has no edit button. (Renaming the suite is owner-only since `0013_rename_suite.sql`, 2026-12-08.) | Needs someone already inside your suite. Batch 2's "remove member" is the answer to a bad roommate. |
 | 10 | A status note (shows instead of "until 11 pm"), and odd `done_at` / `ends_at` times, written from outside the app. | Same: only your own suitemates can do it, and only to their own status. |
 | 6 | Two people with the same name and colour; names made of invisible characters or direction tricks. | Small suites of people who know each other. A character filter has to be careful not to block emoji (some emoji use the zero-width joiner, U+200D). |
 | 14 | 3 moderate `npm audit` warnings in `minimatch`. | Developer tools only, never in the app. Don't `npm audit fix --force` (it downgrades Expo). Wait for a normal Expo update. |
