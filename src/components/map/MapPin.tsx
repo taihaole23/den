@@ -4,12 +4,13 @@
 //   live   (spot < 5 min old)  → a soft ring in their status colour pulses out from the pin
 //   recent                     → still pin + a little "12m ago" tag underneath
 //   idle   (spot > 24 h old)   → faded pin + hollow grey ring on its corner + "2d ago"
-//   off    (not sharing)       → faded grey pin (outline still their real status colour),
-//                                 parked beside the home pin
+//   off    (not sharing)       → never drawn any more: people who aren't sharing have no pin
+//                                 (only a faded avatar in MapAvatarRow). Kept for safety.
 // The coloured outline is their status colour; the inside is their profile colour.
 // The selected pin grows a little.
 //
-// HomePin: the black rounded square with a house, plus the suite's label.
+// HomePin: the black rounded square with a house (HomeMark), plus the suite's name.
+// The home picker (MapHomePicker.tsx) holds a HomeMark still in the middle of the screen.
 //
 // These are plain React Native views, so the phone map (Map step 6) can reuse them.
 
@@ -102,15 +103,23 @@ function PulseRing({ color }: { color: string }) {
 export function HomePin({ home, onPress }: { home: SuiteHome; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="The suite's home spot" style={styles.slot}>
-      <View style={styles.home}>
-        <House size={24} color={colors.onPrimary} strokeWidth={2.2} />
-      </View>
+      <HomeMark />
       <View pointerEvents="none" style={styles.tagStrip}>
         <View style={styles.tag}>
-          <Text style={[styles.tagText, styles.homeTagText]}>{home.name}</Text>
+          <Text style={[styles.tagText, styles.homeTagText]} numberOfLines={1}>
+            {home.name}
+          </Text>
         </View>
       </View>
     </Pressable>
+  );
+}
+
+export function HomeMark() {
+  return (
+    <View style={styles.home}>
+      <House size={24} color={colors.onPrimary} strokeWidth={2.2} />
+    </View>
   );
 }
 

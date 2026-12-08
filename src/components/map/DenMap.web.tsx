@@ -14,6 +14,7 @@ import { StyleSheet, View } from 'react-native';
 import { AttributionControl, LngLatBounds, Map as MapLibreMap, Marker } from 'maplibre-gl';
 import type { StyleSpecification } from 'maplibre-gl';
 
+import { START_VIEW } from '../../data/mockMap';
 import { colors } from '../../theme';
 import denStyle from './den-map-style.json';
 import { HomePin, MapPin } from './MapPin';
@@ -24,7 +25,17 @@ const FLY_ZOOM = 16.6; // how close we get when flying to someone
 const MAX_FIT_ZOOM = 16.5; // don't zoom in further than this when fitting everyone on screen
 const FLY_MS = 800;
 
-export function DenMap({ pins, home, selectedId, flyTo, padding, onPinPress, onHomePress, onMapPress }: DenMapProps) {
+export function DenMap({
+  pins,
+  home,
+  selectedId,
+  flyTo,
+  padding,
+  onPinPress,
+  onHomePress,
+  onMapPress,
+  onCenterChange,
+}: DenMapProps) {
   const holderRef = useRef<ComponentRef<typeof View>>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef(new Map<string, Marker>()); // pin id → its MapLibre marker
@@ -34,8 +45,10 @@ export function DenMap({ pins, home, selectedId, flyTo, padding, onPinPress, onH
   // Callbacks change every render; keep the latest in a ref so the
   // MapLibre listeners (added once) always call the current one.
   const onMapPressRef = useRef(onMapPress);
+  const onCenterChangeRef = useRef(onCenterChange);
   useEffect(() => {
     onMapPressRef.current = onMapPress;
+    onCenterChangeRef.current = onCenterChange;
   });
 
   // ─── Make the map (once) ─────────────────────────────────────────────────
@@ -45,7 +58,7 @@ export function DenMap({ pins, home, selectedId, flyTo, padding, onPinPress, onH
     const map = new MapLibreMap({
       container,
       style: denStyle as StyleSpecification,
-      center: home.at,
+      center: home?.at ?? pins[0]?.at ?? START_VIEW,
       zoom: START_ZOOM,
       attributionControl: false, // added below, in a corner our floating bits don't cover
       dragRotate: false, // keep north up: simpler to read
@@ -68,6 +81,15 @@ export function DenMap({ pins, home, selectedId, flyTo, padding, onPinPress, onH
       onMapPressRef.current();
     });
 
+    // Tell the screen where the middle is whenever the map settles (and once at the start).
+    // With padding set, getCenter() is the middle of the space the padding leaves.
+    const reportCenter = () => {
+      const c = map.getCenter();
+      onCenterChangeRef.current?.([c.lng, c.lat]);
+    };
+    map.on('moveend', reportCenter);
+    map.once('load', reportCenter);
+
     // The Map tab is built while it's hidden (zero size). Redraw whenever our box changes size.
     const resize = new ResizeObserver(() => map.resize());
     resize.observe(container);
@@ -79,7 +101,7 @@ export function DenMap({ pins, home, selectedId, flyTo, padding, onPinPress, onH
       map.remove();
       mapRef.current = null;
     };
-    // `home` is only the starting view; later changes go through flyTo.
+    // `home` and `pins` are only the starting view; later changes go through flyTo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -88,7 +110,8 @@ export function DenMap({ pins, home, selectedId, flyTo, padding, onPinPress, onH
     const map = mapRef.current;
     if (!map) return;
     const markers = markersRef.current;
-    const wanted = new Map<string, [number, number]>([['home', home.at], ...pins.map((p) => [p.person.id, p.at] as const)]);
+    const wanted = new Map<string, [number, number]>(pins.map((p) => [p.person.id, p.at] as const));
+    if (home) wanted.set('home', home.at);
 
     let changed = false;
     for (const [id, at] of wanted) {
@@ -136,7 +159,8 @@ export function DenMap({ pins, home, selectedId, flyTo, padding, onPinPress, onH
     const map = mapRef.current;
     if (!map || fittedRef.current || pins.length === 0) return;
     fittedRef.current = true;
-    const bounds = new LngLatBounds(home.at, home.at);
+    const first = home?.at ?? pins[0].at;
+    const bounds = new LngLatBounds(first, first);
     for (const p of pins) bounds.extend(p.at);
     map.fitBounds(bounds, { padding: 40, maxZoom: MAX_FIT_ZOOM, duration: 0 });
   }, [pins, home]);
@@ -154,7 +178,7 @@ export function DenMap({ pins, home, selectedId, flyTo, padding, onPinPress, onH
       <View style={styles.map}>
         <View ref={holderRef} style={styles.holder} />
       </View>
-      {boxes.home && createPortal(<HomePin home={home} onPress={onHomePress} />, boxes.home)}
+      {home && boxes.home && createPortal(<HomePin home={home} onPress={onHomePress} />, boxes.home)}
       {pins.map((p) => {
         const box = boxes[p.person.id];
         if (!box) return null;

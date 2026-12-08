@@ -12,7 +12,7 @@ export type MapPinData = {
 
 export type DenMapProps = {
   pins: MapPinData[];
-  home: SuiteHome;
+  home: SuiteHome | null; // null = no home spot set yet (or the picker is open): no home pin
   selectedId: string | null;
   // Where to fly the camera. `seq` goes up on every tap, so tapping the same
   // person twice flies there again (handy after you've dragged the map away).
@@ -23,4 +23,7 @@ export type DenMapProps = {
   onPinPress: (id: string) => void;
   onHomePress: () => void;
   onMapPress: () => void; // tapped empty map
+  // Where the middle of the visible map is (the middle of the space left by `padding`),
+  // each time the map stops moving. The home picker's pin sits exactly there.
+  onCenterChange?: (at: LngLat) => void;
 };

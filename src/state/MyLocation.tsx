@@ -9,6 +9,9 @@
 //   - Latest spot only, rounded to about 10 m. Nothing is kept from before.
 //   - Turning it off forgets your spot straight away.
 //   - The switch is remembered on this device, for your account only (deviceCache.ts).
+//   - The device in front decides (decided 2026-12-08): opening den. on a device where the
+//     switch is off wipes any old spot your account left on the server (say, from another
+//     browser hours ago). So "location off · roommates can't see you" is always true.
 //
 // Step 4: your spot is also sent to Supabase (src/lib/locations.ts), so your suitemates see it:
 //   - while sharing is on, den. is in front, and you're in a suite;
@@ -97,6 +100,8 @@ export function MyLocationProvider({ children }: { children: ReactNode }) {
 
   // Whoever signs in starts from off (see `Mine` above), then gets their saved switch back. If it was
   // on, we only carry on if permission is still allowed (it can be taken away in settings).
+  // If it's off here, any spot still on the server came from another device (or an old session):
+  // wipe it, so roommates see the same thing this screen says.
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
@@ -106,7 +111,11 @@ export function MyLocationProvider({ children }: { children: ReactNode }) {
         update(userId, { wipePending: true }); // a wipe didn't get through last time: finish it
       }
       const saved = await readCache<boolean>(CACHE_KEY, userId);
-      if (!saved || cancelled) return;
+      if (cancelled) return;
+      if (!saved) {
+        update(userId, { wipePending: true }); // the wipe below (only touches a spot that's still there)
+        return;
+      }
       try {
         const permission = await Location.getForegroundPermissionsAsync();
         if (cancelled) return;

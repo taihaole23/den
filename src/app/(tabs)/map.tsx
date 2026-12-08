@@ -1,10 +1,12 @@
 // The Map tab: "where's everyone."
 //
-// Map steps 1–4 (see ROADMAP.md): everyone is real now.
+// Map steps 1–5 (see ROADMAP.md): everything is real now. Browser only for now (phones: step 6).
 //   - you: your name, colour, status and, if you switch sharing on, your spot (src/state/MyLocation.tsx)
 //   - your suitemates: from the suite's member list (src/state/Suite.tsx), with their latest
 //     spots from the database, kept up to date live (src/state/RoommateSpots.tsx)
-// Still fake: the suite's home spot (src/data/mockMap.ts), until Map step 5. Browser only for now.
+//   - the home pin: the suite's home spot, set by the owner (useSuite().savedSuite.home).
+//     No spot yet → no home pin.
+//   - people who aren't sharing have no pin: they're only in the avatar row, greyed out.
 // Layers, bottom to top:
 //   1. the map itself (DenMap: real map on web, a stand-in on phones for now)
 //   2. the "where's everyone." pill, top left
@@ -14,20 +16,32 @@
 // Tap empty map → the card goes away.
 // Your own card has the "share my location" switch. Switch it on and, once den. finds
 // you, the map flies to your pin.
+//
+// The home spot (owner only):
+//   - no spot yet → a "no home spot yet. [Set it]" card where the person card goes
+//   - tap the home pin → its card, with a [Move] button
+//   - either button opens the picker (MapHomePicker.tsx): the avatar row and cards step
+//     aside, a home mark sits in the middle, and you drag the map under it.
+//     "Jump to me" flies to where you are (once: it doesn't turn sharing on).
+//     "Set here" saves the spot under the mark; everyone's map moves the pin live.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useIslandClearance } from '../../components/IslandTabBar';
 import { DenMap } from '../../components/map/DenMap';
 import { AVATAR_ROW_HEIGHT, MapAvatarRow } from '../../components/map/MapAvatarRow';
+import { MapHomeCard } from '../../components/map/MapHomeCard';
+import { MapHomePicker } from '../../components/map/MapHomePicker';
 import { MapPersonCard } from '../../components/map/MapPersonCard';
 import type { MapPinData } from '../../components/map/types';
-import type { LngLat, MapPerson } from '../../data/mockMap';
-import { suiteHome } from '../../data/mockMap';
-import { agoShort, freshness, locationProblemLine, pinSpot, whereLine } from '../../lib/mapCopy';
+import { SwapText } from '../../components/SwapText';
+import { Toast, useToast } from '../../components/Toast';
+import type { LngLat, MapPerson, SuiteHome } from '../../data/mockMap';
+import { findMeOnce } from '../../lib/findMeOnce';
+import { agoShort, freshness, homeCopy, locationProblemLine, pinSpot, whereLine } from '../../lib/mapCopy';
 import { describeStatus } from '../../lib/statusCopy';
 import { useNow } from '../../lib/useNow';
 import { useMyLocation } from '../../state/MyLocation';
@@ -38,6 +52,7 @@ import { useSuite } from '../../state/Suite';
 import { colors, fonts, motion, radius, shadow, space } from '../../theme';
 
 const CARD_ROOM = 96; // roughly how tall the person card is, for keeping pins clear of it
+const PICKER_ROOM = 136; // roughly how tall the picker's panel is
 
 export default function MapScreen() {
   const insets = useSafeAreaInsets();
@@ -46,10 +61,21 @@ export default function MapScreen() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null); // a person's id, 'home', or nothing
   const [flyTo, setFlyTo] = useState<{ at: LngLat; seq: number } | null>(null);
+  const flyToSpot = (at: LngLat) => setFlyTo((prev) => ({ at, seq: (prev?.seq ?? 0) + 1 }));
+
+  // The home picker: open or not, saving, looking for you ("jump to me").
+  const [picking, setPicking] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const centerRef = useRef<LngLat | null>(null); // the spot under the picker's mark
+  const toast = useToast();
 
   // Me first in the row, then my suitemates in the order Home has them.
   const { userId } = useSession();
-  const { members } = useSuite();
+  const { suite, savedSuite, members, setHome } = useSuite();
+  const isOwner = members?.find((m) => m.id === userId)?.role === 'owner';
+  const homeAt = savedSuite?.home ?? null;
+  const home = useMemo<SuiteHome | null>(() => (homeAt ? { name: suite.name, at: homeAt } : null), [homeAt, suite.name]);
   const { spots } = useRoommateSpots();
   const { me, myView } = useMyStatus();
   const location = useMyLocation();
@@ -87,10 +113,9 @@ export default function MapScreen() {
 
   // Work out each person's pin: where it goes, how fresh it is, and its little tag.
   const pins = useMemo(() => {
-    let notSharing = 0;
     const out: MapPinData[] = [];
     for (const person of people) {
-      const at = pinSpot(person, person.sharing ? 0 : notSharing++, suiteHome);
+      const at = pinSpot(person);
       if (!at) continue;
       const fresh = freshness(person, now);
       const showAgo = (fresh === 'recent' || fresh === 'idle') && person.updatedAt !== undefined;
@@ -101,15 +126,54 @@ export default function MapScreen() {
 
   const rowBottom = islandClearance + space.sm;
   const cardBottom = rowBottom + AVATAR_ROW_HEIGHT + space.sm;
+  // While picking, the avatar row steps aside and the picker's panel sits where it was.
+  // The picker's mark is drawn in the middle of this same padded space (that's the map's centre).
+  const padBottom = picking ? rowBottom + PICKER_ROOM : cardBottom + CARD_ROOM;
   const padding = useMemo(
-    () => ({ top: insets.top + 90, bottom: cardBottom + CARD_ROOM, left: space.xl, right: space.xl }),
-    [insets.top, cardBottom],
+    () => ({ top: insets.top + 90, bottom: padBottom, left: space.xl, right: space.xl }),
+    [insets.top, padBottom],
   );
 
   const show = (id: string) => {
-    const at = id === 'home' ? suiteHome.at : pins.find((p) => p.person.id === id)?.at;
+    const at = id === 'home' ? home?.at : pins.find((p) => p.person.id === id)?.at;
     setSelectedId(id);
-    if (at) setFlyTo((prev) => ({ at, seq: (prev?.seq ?? 0) + 1 }));
+    if (at) flyToSpot(at);
+  };
+
+  // ─── The home picker ───
+  // Starts on the current home spot, or on you if you're sharing; otherwise right where you are.
+  const startPicking = () => {
+    setSelectedId(null);
+    setPicking(true);
+    const start = home?.at ?? location.spot?.at;
+    if (start) flyToSpot(start);
+  };
+
+  const jumpToMe = async () => {
+    if (location.spot) {
+      flyToSpot(location.spot.at); // sharing already: we know where you are
+      return;
+    }
+    setFinding(true);
+    const result = await findMeOnce();
+    setFinding(false);
+    if (result.ok) flyToSpot(result.at);
+    else toast.show(locationProblemLine(result.problem));
+  };
+
+  const saveHome = async () => {
+    const at = centerRef.current;
+    if (!at || saving) return;
+    setSaving(true);
+    const result = await setHome(at);
+    setSaving(false);
+    if (!result.ok) {
+      toast.show(homeCopy.problems[result.reason]);
+      return;
+    }
+    setPicking(false);
+    setSelectedId('home');
+    toast.show(homeCopy.saved);
   };
 
   const selected = people.find((p) => p.id === selectedId);
@@ -136,19 +200,22 @@ export default function MapScreen() {
   };
 
   const lineFor = (person: MapPerson) =>
-    person.isMe && location.problem ? locationProblemLine(location.problem) : whereLine(person, suiteHome, now);
+    person.isMe && location.problem ? locationProblemLine(location.problem) : whereLine(person, home, now);
 
   return (
     <View style={styles.screen}>
       <DenMap
         pins={pins}
-        home={suiteHome}
+        home={picking ? null : home} // while picking, the mark in the middle stands in for it
         selectedId={selectedId}
         flyTo={flyTo}
         padding={padding}
         onPinPress={show}
         onHomePress={() => show('home')}
         onMapPress={() => setSelectedId(null)}
+        onCenterChange={(at) => {
+          centerRef.current = at;
+        }}
       />
 
       <Animated.View
@@ -156,10 +223,44 @@ export default function MapScreen() {
         pointerEvents="none"
         style={[styles.titlePill, { top: insets.top + space.lg }]}
       >
-        <Text style={styles.title}>where&apos;s everyone.</Text>
+        <SwapText style={styles.title}>{picking ? homeCopy.pickTitle : "where's everyone."}</SwapText>
       </Animated.View>
 
-      {selected && (
+      {picking && (
+        <MapHomePicker
+          padding={padding}
+          bottom={rowBottom}
+          line={homeCopy.pickLine}
+          saving={saving}
+          finding={finding}
+          labels={homeCopy}
+          onJumpToMe={jumpToMe}
+          onCancel={() => setPicking(false)}
+          onSave={saveHome}
+        />
+      )}
+
+      {!picking && selectedId === 'home' && home && (
+        <MapHomeCard
+          key="home"
+          title={home.name}
+          line={homeCopy.line}
+          bottom={cardBottom}
+          action={isOwner ? { label: homeCopy.move, onPress: startPicking } : undefined}
+        />
+      )}
+
+      {!picking && !selectedId && !home && isOwner && (
+        <MapHomeCard
+          key="prompt"
+          title={homeCopy.promptTitle}
+          line={homeCopy.promptLine}
+          bottom={cardBottom}
+          action={{ label: homeCopy.promptButton, onPress: startPicking }}
+        />
+      )}
+
+      {!picking && selected && (
         <MapPersonCard
           key={selected.id}
           person={selected}
@@ -171,16 +272,21 @@ export default function MapScreen() {
         />
       )}
 
-      <Animated.View
-        entering={FadeInDown.duration(motion.slow).delay(60)}
-        style={[styles.rowWrap, { bottom: rowBottom }]}
-      >
-        <MapAvatarRow
-          people={people.map((person) => ({ person, fresh: freshness(person, now) }))}
-          selectedId={selectedId}
-          onPress={show}
-        />
-      </Animated.View>
+      {!picking && (
+        <Animated.View
+          entering={FadeInDown.duration(motion.slow).delay(60)}
+          style={[styles.rowWrap, { bottom: rowBottom }]}
+        >
+          <MapAvatarRow
+            people={people.map((person) => ({ person, fresh: freshness(person, now) }))}
+            selectedId={selectedId}
+            onPress={show}
+            showHome={!!home}
+          />
+        </Animated.View>
+      )}
+
+      <Toast toast={toast.current} bottom={padBottom + space.sm} />
     </View>
   );
 }

@@ -1,6 +1,6 @@
-// The Map tab's shapes, and its one fake thing left: the suite's home spot.
-// (The fake roommates went in Map step 4: everyone on the map is real now. In step 5 the
-// suite owner sets the real home spot.)
+// The Map tab's shapes, and where the map starts when there's nothing to show yet.
+// (Nothing fake is left: the roommates went real in Map step 4, the home spot in step 5,
+// where the suite's owner sets it. It lives on the suite: src/lib/suite.ts.)
 //
 // Positions are [longitude, latitude], the order MapLibre wants
 // (careful: that's the opposite of how people usually say "lat, long").
@@ -21,12 +21,10 @@ export type MapPerson = {
 };
 
 export type SuiteHome = {
-  name: string; // short label under the home pin
+  name: string; // label under the home pin: the suite's name
   at: LngLat;
 };
 
-// A generic downtown spot, standing in until the owner sets the real one (Map step 5).
-export const suiteHome: SuiteHome = {
-  name: 'unit 1',
-  at: [-79.395, 43.6624],
-};
+// Where the map starts if there's no home spot and nobody's sharing yet:
+// a generic downtown spot. The owner then drags the map from here to their building.
+export const START_VIEW: LngLat = [-79.395, 43.6624];

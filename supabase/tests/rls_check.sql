@@ -319,7 +319,7 @@ begin
         (132, 'admin', 'leaving deleted her spot',                'count:0', $q$select count(*) from public.locations where user_id = {casey}$q$),
         (133, 'admin', 'Casey leaving didn''t touch Bob''s row', 'count:1', $q$select count(*) from public.locations where user_id = {bob}$q$),
 
-        -- H. The suite's home spot (0011). Bob owns Suite B, Alice is a plain member of Suite A,
+        -- N. The suite's home spot (0011). Bob owns Suite B, Alice is a plain member of Suite A,
         --    Casey is in no suite, Dana owns Suite C.
         (134, 'bob',   'owner sets his suite''s home spot (a very exact one)', 'ok', $q$select public.set_suite_home(43.66123456, -79.39654321)$q$),
         (135, 'bob',   'it was saved rounded to ~10 m (4 decimal places)', 'count:1', $q$select count(*) from public.suites where id = {suite_b} and home_lat = 43.6612 and home_lng = -79.3965$q$),

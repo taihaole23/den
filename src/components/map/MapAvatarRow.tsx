@@ -2,6 +2,8 @@
 //                                             home You Jordan …
 // Tap one to fly the map there. Each avatar's corner dot is their status colour;
 // someone who's gone quiet (idle) gets a hollow grey ring instead.
+// Someone not sharing has no pin on the map, so here their avatar is faded: the row is
+// the only place they show up. The home button only shows once there's a home spot.
 // The selected one gets a black ring (faded in, not snapped) and a bold name.
 // Scrolls sideways if the suite is bigger than the screen.
 
@@ -23,22 +25,25 @@ type Props = {
   people: { person: MapPerson; fresh: Freshness }[];
   selectedId: string | null; // 'home' for the home button
   onPress: (id: string) => void; // a person's id, or 'home'
+  showHome: boolean; // false = no home spot set yet
 };
 
-export function MapAvatarRow({ people, selectedId, onPress }: Props) {
+export function MapAvatarRow({ people, selectedId, onPress, showHome }: Props) {
   return (
     <View style={styles.row}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.content}>
-        <Item label="home" selected={selectedId === 'home'} onPress={() => onPress('home')}>
-          <View style={[styles.avatar, styles.homeAvatar]}>
-            <House size={22} color={colors.onPrimary} strokeWidth={2.2} />
-          </View>
-        </Item>
+        {showHome && (
+          <Item label="home" selected={selectedId === 'home'} onPress={() => onPress('home')}>
+            <View style={[styles.avatar, styles.homeAvatar]}>
+              <House size={22} color={colors.onPrimary} strokeWidth={2.2} />
+            </View>
+          </Item>
+        )}
         {people.map(({ person, fresh }) => {
           const avatar = avatarColors[person.color];
           return (
             <Item key={person.id} label={person.isMe ? 'You' : person.name} selected={selectedId === person.id} onPress={() => onPress(person.id)}>
-              <View style={[styles.avatar, { backgroundColor: avatar.bg }]}>
+              <View style={[styles.avatar, { backgroundColor: avatar.bg }, fresh === 'off' && styles.notSharing]}>
                 <Text style={[styles.initial, { color: avatar.text }]}>{Array.from(person.name)[0]?.toUpperCase()}</Text>
               </View>
               {fresh === 'idle' ? (
@@ -114,6 +119,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  notSharing: {
+    opacity: 0.45,
   },
   homeAvatar: {
     backgroundColor: colors.primary,

@@ -91,7 +91,7 @@ den/
     ├── components/      ← REUSABLE PIECES used by screens (buttons, rows, cards)
     ├── state/           ← SHARED MEMORY that many screens read (my status, the list, the suite)
     ├── data/mock.ts     ← FAKE DATA still left (my starting status, schedules)
-    ├── data/mockMap.ts  ← the Map's shapes + the FAKE suite home spot (everyone's real since Map step 4)
+    ├── data/mockMap.ts  ← the Map's shapes + where the map starts if there's nothing to show (nothing fake left)
     ├── lib/             ← HELPERS (fun copy text, small utilities, the Supabase connection)
     └── theme.ts         ← ALL colours, fonts, sizes, radii, animation timings
 ```
@@ -275,9 +275,9 @@ Things that work well:
 - Map tab, step 3: the `locations` table in the database, with its security rules and tests
 - Map tab, step 4: your spot is sent to your suitemates, and theirs show up on your map, live
 - Map tab, step 5a: the suite's home spot in the database (owner only), with tests
+- Map tab, step 5b: the owner pins the home spot on the map (drag the map under the pin, or jump to me)
 
 **Not yet:**
-- Map step 5b: the owner picks the home spot on the map
 - Map step 6: phones
 - Plans (dinner night, movie night)
 - Google sign-in (the Google button still skips straight to Profile)
@@ -681,15 +681,16 @@ listens for notes about its suite:
 
 ## 13. The Map tab
 
-The plan (ROADMAP.md, "Features for later") has six steps. **Done: steps 1–4**: a real map in the
+The plan (ROADMAP.md, "Features for later") has six steps. **Done: steps 1–5**: a real map in the
 browser with you and your real suitemates. Switch sharing on and your spot goes to the database, and
-your suitemates' pins move live. Still fake: the suite's home spot (step 5). Phones: step 6.
+your suitemates' pins move live. The suite's owner pins the real home spot. Phones: step 6.
 
 **The pieces**
-- `src/data/mockMap.ts`: the shapes the Map uses, and the (still fake) suite home spot.
+- `src/data/mockMap.ts`: the shapes the Map uses, and `START_VIEW` (where the map starts if there's
+  no home spot and nobody's sharing).
   Positions are `[longitude, latitude]`, MapLibre's order (the opposite of how people say it).
 - `src/lib/mapCopy.ts`: the rules. Under 5 min old = **live** (pulsing ring). Over 24 h = **idle**
-  (faded pin, hollow grey ring on the avatar). Not sharing = **off** (faded grey pin beside home, outline still their real status colour).
+  (faded pin, hollow grey ring on the avatar). Not sharing = **off**: no pin at all, just a faded avatar in the row (decided 2026-12-08: parked grey pins looked like random bubbles).
   Also "12m ago", and the card's line ("at home · 1 min ago": within 100 m of home counts as home).
 - `src/components/map/DenMap.web.tsx`: the map in the browser. **MapLibre** draws the streets using our
   "den. muted" style (`den-map-style.json`, made with `design/map-style/make_den_style.py`). The street
@@ -697,7 +698,8 @@ your suitemates' pins move live. Still fake: the suite's home spot (step 5). Pho
 - `src/components/map/DenMap.tsx`: what phones get for now, a "coming soon" card. The phone map needs
   native code, so it waits for the development build (step 6). Expo picks `.web.tsx` in the browser
   and the plain `.tsx` file everywhere else, so the Map screen doesn't care which one it gets.
-- `MapPin.tsx` (pins + the black home pin), `MapAvatarRow.tsx` (the floating row), `MapPersonCard.tsx`.
+- `MapPin.tsx` (pins + the black home pin), `MapAvatarRow.tsx` (the floating row), `MapPersonCard.tsx`,
+  `MapHomeCard.tsx` (the home card / "no home spot yet" prompt), `MapHomePicker.tsx` (the picker).
 
 **How the pins get onto the map:** MapLibre has "markers", small HTML boxes that stay stuck to a spot
 as you drag and zoom. We make one empty box per person and let React draw our own pin into it
@@ -738,19 +740,36 @@ title, card and island.
 - Only the **owner** sets it, through `set_suite_home(lat, lng)`. The app can't write the columns directly.
   It's rounded to ~10 m. A spot that's half missing or not on Earth stops with `bad_spot`.
 - Every member can read it (it's part of the suite row they can already read), and a change arrives live.
-- Tests 134–145 in `rls_check.sql` try to break this. (The app side comes next: step 5b.)
+- Tests 134–145 in `rls_check.sql` try to break this.
+
+**Pinning the home spot (step 5b)**
+- The spot comes with the suite (`src/lib/suite.ts`: `MySuite.home`, `[lng, lat]` or null), so it loads,
+  caches and updates live exactly like the suite's name and code. The home pin's label is the suite's name.
+- **No spot yet:** no home pin, and no home button in the avatar row. The card line says "on the map · 2 min ago" instead of "at home / out and about".
+  The owner sees a "no home spot yet. [Set it]" card.
+- **The picker** (owner: "Set it", or tap the home pin → "Move"): the avatar row and cards step aside,
+  a home mark sits still in the middle, and you **drag the map under it**. The mark is drawn in the middle
+  of the same `padding` space the map uses, which is exactly what MapLibre calls the map's centre. The
+  map reports its centre each time it stops moving (`onCenterChange`), and "Set here" saves that spot
+  (`setHome` in `Suite.tsx` → `set_suite_home`). Roommates' maps move the pin live.
+- **Jump to me** (`src/lib/findMeOnce.ts`): asks where you are once and flies there. It doesn't turn
+  sharing on and sends nothing to the server. Already sharing? It just uses your current spot.
 
 **Sharing for real (step 4)**
 - **Sending** (`MyLocation.tsx` → `saveMySpot` in `src/lib/locations.ts`): only while sharing is on, den. is in
   front, and you're in a suite. When you move, at most once every **15 s** (the newest spot waits for the
   15 s to be up). Standing still sends nothing new, so every **2 min** it re-sends "still here", which keeps
   your pin live for others. Your own pin always counts as live while sharing: den. is following you.
+- **The device in front decides** (decided 2026-12-08): the switch is remembered per device, but your spot
+  on the server is per account. So when den. opens on a device where the switch is off, it wipes any spot
+  your account left behind (from another browser, or hours ago). That keeps "roommates can't see you"
+  true. `wipeMySpot` only touches a row that still has a spot, so roommates don't get empty live updates.
 - **Pausing** (`wipeMySpot`): empties your spot on the server. If that fails (offline), it retries every 30 s,
   and the "still need to wipe" flag is saved on the device (`den.mapWipePending`), so it finishes even if
   you close den. first. Permission taken away in settings wipes it too.
 - **Roommates** (`src/state/RoommateSpots.tsx`): loads everyone's spot when your suite loads, then each
   new / changed `locations` row arrives live (`realtime.ts` listens for INSERT and UPDATE; `LiveUpdates.tsx`
-  passes it on). A paused person's row arrives with no spot, so their pin goes grey beside home.
+  passes it on). A paused person's row arrives with no spot, so their pin disappears (they stay, faded, in the avatar row).
   Spots are never saved on the device, on purpose.
 - **Who's on the map:** you, then the suite's member list (same as Home). Someone who leaves drops off
   because the member list updates live; their spot was deleted by the database anyway.

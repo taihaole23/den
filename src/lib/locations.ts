@@ -58,10 +58,17 @@ export async function saveMySpot(at: LngLat): Promise<boolean> {
 }
 
 // true if my spot is gone from the server (or there was never one to wipe).
+// Only touches a row that still HAS a spot (`lat is not null`): wiping an already-empty row
+// would still send roommates a live update for nothing. (Opening den. with sharing off asks
+// for a wipe every time, so this matters: see MyLocation.tsx.)
 export async function wipeMySpot(): Promise<boolean> {
   const id = await myId();
   if (!id) return false;
-  const { error, status } = await supabase.from('locations').update({ lat: null, lng: null }).eq('user_id', id);
+  const { error, status } = await supabase
+    .from('locations')
+    .update({ lat: null, lng: null })
+    .eq('user_id', id)
+    .not('lat', 'is', null);
   if (error && __DEV__ && status !== 0) console.warn('[den] wipeMySpot failed:', error.code, error.message);
   return !error;
 }

@@ -8,6 +8,7 @@
 //   leaveSuite()              → leave the suite I'm in (and forget it on this device)
 //   removeMember(personId)    → owner only: take someone out of the suite (their code goes stale too)
 //   resetSuiteCode()          → owner only: a new invite code; the old one stops working
+//   setSuiteHome(at)          → owner only: the suite's home spot on the Map (null = clear it)
 //   fetchMyRemoval()          → the "you were removed from …" note, if there is one
 //   forgetSuiteOnDevice(me)   → wipe the device copies of the suite and its people
 //
@@ -21,10 +22,22 @@
 
 import type { PostgrestError } from '@supabase/supabase-js';
 
+import type { LngLat } from '../data/mockMap';
 import { supabase } from './supabase';
 import { readCache, writeCache } from './deviceCache';
 
-export type MySuite = { id: string; name: string; code: string };
+// home = the suite's spot on the Map (0011_suite_home.sql), or null if the owner hasn't set one.
+export type MySuite = { id: string; name: string; code: string; home: LngLat | null };
+
+// How a suite row arrives from the database. Positions are [longitude, latitude] in the app
+// (the order MapLibre wants), but two separate columns in the database.
+type SuiteRow = { id: string; name: string; code: string; home_lat: number | null; home_lng: number | null };
+const SUITE_COLUMNS = 'id, name, code, home_lat, home_lng';
+
+function suiteFromRow(row: SuiteRow): MySuite {
+  const home: LngLat | null = row.home_lat !== null && row.home_lng !== null ? [row.home_lng, row.home_lat] : null;
+  return { id: row.id, name: row.name, code: row.code, home };
+}
 
 export type SuiteProblem = 'signedOut' | 'offline' | 'unknown';
 export type SuiteFetchResult = { ok: true; suite: MySuite | null } | { ok: false; reason: SuiteProblem };
@@ -46,7 +59,11 @@ export type SuiteActionResult =
 const CACHE_KEY = 'den.mySuite';
 const MEMBERS_CACHE_KEY = 'den.suiteMembers'; // saved by members.ts; cleared here on leaving
 
-export const readCachedSuite = (userId: string) => readCache<MySuite>(CACHE_KEY, userId);
+// Copies saved before Map step 5 have no `home`: treat that as "not set".
+export const readCachedSuite = async (userId: string) => {
+  const cached = await readCache<MySuite>(CACHE_KEY, userId);
+  return cached ? { ...cached, home: cached.home ?? null } : null;
+};
 export const writeCachedSuite = (userId: string, suite: MySuite | null) => writeCache(CACHE_KEY, userId, suite);
 
 // Left, or removed: the device copies of the suite and its people go.
@@ -62,8 +79,8 @@ export async function fetchMySuite(): Promise<SuiteFetchResult> {
 
   const { data, error, status } = await supabase
     .from('suites')
-    .select('id, name, code')
-    .maybeSingle(); // "one row or none", instead of an error when there's none
+    .select(SUITE_COLUMNS)
+    .maybeSingle<SuiteRow>(); // "one row or none", instead of an error when there's none
 
   if (error) {
     // supabase-js reports "couldn't reach the server at all" as status 0.
@@ -71,8 +88,9 @@ export async function fetchMySuite(): Promise<SuiteFetchResult> {
     if (__DEV__) console.warn('[den] fetchMySuite failed:', error.code, error.message);
     return { ok: false, reason: 'unknown' };
   }
-  await writeCache(CACHE_KEY, userId, data);
-  return { ok: true, suite: data };
+  const suite = data ? suiteFromRow(data) : null;
+  await writeCache(CACHE_KEY, userId, suite);
+  return { ok: true, suite };
 }
 
 export const createSuite = (name: string) => callSuiteFunction('create_suite', { suite_name: name.trim() });
@@ -113,9 +131,9 @@ async function callSuiteFunction(
   // A wrong invite code gives back NO suite (since 0007_security_batch_2.sql: the database
   // writes the wrong guess down, which an error would undo). Depending on how it arrives
   // that's null or a row of empty fields, so check for an id.
-  const row = data as MySuite | null;
+  const row = data as SuiteRow | null;
   if (!row?.id) return { ok: false, reason: 'badCode' };
-  const suite = { id: row.id, name: row.name, code: row.code };
+  const suite = suiteFromRow(row);
   await writeCachedSuite(userId, suite);
   return { ok: true, suite };
 }
@@ -179,6 +197,29 @@ export async function resetSuiteCode(): Promise<NewCodeResult> {
   if (error) return { ok: false, reason: reasonFrom(error, status, 'reset_suite_code', ownerProblemWords) };
   if (typeof data !== 'string' || !data) return { ok: false, reason: 'unknown' };
   return { ok: true, code: data };
+}
+
+// set_suite_home(lat, lng) → nothing back. Owner only; null clears it (0011_suite_home.sql).
+// The database rounds it to ~10 m, so the app does too, to show exactly what was saved.
+export type HomeProblem = 'notOwner' | 'badSpot' | SuiteProblem;
+export type HomeResult = { ok: true; home: LngLat | null } | { ok: false; reason: HomeProblem };
+
+const homeProblemWords: Record<string, HomeProblem> = {
+  not_owner: 'notOwner',
+  bad_spot: 'badSpot',
+  not_signed_in: 'signedOut',
+};
+
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
+
+export async function setSuiteHome(at: LngLat | null): Promise<HomeResult> {
+  const { data: auth } = await supabase.auth.getSession();
+  if (!auth.session) return { ok: false, reason: 'signedOut' };
+
+  const home: LngLat | null = at ? [round4(at[0]), round4(at[1])] : null;
+  const { error, status } = await supabase.rpc('set_suite_home', { lat: home?.[1] ?? null, lng: home?.[0] ?? null });
+  if (error) return { ok: false, reason: reasonFrom(error, status, 'set_suite_home', homeProblemWords) };
+  return { ok: true, home };
 }
 
 // ─── "You were removed" (0008_removed_notice.sql) ─────────────────────────────

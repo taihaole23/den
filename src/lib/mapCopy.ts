@@ -2,12 +2,14 @@
 //   - how fresh someone's spot is (live / recent / idle)
 //   - "12m ago" under a pin, "12 min ago" on the card
 //   - the one line on the card ("at home · 1 min ago")
-//   - where people who aren't sharing get drawn (grey, beside the home pin)
+//   - who gets a pin at all (pinSpot: only people sharing a spot)
 //   - what to say when your own location can't be turned on (locationProblemLine)
+//   - the words around the suite's home spot and its picker (homeCopy)
 
 import { Platform } from 'react-native';
 
 import type { LngLat, MapPerson, SuiteHome } from '../data/mockMap';
+import type { HomeProblem } from './suite';
 import type { LocationProblem } from '../state/MyLocation';
 
 const MINUTE = 60_000;
@@ -57,7 +59,8 @@ export function metresBetween(a: LngLat, b: LngLat): number {
 }
 
 // The one line under the name on the card.
-export function whereLine(person: MapPerson, home: SuiteHome, now: number): string {
+// No home spot yet: we can't tell "home" from "out", so it just says how fresh the spot is.
+export function whereLine(person: MapPerson, home: SuiteHome | null, now: number): string {
   if (person.sharing && !person.at) return 'finding you…'; // switched on, waiting for the first fix
   const fresh = freshness(person, now);
   if (fresh === 'off' || !person.at || person.updatedAt === undefined) {
@@ -65,17 +68,16 @@ export function whereLine(person: MapPerson, home: SuiteHome, now: number): stri
   }
   const ago = agoLong(person.updatedAt, now);
   if (fresh === 'idle') return `gone quiet · last seen ${ago}`;
+  if (!home) return `on the map · ${ago}`;
   const place = metresBetween(person.at, home.at) <= HOME_RADIUS_M ? 'at home' : 'out and about';
   return `${place} · ${ago}`;
 }
 
-// Where each person's pin goes. People who aren't sharing sit in a little row
-// just under the home pin, so they're "with the suite" without giving anything away.
-export function pinSpot(person: MapPerson, notSharingIndex: number, home: SuiteHome): LngLat | null {
-  if (person.sharing && person.at) return person.at;
-  if (person.sharing) return null; // sharing, but no spot sent yet: no pin
-  const STEP = 0.0008; // roughly 65 m sideways per person
-  return [home.at[0] + STEP * notSharingIndex, home.at[1] - 0.0009]; // ~100 m below home, clear of its label
+// Where each person's pin goes: their spot, if they're sharing one. Everyone else (not sharing,
+// or switched on but no spot yet) gets no pin; they're still in the avatar row, greyed out.
+// (Decided 2026-12-08: parking them in a row under the home pin looked like random bubbles.)
+export function pinSpot(person: MapPerson): LngLat | null {
+  return person.sharing && person.at ? person.at : null;
 }
 
 // The card line when your own location couldn't be turned on (see src/state/MyLocation.tsx).
@@ -86,3 +88,30 @@ export function locationProblemLine(problem: LocationProblem): string {
     ? "location's blocked. allow it in your browser's site settings."
     : "location's off for den. turn it on in your phone's settings.";
 }
+
+// ─── The suite's home spot (Map step 5) ───────────────────────────────────────
+export const homeCopy = {
+  // The card when you tap the home pin.
+  line: "the suite's home base",
+  move: 'Move',
+  // No home spot yet (owner only).
+  promptTitle: 'no home spot yet.',
+  promptLine: "pin your building so the map knows where 'home' is.",
+  promptButton: 'Set it',
+  // The picker.
+  pickTitle: 'pin your home.',
+  pickLine: 'drag the map till the pin sits on your building.',
+  jumpToMe: 'Jump to me',
+  cancel: 'Cancel',
+  save: 'Set here',
+  saving: 'Saving…',
+  saved: "home's set. everyone sees it now.",
+  findingYou: 'finding you…',
+  problems: {
+    notOwner: 'only the suite owner can move home.',
+    badSpot: "that spot didn't work. try again?",
+    offline: "can't reach den. right now. home didn't move.",
+    signedOut: "you're signed out. sign in and try again.",
+    unknown: "that didn't work. home didn't move.",
+  } satisfies Record<HomeProblem, string>,
+};

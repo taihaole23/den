@@ -9,7 +9,9 @@
 //   - Pull-to-refresh on Home calls refreshMembers().
 //   - Settings → "Leave suite" calls leaveSuite(). Once the database says yes, the suite is
 //     forgotten here too, and the tabs (src/app/(tabs)/_layout.tsx) send you to Find your suite.
-//   - Owner only: the roommate screen calls removeMember(), the Invite sheet calls resetCode().
+//   - Owner only: the roommate screen calls removeMember(), the Invite sheet calls resetCode(),
+//     the Map's home picker calls setHome(). Everyone gets the new home spot live: it's a change
+//     to the suite's row, which LiveUpdates.tsx already listens for (→ recheckSuite).
 //     Someone just removed is also kept in `farewells` for a moment, so Home can still draw
 //     their row while it turns to dust; Home calls endFarewell() when the dust has settled.
 //   - Everyone else sees the dust too: when a live update says someone left or was removed,
@@ -57,9 +59,11 @@ import {
   removeMember as removeOnServer,
   removalFromRow,
   resetSuiteCode,
+  setSuiteHome,
   writeCachedSuite,
 } from '../lib/suite';
-import type { LeaveResult, MySuite, NewCodeResult, RemoveResult, SuiteActionResult } from '../lib/suite';
+import type { HomeResult, LeaveResult, MySuite, NewCodeResult, RemoveResult, SuiteActionResult } from '../lib/suite';
+import type { LngLat } from '../data/mockMap';
 import type { LiveRemovalRow, LiveStatusRow } from '../lib/realtime';
 import { useSession } from './Session';
 
@@ -83,6 +87,7 @@ type SuiteState = {
   leaveSuite: () => Promise<LeaveResult>;
   removeMember: (personId: string) => Promise<RemoveResult>; // owner only
   resetCode: () => Promise<NewCodeResult>; // owner only
+  setHome: (at: LngLat | null) => Promise<HomeResult>; // owner only: the Map's home spot
   farewells: Farewell[]; // just removed by me, row not gone from Home yet
   endFarewell: (personId: string) => void; // their row has turned to dust
   removedFrom: string | null; // the suite's name, if the owner just removed me (else null)
@@ -242,6 +247,17 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
     return result;
   };
 
+  // Same idea as resetCode: once the database says yes, the new spot shows everywhere here.
+  const setHome = async (at: LngLat | null) => {
+    const result = await setSuiteHome(at);
+    if (result.ok && userId && savedSuite) {
+      const fresh = { ...savedSuite, home: result.home };
+      setFound({ userId, suite: fresh });
+      writeCachedSuite(userId, fresh);
+    }
+    return result;
+  };
+
   // Ask the database again. If it fails, whatever's on screen stays (just marked as failed).
   // withDust: anyone on screen who's missing from the fresh list (they left or were removed)
   // turns to dust on Home instead of just vanishing.
@@ -367,6 +383,7 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
         leaveSuite,
         removeMember,
         resetCode,
+        setHome,
         farewells,
         endFarewell,
         removedFrom,
