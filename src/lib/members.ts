@@ -5,7 +5,7 @@
 //
 // Three tables, asked at the same time and joined up here:
 //   suite_members  → who's in the suite (and their role / when they joined)
-//   profiles       → their name + colour
+//   profiles       → their name, colour and avatar emoji
 //   statuses       → their current status (missing = they haven't set one yet)
 // No "which suite" filter anywhere: the database's security rules (supabase/migrations/
 // 0001_init.sql) only ever show me my own suite's rows, so "give me everyone" means
@@ -30,6 +30,7 @@ export type Member = {
   id: string; // their account id
   name: string;
   color: AvatarColorKey;
+  emoji?: string | null; // avatar emoji, null = their initial (missing in device copies from before 0014)
   role: 'owner' | 'member';
   joinedAt: string;
   status: SavedStatus | null; // null = no status yet
@@ -64,7 +65,7 @@ export const isNewerStatus = (a: SavedStatus, b: SavedStatus) => Date.parse(a.up
 
 // The rows as they come back from each table.
 type MemberRow = { user_id: string; role: 'owner' | 'member'; joined_at: string };
-type ProfileRow = { id: string; name: string; color: string };
+type ProfileRow = { id: string; name: string; color: string; avatar_emoji: string | null };
 export type StatusRow = { user_id: string; status: string; ends_at: string | null; note: string | null; updated_at: string };
 
 export async function fetchSuiteMembers(suiteId: string): Promise<MembersFetchResult> {
@@ -79,7 +80,7 @@ export async function fetchSuiteMembers(suiteId: string): Promise<MembersFetchRe
       .select('user_id, role, joined_at')
       .order('joined_at') // longest-standing first; Home keeps this order within each group
       .order('user_id'), // same tie-break as the database's "who becomes owner" rule
-    supabase.from('profiles').select('id, name, color'),
+    supabase.from('profiles').select('id, name, color, avatar_emoji'),
     supabase.from('statuses').select('user_id, status, ends_at, note, updated_at'),
   ]);
 
@@ -105,6 +106,7 @@ export async function fetchSuiteMembers(suiteId: string): Promise<MembersFetchRe
       id: row.user_id,
       name: profile.name,
       color: profile.color as AvatarColorKey,
+      emoji: profile.avatar_emoji,
       role: row.role,
       joinedAt: row.joined_at,
       status: status ? statusFromRow(status) : null,

@@ -743,12 +743,31 @@ Built in 4 steps:
    Screens only tell it *who* and *how big*. Anything around it (the black "cut-out" border on your
    status card, the faded look on the Map) is passed in from the screen.
    - Small fix along the way: a name starting with a space used to show an empty circle; now it shows the letter.
-2. Emoji avatars (a new database column + tests).
+2. ✅ **Emoji avatars.** On Settings → Profile, tap the big avatar (or its black camera badge). A sheet
+   opens with a **search box** ("happy", "pizza", "lol"…), **"Use my initial"**, and about 1,100 emoji in
+   groups. The round buttons jump to a group. Every emoji is allowed: den. doesn't censor, so each dorm
+   decides for itself. Tap one: the sheet slides away, the big avatar pops into its new look, and it saves by itself
+   (same "saving… / saved" pill and same undo-if-it-fails as a colour). Your emoji sits on your colour
+   everywhere your initial used to be, and roommates see it change live.
+   - **Where the list lives:** twice, on purpose. The app has it (`src/lib/avatarEmojiList.ts`) to draw the
+     grid. The database has it (`private.avatar_emojis`) to *refuse* anything else. Both are made by
+     `scripts/make-avatar-emoji.mjs` from Unicode's official list, so they match.
+   - **Search** looks at each emoji's name *and* Unicode's everyday words for it, so "lol" finds 😂.
+   - **Dragging the sheet down** works from the top part (grabber, title, search, buttons) always, and from
+     the grid once it's scrolled to the top (like on a phone, a downward swipe scrolls back up first). Dragging from an emoji doesn't
+     pick it: a press only counts if your finger barely moved.
+   - **Why the database checks too:** the app is on people's phones, and a determined person can send
+     the database whatever they like. The database's check can't be skipped.
 3. Somewhere to keep photos: a private Supabase Storage bucket only your suitemates can see.
 4. Taking or choosing a photo: cropped square, shrunk, location data stripped, and kept on the phone so it
    isn't downloaded every time. Needs a new development build.
 - *Test step 1:* nothing should look different. Open Home, a roommate's page, Settings, Invite and the
   Map: every avatar should look exactly as before.
+- *Test step 2:* run `rls_check.sql` (170–182 FAIL), then `0014_avatar_emoji.sql` and
+  `0015_unblock_emoji.sql`, then `rls_check.sql` again (all PASS). (Already ran 0014? Then only 182 fails
+  before 0015.) **Run 0014 before opening the new app**: it asks for the new column, and Home won't
+  load without it. Then: two browsers, same suite. Pick an emoji on one and watch the other's Home, then
+  "Use my initial" to go back.
 
 ### Settings (rebuilt to the design)
 `src/app/(tabs)/settings.tsx`, matching `design/Settings extended.png` (that shows the bottom half;

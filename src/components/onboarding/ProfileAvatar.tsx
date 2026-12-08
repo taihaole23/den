@@ -1,6 +1,7 @@
-// The big avatar circle on the profile step.
+// The big avatar circle on the profile step (and on Settings → Profile).
 // - The letter follows what you type (and fades over when it changes).
-// - A new colour morphs in smoothly, with a quick squish → pop → settle.
+// - An avatar emoji, if you picked one, shows instead of the letter (same fade).
+// - A new colour or emoji morphs in smoothly, with a quick squish → pop → settle.
 
 import { useEffect, useRef } from 'react';
 import { StyleSheet } from 'react-native';
@@ -13,19 +14,22 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { SwapText } from '../SwapText';
+import { avatarEmojiName, isAvatarEmoji } from '../../lib/avatarEmoji';
 import { avatarColors, fonts, radius, shadow } from '../../theme';
 import type { AvatarColorKey } from '../../theme';
 
 const SIZE = 120;
+const EMOJI_SIZE = 64; // a bit over half the circle, like the small Avatar
 const EMPTY_OPACITY = 0.35;
 const colourEase = { duration: 260, easing: Easing.out(Easing.cubic) };
 
 type Props = {
   name: string;
   color: AvatarColorKey;
+  emoji?: string | null; // null / missing = the letter
 };
 
-export function ProfileAvatar({ name, color }: Props) {
+export function ProfileAvatar({ name, color, emoji = null }: Props) {
   const { bg, text } = avatarColors[color];
   const bgColour = useSharedValue(bg);
   const textColour = useSharedValue(text);
@@ -36,7 +40,10 @@ export function ProfileAvatar({ name, color }: Props) {
     // withTiming can animate between two colours, not just numbers.
     bgColour.set(withTiming(bg, colourEase));
     textColour.set(withTiming(text, colourEase));
+  }, [bg, text, bgColour, textColour]);
 
+  // The bounce, when the colour or the emoji changes.
+  useEffect(() => {
     if (firstRender.current) {
       firstRender.current = false; // no bounce when the screen first opens
       return;
@@ -48,7 +55,7 @@ export function ProfileAvatar({ name, color }: Props) {
         withTiming(1, { duration: 140, easing: Easing.inOut(Easing.quad) }),
       ),
     );
-  }, [bg, text, bgColour, textColour, scale]);
+  }, [bg, emoji, scale]);
 
   const circleStyle = useAnimatedStyle(() => ({
     backgroundColor: bgColour.value,
@@ -60,16 +67,25 @@ export function ProfileAvatar({ name, color }: Props) {
   const initial = Array.from(name.trim())[0]?.toUpperCase();
 
   // A faint "?" until there's a name. (On a wrapper, because SwapText runs its own fade on the letter.)
-  const letterOpacity = useSharedValue(initial ? 1 : EMPTY_OPACITY);
+  const filled = !!(emoji || initial);
+  const letterOpacity = useSharedValue(filled ? 1 : EMPTY_OPACITY);
   useEffect(() => {
-    letterOpacity.set(withTiming(initial ? 1 : EMPTY_OPACITY, colourEase));
-  }, [initial, letterOpacity]);
+    letterOpacity.set(withTiming(filled ? 1 : EMPTY_OPACITY, colourEase));
+  }, [filled, letterOpacity]);
   const letterHolderStyle = useAnimatedStyle(() => ({ opacity: letterOpacity.value }));
 
   return (
-    <Animated.View style={[styles.circle, circleStyle]} accessible accessibilityLabel={`Your avatar, ${color}`}>
+    <Animated.View
+      style={[styles.circle, circleStyle]}
+      accessible
+      accessibilityLabel={`Your avatar: ${emoji ? (avatarEmojiName(emoji) ?? emoji) : 'your initial'}, ${color}`}
+    >
       <Animated.View style={letterHolderStyle}>
-        <SwapText style={[styles.letter, letterStyle]}>{initial ?? '?'}</SwapText>
+        {/* One SwapText for both, so letter ↔ emoji fades across like any other change.
+            styleFor sizes whatever is on screen: the old letter keeps its look while it fades. */}
+        <SwapText style={[styles.letter, letterStyle]} styleFor={(shown) => (isAvatarEmoji(shown) ? styles.emoji : null)}>
+          {emoji ?? initial ?? '?'}
+        </SwapText>
       </Animated.View>
     </Animated.View>
   );
@@ -88,5 +104,11 @@ const styles = StyleSheet.create({
     fontFamily: fonts.extraBold,
     fontSize: 52,
     lineHeight: 60,
+  },
+  // (Figtree has no emoji in it, so the phone's own emoji font draws them.)
+  emoji: {
+    fontSize: EMOJI_SIZE,
+    lineHeight: EMOJI_SIZE * 1.25,
+    textAlign: 'center',
   },
 });

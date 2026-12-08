@@ -40,7 +40,7 @@
 // Live updates (src/state/LiveUpdates.tsx) call applyLiveStatus() when a roommate's status
 // changes: just that person's status is swapped, so their pill morphs in place. Someone we
 // don't know yet (they've just joined) → the members are fetched again.
-// A roommate changes their name or colour → applyLiveProfile() swaps it in (Home, the list's
+// A roommate changes their name, colour or emoji → applyLiveProfile() swaps it in (Home, the list's
 // "added by", the Map…). Someone we don't know → ignored (joining brings their profile anyway).
 // Someone joins or leaves → LiveUpdates.tsx hears my suite's row change and calls
 // refreshMembers() (and recheckSuite(), for the code).
@@ -108,7 +108,7 @@ type SuiteState = {
   removedFrom: string | null; // the suite's name, if the owner just removed me (else null)
   applyLiveStatus: (row: LiveStatusRow) => void; // someone's status changed (live updates)
   applyRemoval: (row: LiveRemovalRow) => void; // the owner removed someone, maybe me (live updates)
-  applyLiveProfile: (row: ProfileRow) => void; // someone changed their name or colour (live updates)
+  applyLiveProfile: (row: ProfileRow) => void; // someone changed their name, colour or emoji (live updates)
   applyMembersChanged: () => void; // someone joined or left (live updates): fetch, with dust for leavers
   recheckSuite: () => Promise<void>; // am I still in it, and is the code still the same?
 };
@@ -347,7 +347,7 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  // Someone's new name or colour arrived live: swap it in, if they're in my list.
+  // Someone's new name, colour or emoji arrived live: swap it in, if they're in my list.
   const applyLiveProfile = (row: ProfileRow) => {
     if (!userId || !suiteId) return;
     const forUser = userId;
@@ -355,9 +355,12 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
     setMembersFound((prev) => {
       if (prev?.userId !== forUser || prev.suiteId !== forSuite || !prev.members) return prev;
       const person = prev.members.find((m) => m.id === row.id);
-      if (!person || (person.name === row.name && person.color === row.color)) return prev;
+      const emoji = row.avatar_emoji ?? null;
+      if (!person || (person.name === row.name && person.color === row.color && (person.emoji ?? null) === emoji)) {
+        return prev;
+      }
       const color = row.color as AvatarColorKey;
-      return { ...prev, members: prev.members.map((m) => (m === person ? { ...m, name: row.name, color } : m)) };
+      return { ...prev, members: prev.members.map((m) => (m === person ? { ...m, name: row.name, color, emoji } : m)) };
     });
   };
 

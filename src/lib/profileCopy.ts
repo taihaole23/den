@@ -12,12 +12,18 @@ export const saveErrorCopy = {
 export const editCopy = {
   saving: 'saving…',
   saved: 'saved',
-  failed: (reason: 'signedOut' | 'offline' | 'unknown', what: 'name' | 'colour', kept: { name: string } | null) => {
+  failed: (
+    reason: 'signedOut' | 'offline' | 'unknown',
+    what: 'name' | 'colour' | 'avatar',
+    kept: { name: string } | null
+  ) => {
     if (reason === 'signedOut') return "You've been signed out. Sign back in to change things.";
     if (reason === 'offline') {
       if (what === 'name' && kept) return `Can't reach den. right now, so you're still ${kept.name}.`;
+      if (what === 'avatar') return "Can't reach den. right now. Your avatar's back to how it was.";
       return "Can't reach den. right now. Your colour's back to how it was.";
     }
+    if (what === 'avatar') return "Couldn't save that avatar. Try again?";
     return what === 'name' ? "Couldn't save your new name. Try again?" : "Couldn't save that colour. Try again?";
   },
 } as const;

@@ -80,7 +80,7 @@ export type LiveHandlers = {
   onRemoved: (row: LiveRemovalRow) => void; // the owner just removed someone (maybe me)
   onSuiteChanged: () => void; // someone joined or left, or the code / name changed
   onLocation: (row: LocationRow) => void; // someone's spot on the Map moved (or they paused)
-  onProfile: (row: ProfileRow) => void; // someone (maybe me) changed their name or colour
+  onProfile: (row: ProfileRow) => void; // someone (maybe me) changed their name, colour or emoji
   onConnected: () => void; // just (re)connected: fetch once, in case we missed something
   onTrouble: () => void; // the channel was refused: worth checking I'm still in the suite
 };

@@ -1,4 +1,4 @@
-// My profile (name + avatar colour) in the Supabase `profiles` table.
+// My profile (name, avatar colour, avatar emoji) in the Supabase `profiles` table.
 //
 //   fetchMyProfile()        → my saved name + colour, or null if I haven't made one yet
 //   saveMyProfile(profile)  → writes it: updates my row if it exists, otherwise adds it,
@@ -23,23 +23,30 @@ import { supabase } from './supabase';
 import { readCache, writeCache } from './deviceCache';
 import type { AvatarColorKey } from '../theme';
 
-export type Profile = { name: string; color: AvatarColorKey };
+// emoji: null = no emoji, show my initial (0014_avatar_emoji.sql).
+export type Profile = { name: string; color: AvatarColorKey; emoji: string | null };
+// What a save sends. Leave `emoji` out to keep whatever is saved (onboarding only knows name + colour).
+export type ProfileUpdate = Omit<Profile, 'emoji'> & { emoji?: string | null };
 // As the database has it. updatedAt can be missing only in a device copy from before 0012.
 export type SavedProfile = Profile & { updatedAt?: string };
 
 // A profile row exactly as the database sends it (also what live updates deliver).
-export type ProfileRow = { id: string; name: string; color: string; updated_at: string };
+export type ProfileRow = { id: string; name: string; color: string; avatar_emoji: string | null; updated_at: string };
 
 export type ProfileProblem = 'signedOut' | 'offline' | 'unknown';
 
 export type FetchResult = { ok: true; profile: SavedProfile | null } | { ok: false; reason: ProfileProblem };
 export type SaveResult = { ok: true; profile: SavedProfile } | { ok: false; reason: ProfileProblem };
 
-export const profileFromRow = (row: Pick<ProfileRow, 'name' | 'color' | 'updated_at'>): SavedProfile => ({
+export const profileFromRow = (row: Pick<ProfileRow, 'name' | 'color' | 'avatar_emoji' | 'updated_at'>): SavedProfile => ({
   name: row.name,
   color: row.color as AvatarColorKey,
+  emoji: row.avatar_emoji ?? null,
   updatedAt: row.updated_at,
 });
+
+// The columns every read and save asks for.
+const COLUMNS = 'name, color, avatar_emoji, updated_at';
 
 // Is `a` newer than `b`? Without both times we can't tell, so we say yes (take the new one).
 export const isNewerProfile = (a: SavedProfile, b: SavedProfile) =>
@@ -55,7 +62,9 @@ async function myId(): Promise<string | null> {
 // someone else signs in here they never see the last person's name.
 const CACHE_KEY = 'den.myProfile';
 
-export const readCachedProfile = (userId: string) => readCache<SavedProfile>(CACHE_KEY, userId);
+// (A copy saved before emoji existed has no `emoji`: that means none.)
+export const readCachedProfile = (userId: string) =>
+  readCache<SavedProfile>(CACHE_KEY, userId).then((p) => (p ? { ...p, emoji: p.emoji ?? null } : null));
 // Live updates change my profile between fetches, so they save the copy too.
 export const writeCachedProfile = (userId: string, profile: SavedProfile | null) =>
   writeCache(CACHE_KEY, userId, profile);
@@ -73,7 +82,7 @@ export async function fetchMyProfile(): Promise<FetchResult> {
 
   const { data, error, status } = await supabase
     .from('profiles')
-    .select('name, color, updated_at')
+    .select(COLUMNS)
     .eq('id', id)
     .maybeSingle(); // "one row or none", instead of an error when there's none
 
@@ -83,7 +92,7 @@ export async function fetchMyProfile(): Promise<FetchResult> {
   return { ok: true, profile };
 }
 
-export async function saveMyProfile({ name, color }: Profile): Promise<SaveResult> {
+export async function saveMyProfile({ name, color, emoji }: ProfileUpdate): Promise<SaveResult> {
   const id = await myId();
   if (!id) return { ok: false, reason: 'signedOut' };
   const row = { name: name.trim(), color };
@@ -91,13 +100,15 @@ export async function saveMyProfile({ name, color }: Profile): Promise<SaveResul
   // Not one "upsert": our rules only allow *changing* name and color (never id),
   // and an upsert can try to rewrite id too. So: try to update my row...
   // (.select() hands back the row as saved, so we get the server's updated_at.)
-  const columns = 'name, color, updated_at';
-  const updated = await supabase.from('profiles').update(row).eq('id', id).select(columns);
+  // The emoji only goes along when there is one to save: undefined = leave it as it is.
+  const changes = emoji === undefined ? row : { ...row, avatar_emoji: emoji };
+  const updated = await supabase.from('profiles').update(changes).eq('id', id).select(COLUMNS);
   if (updated.error) return { ok: false, reason: problemFrom(updated.error, updated.status, 'saveMyProfile') };
   let saved = updated.data[0];
   if (!saved) {
-    // ...and if there wasn't one yet, add it.
-    const inserted = await supabase.from('profiles').insert({ id, ...row }).select(columns).single();
+    // ...and if there wasn't one yet, add it. (Name + colour only: a new profile starts
+    // without an emoji, and our rules don't let it be written on the way in.)
+    const inserted = await supabase.from('profiles').insert({ id, ...row }).select(COLUMNS).single();
     if (inserted.error) return { ok: false, reason: problemFrom(inserted.error, inserted.status, 'saveMyProfile') };
     saved = inserted.data;
   }

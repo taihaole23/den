@@ -13,6 +13,7 @@ export type MapPerson = {
   id: string;
   name: string;
   color: AvatarColorKey;
+  emoji?: string | null; // avatar emoji; none = their initial
   status: StatusKey | null; // null = no status right now (never set one, or it ran out)
   isMe?: boolean;
   sharing: boolean; // false = location turned off (shown grey, at the suite's home spot)

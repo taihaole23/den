@@ -2,6 +2,10 @@
 // the old words fade out upwards, then the new words fade in from below.
 //
 //   <SwapText style={styles.bold}>{word}</SwapText>
+//
+// styleFor: extra style that depends on the text itself (e.g. an emoji drawn bigger than a
+// letter). It follows the text that's ON SCREEN, so the old text keeps its own look while
+// it fades out.
 
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
@@ -12,13 +16,16 @@ const SHIFT = 6; // how far (px) the words drift while swapping
 const outEase = { duration: 90, easing: Easing.in(Easing.quad) };
 const inEase = { duration: 160, easing: Easing.out(Easing.cubic) };
 
+type TextStyle = ComponentProps<typeof Animated.Text>['style']; // plain or animated styles
+
 type Props = {
   children: string;
-  style?: ComponentProps<typeof Animated.Text>['style']; // plain or animated styles
+  style?: TextStyle;
+  styleFor?: (shown: string) => TextStyle;
   numberOfLines?: number;
 };
 
-export function SwapText({ children: text, style, numberOfLines }: Props) {
+export function SwapText({ children: text, style, styleFor, numberOfLines }: Props) {
   // What's on screen right now. Lags behind `text` while the old words fade out.
   const [shown, setShown] = useState(text);
   const opacity = useSharedValue(1);
@@ -52,5 +59,9 @@ export function SwapText({ children: text, style, numberOfLines }: Props) {
     transform: [{ translateY: y.value }],
   }));
 
-  return <Animated.Text style={[style, animatedStyle]} numberOfLines={numberOfLines}>{shown}</Animated.Text>;
+  return (
+    <Animated.Text style={[style, styleFor?.(shown), animatedStyle]} numberOfLines={numberOfLines}>
+      {shown}
+    </Animated.Text>
+  );
 }

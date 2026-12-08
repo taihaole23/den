@@ -18,6 +18,9 @@
 -- and 150 FAIL (no updated_at column yet, profiles not shared with Realtime). After: all PASS.
 -- Tests 158–169 are renaming the suite (0013_rename_suite.sql). Before 0013 they FAIL (no
 -- rename_suite yet, and members can still rename directly). After: all PASS.
+-- Tests 170–181 are emoji avatars (0014_avatar_emoji.sql). Before 0014 they all FAIL (no
+-- avatar_emoji column or emoji list yet). After: all PASS.
+-- Test 182 is the emoji put back on the list (0015_unblock_emoji.sql). Before 0015 it FAILS.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -134,7 +137,8 @@ begin
     --   'ok'       must succeed (a normal thing the app needs to do)
     --   'error:X'  must fail with our own error code X
     --   'refused'  must be refused: "not allowed" (42501), a check rule
-    --              (23514) or our own error (P0001). Zero rows isn't enough.
+    --              (23514), "not on the list" (23503, a foreign key) or our
+    --              own error (P0001). Zero rows isn't enough.
     ---------------------------------------------------------------
     for t in
       select * from (values
@@ -366,7 +370,23 @@ begin
         (166, 'bob',   'renames it with 41 letters',              'error:bad_name', $q$select public.rename_suite(repeat('d', 41))$q$),
         (167, 'anon',  'renames a suite',                         'refused', $q$select public.rename_suite('hacked')$q$),
         (168, 'dana',  'another owner renames HER suite',         'ok',      $q$select public.rename_suite('Dana''s place')$q$),
-        (169, 'admin', 'Dana''s rename didn''t touch Suite B',    'count:1', $q$select count(*) from public.suites where id = {suite_b} and name = 'Den 2'$q$)
+        (169, 'admin', 'Dana''s rename didn''t touch Suite B',    'count:1', $q$select count(*) from public.suites where id = {suite_b} and name = 'Den 2'$q$),
+
+        -- Q. Emoji avatars (0014). Bob and Casey share Suite B, Dana is in Suite C.
+        --    Only emoji on the list (private.avatar_emojis) are allowed.
+        (170, 'bob',   'picks the fox emoji as his avatar',       'ok',      $q$update public.profiles set avatar_emoji = '🦊' where id = {bob}$q$),
+        (171, 'casey', 'suitemate sees Bob''s fox',               'count:1', $q$select count(*) from public.profiles where id = {bob} and avatar_emoji = '🦊'$q$),
+        (172, 'bob',   'picks words instead of an emoji',         'refused', $q$update public.profiles set avatar_emoji = 'lol' where id = {bob}$q$),
+        (173, 'bob',   'picks two emoji at once',                 'refused', $q$update public.profiles set avatar_emoji = '🦊🦊' where id = {bob}$q$),
+        (174, 'bob',   'picks a heart with the hidden "emoji style" mark (❤️, not on the list)', 'refused', $q$update public.profiles set avatar_emoji = '❤️' where id = {bob}$q$),
+        (175, 'bob',   'picks a wave with a skin tone (👋🏽, two characters, not on the list)', 'refused', $q$update public.profiles set avatar_emoji = '👋🏽' where id = {bob}$q$),
+        (176, 'admin', 'Bob still has his fox after all that',    'count:1', $q$select count(*) from public.profiles where id = {bob} and avatar_emoji = '🦊'$q$),
+        (177, 'casey', 'gives Bob a different emoji',             'none',    $q$update public.profiles set avatar_emoji = '🐸' where id = {bob}$q$),
+        (178, 'anon',  'gives Bob a different emoji',             'none',    $q$update public.profiles set avatar_emoji = '🐸' where id = {bob}$q$),
+        (179, 'casey', 'adds her own word to the emoji list',     'none',    $q$insert into private.avatar_emojis (emoji) values ('lol')$q$),
+        (180, 'bob',   'goes back to his initial (no emoji)',     'ok',      $q$update public.profiles set avatar_emoji = null where id = {bob}$q$),
+        (181, 'dana',  'picks the cat emoji (her own avatar)',    'ok',      $q$update public.profiles set avatar_emoji = '🐱' where id = {dana}$q$),
+        (182, 'bob',   'picks the middle finger (no emoji is censored: 0015)', 'ok', $q$update public.profiles set avatar_emoji = '🖕' where id = {bob}$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
@@ -430,7 +450,7 @@ begin
                         'saw ' || rows_n || ', expected ' || split_part(t.expect, ':', 2));
 
       elsif t.expect = 'refused' then
-        ok  := err_state in ('42501', '23514', 'P0001');
+        ok  := err_state in ('42501', '23514', '23503', 'P0001');
         why := coalesce('refused: ' || err_msg,
                         'NOT refused: ' || rows_n || ' row(s) went through');
 

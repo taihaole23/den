@@ -1,6 +1,8 @@
 // Settings → Profile: "you." (design/Settings — your profile@2x.png)
 //
-//   - Big avatar: your initial in your colour (the same one onboarding uses).
+//   - Big avatar: your emoji or initial in your colour (the same one onboarding uses). It and
+//     its camera badge open "your avatar." (src/components/profile/AvatarSheet.tsx): pick an
+//     emoji, or go back to your initial. It saves straight away, like a colour.
 //   - "how your roommates see you": your row exactly as it looks on their Home, with your
 //     real status. It changes as you type or pick a colour.
 //   - Name: tap it and type. It saves by itself a moment after you stop typing, or when you
@@ -24,13 +26,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import * as Haptics from '../lib/haptics';
 import { scheduleOnRN } from 'react-native-worklets';
-import { ChevronLeft } from 'lucide-react-native';
+import { Camera, ChevronLeft } from 'lucide-react-native';
 
 import { RoommateRow } from '../components/home/RoommateRow';
 import { ColourSwatches } from '../components/onboarding/ColourSwatches';
 import { ProfileAvatar } from '../components/onboarding/ProfileAvatar';
 import { PressableScale } from '../components/PressableScale';
+import { AvatarSheet } from '../components/profile/AvatarSheet';
 import { SaveIndicator } from '../components/profile/SaveIndicator';
+import type { SheetHandle } from '../components/Sheet';
 import type { SaveState } from '../components/profile/SaveIndicator';
 import { Toast, useToast } from '../components/Toast';
 import type { Profile } from '../lib/profile';
@@ -68,11 +72,11 @@ function ProfilePage({ userId }: { userId: string }) {
   const draftRef = useRef(draft);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shownName = draft?.trim() || me.name; // what the avatar and preview show
-  // The latest name + colour on screen, for saves that start later (after a typing pause).
-  const latest = useRef<Profile>({ name: me.name, color: me.color });
+  // The latest name, colour and emoji on screen, for saves that start later (after a typing pause).
+  const latest = useRef<Profile>({ name: me.name, color: me.color, emoji: me.emoji ?? null });
   useEffect(() => {
     draftRef.current = draft;
-    latest.current = { name: me.name, color: me.color };
+    latest.current = { name: me.name, color: me.color, emoji: me.emoji ?? null };
   });
 
   // ─── Saving ───
@@ -80,7 +84,7 @@ function ProfilePage({ userId }: { userId: string }) {
   const [saveCount, setSaveCount] = useState(0);
 
   const save = useCallback(
-    async (next: Profile, what: 'name' | 'colour') => {
+    async (next: Profile, what: 'name' | 'colour' | 'avatar') => {
       setSaveState('saving');
       setSaveCount((n) => n + 1);
       const result = await editProfile(next);
@@ -104,7 +108,7 @@ function ProfilePage({ userId }: { userId: string }) {
     typingTimer.current = null;
     const name = draftRef.current?.trim();
     if (!name || name === latest.current.name) return;
-    save({ name, color: latest.current.color }, 'name');
+    save({ ...latest.current, name }, 'name');
   }, [save]);
 
   const onChangeName = (text: string) => {
@@ -124,7 +128,19 @@ function ProfilePage({ userId }: { userId: string }) {
     const typed = draftRef.current?.trim();
     if (typingTimer.current) clearTimeout(typingTimer.current);
     typingTimer.current = null;
-    save({ name: typed || latest.current.name, color }, 'colour');
+    save({ ...latest.current, name: typed || latest.current.name, color }, 'colour');
+  };
+
+  // ─── The avatar sheet ───
+  const [picking, setPicking] = useState(false);
+  const avatarSheet = useRef<SheetHandle>(null);
+
+  const pickEmoji = (emoji: string | null) => {
+    // Same as a colour: a name still waiting to save goes along with it.
+    const typed = draftRef.current?.trim();
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    typingTimer.current = null;
+    save({ ...latest.current, name: typed || latest.current.name, emoji }, 'avatar');
   };
 
   // Leaving with a name still waiting to save: save it on the way out (only when the page
@@ -160,11 +176,12 @@ function ProfilePage({ userId }: { userId: string }) {
   useFocusEffect(
     useCallback(() => {
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        close();
+        if (picking) avatarSheet.current?.close(); // the sheet first, then the page
+        else close();
         return true;
       });
       return () => sub.remove();
-    }, [close])
+    }, [close, picking])
   );
 
   const backdropStyle = useAnimatedStyle(() => ({ opacity: backdrop.value }));
@@ -195,12 +212,21 @@ function ProfilePage({ userId }: { userId: string }) {
           </Animated.View>
 
           <Animated.View entering={enter(60)} style={styles.avatarBlock}>
-            <ProfileAvatar name={shownName} color={me.color} />
+            <PressableScale
+              onPress={() => setPicking(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Change your avatar"
+            >
+              <ProfileAvatar name={shownName} color={me.color} emoji={me.emoji} />
+              <View style={styles.badge}>
+                <Camera size={20} color={colors.card} strokeWidth={2.2} />
+              </View>
+            </PressableScale>
           </Animated.View>
 
           <Animated.View entering={enter(120)} style={styles.section}>
             <Text style={styles.sectionLabel}>how your roommates see you</Text>
-            <RoommateRow person={{ id: userId, name: shownName, color: me.color }} view={myView} />
+            <RoommateRow person={{ id: userId, name: shownName, color: me.color, emoji: me.emoji }} view={myView} />
           </Animated.View>
 
           <Animated.View entering={enter(180)} style={styles.card}>
@@ -237,6 +263,17 @@ function ProfilePage({ userId }: { userId: string }) {
           </Animated.View>
         </ScrollView>
       </Animated.View>
+
+      {picking && (
+        <View style={StyleSheet.absoluteFill}>
+          <AvatarSheet
+            ref={avatarSheet}
+            person={{ name: shownName, color: me.color, emoji: me.emoji }}
+            onPick={pickEmoji}
+            onClosed={() => setPicking(false)}
+          />
+        </View>
+      )}
 
       <Toast toast={toast.current} bottom={insets.bottom + space.lg} />
     </View>
@@ -278,6 +315,20 @@ const styles = StyleSheet.create({
   avatarBlock: {
     alignItems: 'center',
     marginVertical: space.sm,
+  },
+  // The camera badge, tucked onto the avatar's bottom-right edge (design).
+  badge: {
+    position: 'absolute',
+    right: -6,
+    bottom: -2,
+    width: 44,
+    height: 44,
+    borderRadius: 16,
+    backgroundColor: colors.primary,
+    borderWidth: 3,
+    borderColor: colors.background, // the page colour, so it looks cut out of the circle
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   section: {
     gap: space.md,

@@ -66,6 +66,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | EAS Build (`eas.json`) | | Expo's cloud builds. Profile `development` makes an installable `.apk` with the dev client. |
 | `plugins/withGradleProjectName.js` | ours | A small config plugin. Android's build tool (Gradle) rejects the project name "den." (trailing period), so the plugin gives Gradle `den` instead. The app name under the icon stays "den.". |
 | `design/map-style/make_den_style.py` | ours | Builds the "den. muted" map style from OpenFreeMap's Positron. |
+| `scripts/make-avatar-emoji.mjs` | ours | Builds the avatar emoji list from Unicode's `emoji-test.txt` (downloaded by hand from unicode.org): the app's copy, plus SQL rows for a migration. |
 
 ### Supporting packages (installed, but our code doesn't import them)
 These are in `package.json` because Expo or expo-router needs them. I checked expo-router's `peerDependencies`.
@@ -145,7 +146,29 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
    space used to give a blank circle). Not converted: `ProfileAvatar` (the big animated one on onboarding
    and Profile; it gets photo/emoji in its own step), the fake onboarding pills, and the List's name tags
    (no circle).
-2. Emoji avatars: `avatar_emoji` column, fixed list checked by the database, live for roommates.
+2. ✅ **Emoji avatars** (built 2026-12-08, `0014_avatar_emoji.sql`, tests 170–181).
+   - **The list:** 1,109 emoji, made by `scripts/make-avatar-emoji.mjs` from Unicode's official
+     `emoji-test.txt`, plus Unicode's everyday search words for each one (CLDR "annotations": 😂 → lol,
+     haha, laugh). It writes the app's copy (`src/lib/avatarEmojiList.ts`: emoji, name for screen readers,
+     search words) and the SQL rows for the database's copy (`private.avatar_emojis`, filled by 0014 + 0015).
+     The rules for what's in it are in the decisions log below.
+   - **The database:** `profiles.avatar_emoji` is a **foreign key** to `private.avatar_emojis`. Anything
+     not on the list is refused (error 23503), whatever the app sends. You can only change your own (column
+     grant + the existing "edit only my own" policy). Nobody can read or change the list from the app.
+   - **The app:** `saveMyProfile()` sends `avatar_emoji` only when it's given one. Onboarding doesn't,
+     so it never wipes an emoji. `Avatar` draws the emoji at 56% of the circle (a letter is 40%: an emoji
+     has empty space around its picture). `ProfileAvatar` swaps letter ↔ emoji with `SwapText`'s new
+     `styleFor` (it styles the text that's *on screen*, so the old letter keeps its look while it fades out).
+   - **The picker:** the camera badge opens `AvatarSheet.tsx` *inside* the Profile page: "Use my initial",
+     jump buttons per group, and a `FlatList` grid. It only draws rows near the screen, so 1,100 emoji open
+     fast. It scrolls through `SheetScrollView` (`renderScrollComponent`), so drag-down-to-close still works,
+     and it opens scrolled to your current emoji.
+   - **Search:** `searchAvatarEmoji()` (`src/lib/avatarEmoji.ts`). Every typed word must start one of the
+     emoji's words (name + search words), so "cat" finds 🐱 but not 🏖️ "vacation". Name matches come first.
+   - **A drag isn't a tap:** each press remembers where the finger went down. If it lets go more than
+     10 points away, nothing is picked (before, dragging the sheet down from an emoji chose it).
+   - **Sheet drag fix (web, touch), shared by every sheet:** see "Sheets on the web" in the decisions log.
+   - **Live:** nothing new. 0012 already sends profile changes, and `applyLiveProfile()` now copies the emoji too.
 3. Storage: private `avatars` bucket, size + type limits, suitemates-only viewing, tests first.
 4. Taking/choosing a photo: square crop, shrink, **location (EXIF/GPS) data stripped** and tested,
    cached on the device by file path, live for roommates.
@@ -296,7 +319,7 @@ white card that puts a hairline between its rows), `Row`.
 ### Tables
 | Table | One row per | Main columns |
 |---|---|---|
-| `profiles` | person | `id` (= login id), `name` (1–30), `color` (7 keys), `updated_at` (0012) |
+| `profiles` | person | `id` (= login id), `name` (1–30), `color` (7 keys), `updated_at` (0012), `avatar_emoji` (0014, null = initial) |
 | `suites` | suite | `name` (1–40), `code` (6 chars, unique), `created_by`, `members_changed_at` (0009), `home_lat/home_lng` (0011) |
 | `suite_members` | person in a suite | `suite_id`, `user_id` (**unique** = one suite each), `role` (owner/member), `joined_at` |
 | `statuses` | person | `status`, `ends_at`, `note`, `updated_at` (current status only, no history) |
@@ -304,6 +327,7 @@ white card that puts a hairline between its rows), `Row`.
 | `suite_removals` | removed person | `user_id`, `suite_id` (no foreign key, so the note outlives the suite), `suite_name`, `removed_at` |
 | `locations` | person | `lat`, `lng` (both or neither), `updated_at` (latest only) |
 | `private.join_attempts` | wrong code guess | `user_id`, `attempted_at` (unreachable from the app) |
+| `private.avatar_emojis` | allowed avatar emoji | `emoji` (primary key; 1,109 rows; unreachable from the app) |
 
 ### Migrations (`supabase/migrations/`)
 Each one is pasted into the SQL Editor and run once. Already-run files are never edited: changes go in a new file.
@@ -322,6 +346,8 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0011 | `suites.home_lat/home_lng` + owner-only `set_suite_home()`. |
 | 0012 | `profiles.updated_at` (server clock) + `profiles` added to live updates. |
 | 0013 | Owner-only `rename_suite()`. Takes back the direct `update (name)` on `suites` and drops its policy, so nobody writes `suites` directly any more. |
+| 0014 | Emoji avatars: `private.avatar_emojis` (the allowed list) + `profiles.avatar_emoji` (a foreign key to it) + permission to change your own. |
+| 0015 | Puts 🖕 🍆 💦 back on the emoji list: den. doesn't censor emoji. |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -387,7 +413,7 @@ treat it as public) and their own normal account. They have no secret key.
 | Device copies | Tagged with the account id, and wiped on sign-out. |
 
 ### The test scripts
-- **`supabase/tests/rls_check.sql`** (169 numbered tests): paste it into the SQL Editor. It plays fake users
+- **`supabase/tests/rls_check.sql`** (182 numbered tests): paste it into the SQL Editor. It plays fake users
   (Alice, Bob, Carol, Casey, Dana) by setting `role` and `request.jwt.claims`, tries every attack, and prints
   PASS/FAIL. It all runs inside a function that **rolls itself back**, so nothing is saved. New features add
   tests *first*, so you see them FAIL, then PASS after the migration.
@@ -423,6 +449,8 @@ Findings 6, 9 (items only), 10 and 14 above. Plus:
 - Invite codes don't expire.
 - If the owner is away, nobody else can reset a leaked code.
 - OpenFreeMap has no uptime guarantee.
+- Every emoji on the list is allowed, rude ones included (your decision, 2026-12-08): each dorm decides
+  for itself what's okay. A roommate who keeps it up is handled like any other people problem.
 - A suitemate could upload an inappropriate profile photo. There's no automatic check; it's handled by the
   owner removing them (`remove_member`). Only their own suitemates can ever see it.
 
@@ -442,6 +470,7 @@ These are OK while den. is a few suites of people who know each other. Revisit b
 | `search_path = ''` | Makes a function use full names, so nobody can trick it with a look-alike table. | Every function we write. |
 | **RPC** | Calling a database function by name over the API. | `supabase.rpc('join_suite', …)`. |
 | **Publishable vs secret key** ★ | Publishable = public, RLS applies. Secret = skips RLS, server only. | Only the publishable key is in the app. |
+| **Foreign key** ★ | A column whose value must exist as a row in another table, or be empty. The database refuses anything else (error 23503). | `profiles.avatar_emoji` → `private.avatar_emojis`. |
 | **Race condition** ★ | Two things happen at about the same time and the result depends on which finishes first. | Status saves (`lastSaveId`), late echoes, two people joining as #8. |
 | **Row lock** (`for update`) | Makes others wait for a row until your transaction finishes. | `join_suite` (cap of 8, guess count), list cap. |
 | **Optimistic update** ★ | Show the change first, save in the background. | Statuses, profile, list. |
@@ -741,8 +770,8 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Options:** photos only (+ initial), or add emoji avatars too.
 - **What mattered:** playful look, people who don't want their face in the app, no upload needed.
 - **Choice:** all three. A photo beats an emoji, and an emoji beats the initial. An emoji sits on the person's colour.
-- **Why:** emoji were my suggestion and you agreed. They're cheap (a hand-picked grid, no emoji library) and private by default.
-- **Revisit if:** people want any emoji, not just the list.
+- **Why:** emoji were my suggestion and you agreed. They're cheap (no emoji library, no upload) and private by default.
+- **Revisit if:** people want emoji the list leaves out (see "How many emoji" below).
 
 **One shared `Avatar` component first** (2026-12-08)
 - **Context:** the avatar circle was hand-drawn in about 10 places.
@@ -774,6 +803,69 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Choice:** only our list.
 - **Why:** nobody can put words or odd characters in someone's avatar. The cost is that adding emoji later
   needs a small migration.
+
+**How many emoji, and which** (2026-12-08, you asked for "as many as possible")
+- **Options:** a hand-picked 18–30, or generate the list from Unicode's official emoji list.
+- **Choice:** generated: 1,109 emoji (`scripts/make-avatar-emoji.mjs`). Left out, and why (all about
+  saves working and emoji drawing, never about taste):
+  - **Anything that's more than one character**: skin tones, families, "person + thing" combos, and emoji
+    that need the invisible "show as emoji" mark (U+FE0F, as in ❤️). Phones and keyboards don't always
+    agree on whether that mark is there, so a save could fail for no visible reason.
+  - **Anything newer than Emoji 13.0 (2020).** Older phones can't draw newer emoji and show an empty box.
+    13.0 works from about Android 11 / iOS 14.
+  - **Flags** (they're two letters glued together) and **skin-tone squares** (Unicode's "component" group).
+- **No censoring** (your decision, 2026-12-08): the first version blocked 🖕 🍆 💦. You said den. isn't
+  about censorship and each dorm decides for itself, so 0015 put them back and the script has no
+  blocklist.
+- **Revisit if:** someone asks for skin tones (that needs multi-character emoji and a careful
+  database check), or a roommate on an old phone sees empty boxes.
+
+**Emoji list in its own table, not one long check rule** (2026-12-08)
+- **Options:** `check (avatar_emoji in ('😀', … 1,106 of them))`, or a `private.avatar_emojis` table that
+  `avatar_emoji` must point to (a foreign key).
+- **Choice:** the table. **Why:** changing the list later is just adding or deleting rows, not rebuilding a
+  giant rule. If an emoji is ever removed, anyone using it goes back to their initial by themselves
+  (`on delete set null`). It lives in `private` with no grants, so the app can't read or change it.
+  It already paid off once: un-blocking three emoji (0015) was a three-row insert.
+- **Checked:** run against a stand-in database (PGlite): a normal user's save still passes the check even
+  though they can't read the list (the database checks foreign keys with the table owner's rights).
+
+**Emoji search: names plus Unicode's everyday words** (2026-12-08, you asked for search)
+- **Options:** search only the emoji's official names, or add Unicode's CLDR keywords too.
+- **Choice:** both. **Why:** names alone miss what people actually type: "happy", "lol" or "love" found
+  almost nothing ("face with tears of joy" doesn't contain "lol"). The cost: the app's list file grew
+  from ~36 KB to ~80 KB. English only for now.
+- **Revisit if:** den. gets other languages (CLDR has keywords for them too).
+
+**Sheets on the web: plain scroll view + touch-action** (2026-12-08, bug you found)
+- **Bug:** on the web with a finger, a sheet couldn't be dragged down from its scrolling part, only
+  closed with ✕. True for the status sheet too. Measured with fake touches (Chrome DevTools Protocol):
+  - Grid at the top: the sheet didn't move at all.
+  - Gesture library's scroll view replaced by React Native's plain one: the sheet moved.
+- **Fix:** `SheetScrollView` (`src/components/Sheet.tsx`) uses the plain scroll view on the web only (phones
+  keep the gesture library's one). While it's scrolled to the very top it also sets CSS
+  `touch-action: pan-down`, so the browser only takes a finger moving up (to scroll) and leaves a downward
+  pull to the sheet. Checked: the grid still scrolls, a downward swipe scrolls back to the top first, and
+  only then pulls the sheet down.
+- **Second bug, same day:** with an emoji already picked, the sheet opens scrolled down to it, and then
+  *nothing* dragged it, not even the title. The sheet only asked "is the scroll area at the top?", not
+  "did the drag start inside it?". Fix: `onBegin` notes where the finger went down, and `SheetScrollView`
+  reports its top edge (`onLayout`). A drag that starts above the scroll area always moves the sheet. One
+  that starts on it moves the sheet only when it's scrolled to the top.
+- **Third bug (phones only):** the top-edge check worked on the web but not on the phone. On phones the
+  gesture library wraps its scroll view in an invisible box (a keyboard helper), so `onLayout`'s "y inside
+  my parent" was always 0 and every drag looked like it started inside the grid. Fix: measure the scroll
+  area against the sheet itself with `measureLayout` (wrappers don't matter), and work out where the drag
+  started from the drag itself (`y - translationY` when it activates) instead of a separate "finger down"
+  event. Lesson: a parent-relative measurement breaks as soon as a library adds a wrapper you can't see.
+- ⚠️ Why the gesture library's scroll view swallows the drag on the web wasn't pinned down.
+- **Revisit if:** a gesture-handler update changes how its web scroll view works.
+
+**Emoji picker as a sheet inside the Profile page** (2026-12-08, your choice: camera badge)
+- **Options:** a sheet from the camera badge, or an always-visible emoji row on the page.
+- **Choice:** the badge opens a sheet (design's camera badge), drawn *inside* the Profile page rather than
+  as its own screen. **Why inside:** the page already shows "saving… / saved" and the error toast, so an
+  emoji save gets them for free. Photo buttons join the same sheet in step 4.
 
 ### Build and tooling
 

@@ -1,7 +1,7 @@
 // Shared app state for ME (the person holding the phone): my profile and my status.
 //
 // Two hooks, so screens only re-draw when what they use changes:
-//   useMyProfile()  → my name + colour (+ saving them). Changes rarely.
+//   useMyProfile()  → my name, colour and avatar emoji (+ saving them). Changes rarely.
 //   useMyStatus()   → my status, plus everything above. Changes every time my status does.
 // The List tab, invite sheets and onboarding only need my name and colour, so they use
 // useMyProfile() and don't re-draw (expensively, the List's every row) on each status change.
@@ -65,7 +65,7 @@ import {
   saveMyProfile,
   writeCachedProfile,
 } from '../lib/profile';
-import type { Profile, ProfileProblem, ProfileRow, SavedProfile, SaveResult } from '../lib/profile';
+import type { Profile, ProfileProblem, ProfileRow, ProfileUpdate, SavedProfile, SaveResult } from '../lib/profile';
 import { endsAtFor, fetchMyStatus, readCachedStatus, saveMyStatus, writeCachedStatus } from '../lib/status';
 import { describeStatus, saveFailedLine } from '../lib/statusCopy';
 import type { DurationKey, StatusView } from '../lib/statusCopy';
@@ -97,8 +97,8 @@ type MyStatusState = {
   letSuiteKnow: boolean;
   updateMyStatus: (update: StatusUpdate) => void;
   extendMyStatus: (until: Date | null) => void; // same status, new end time ("keep going…"); null = until I change
-  updateProfile: (update: Profile) => Promise<SaveResult>; // name + colour, from onboarding
-  editProfile: (update: Profile) => Promise<EditResult>; // name + colour, from Settings (optimistic)
+  updateProfile: (update: ProfileUpdate) => Promise<SaveResult>; // name + colour, from onboarding
+  editProfile: (update: Profile) => Promise<EditResult>; // name + colour + emoji, from Settings (optimistic)
   applyLiveProfile: (row: ProfileRow) => void; // my profile changed somewhere else (live updates)
   statusToast: ReturnType<typeof useToast>['current']; // "couldn't reach den…", drawn by the tabs
   hideStatusToast: () => void;
@@ -128,7 +128,7 @@ const keepNewest = (prev: StatusFound | null, userId: string, next: SavedStatus 
 const MyStatusContext = createContext<MyStatusState | null>(null);
 
 // Just who I am: no status. (`id` is the stand-in the fake list data uses for "me".)
-export type MyProfileView = Pick<Person, 'id' | 'name' | 'color'>;
+export type MyProfileView = Pick<Person, 'id' | 'name' | 'color' | 'emoji'>;
 type MyProfileState = Pick<MyStatusState, 'savedProfile' | 'profileChecked' | 'updateProfile' | 'editProfile'> & {
   me: MyProfileView;
 };
@@ -175,7 +175,7 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
   // What the app draws for me: my real name and colour once we have them, plus my status.
   const me: Person = {
     ...initialMe,
-    ...(shownProfile ? { name: shownProfile.name, color: shownProfile.color } : {}),
+    ...(shownProfile ? { name: shownProfile.name, color: shownProfile.color, emoji: shownProfile.emoji } : {}),
     status: myStatus?.key ?? 'home', // ('home' is only a stand-in: check myView.kind for "none")
     note: myView.line,
   };
@@ -246,8 +246,8 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
   }, [statusFound]);
 
   const updateProfile = useCallback(
-    async ({ name, color }: Profile) => {
-      const result = await saveMyProfile({ name, color });
+    async ({ name, color, emoji }: ProfileUpdate) => {
+      const result = await saveMyProfile({ name, color, emoji });
       if (result.ok && userId) {
         const forUser = userId;
         setFound((prev) => keepNewestProfile(prev, forUser, result.profile)); // failed? keep the old one
@@ -259,10 +259,10 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
 
   // The Profile page's save: on screen at once, saved in the background, rolled back if it fails.
   const editProfile = useCallback(
-    async ({ name, color }: Profile): Promise<EditResult> => {
+    async ({ name, color, emoji }: Profile): Promise<EditResult> => {
       if (!userId) return { ok: false, reason: 'signedOut', latest: true, kept: null };
       const forUser = userId;
-      const next = { name: name.trim(), color };
+      const next = { name: name.trim(), color, emoji };
       lastProfileSaveId.current += 1;
       const saveId = lastProfileSaveId.current;
 
@@ -304,7 +304,12 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
   // really changes, so screens reading it aren't re-drawn by status changes.
   const profileValue = useMemo<MyProfileState>(
     () => ({
-      me: { id: initialMe.id, name: shownProfile?.name ?? initialMe.name, color: shownProfile?.color ?? initialMe.color },
+      me: {
+        id: initialMe.id,
+        name: shownProfile?.name ?? initialMe.name,
+        color: shownProfile?.color ?? initialMe.color,
+        emoji: shownProfile?.emoji ?? null,
+      },
       savedProfile,
       profileChecked,
       updateProfile,

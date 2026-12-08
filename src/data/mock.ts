@@ -12,6 +12,7 @@ export type Person = {
   id: string; // every real database row has a unique id
   name: string;
   color: AvatarColorKey; // profile colour picked during onboarding
+  emoji?: string | null; // avatar emoji (Settings → Profile); none = their initial
   status: StatusKey;
   note: string; // short line under the name, e.g. "until 9:00 am"
 };
