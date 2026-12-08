@@ -703,6 +703,27 @@ listens for notes about its suite:
   the owner holds Remove on the other's page. The other jumps to Find your suite with the notice; a third
   member's Home drops them. Then on the Invite sheet: New code, tap twice, and the code and QR change.
 
+### Your profile page (Settings → Profile)
+The top row in Settings shows your avatar and name; tapping it opens **"you."** (`src/app/profile.tsx`,
+matching `design/Settings — your profile@2x.png`).
+- **What's on it:** the big avatar (same one as onboarding), **"how your roommates see you"** (your row
+  exactly as it looks on their Home, with your real status), your **name** (tap and type), your **email**,
+  and **7 colour swatches** (onboarding offers 6; grey is the 7th).
+- **Saving by itself:** a colour saves the moment you tap it. A name saves when you stop typing for about
+  a second, or when you leave the box (Done, tapping elsewhere, going back). An empty name never saves:
+  leave the box and your old name comes back. A little **saving… → ✓ saved** pill by the title says how it went.
+- **Same trick as statuses ("optimistic"):** `editProfile()` in `src/state/MyStatus.tsx` shows the change
+  everywhere straight away, saves in the background, and if it fails puts the old one back, with an error
+  buzz and a toast. Saves wait in line (one at a time), so the database always ends up with your last pick.
+- **Live for roommates:** `0012_live_profiles.sql` adds `profiles` to live updates. Realtime uses the same
+  read rule as a normal fetch ("me and my suitemates"), so nobody in another suite hears anything.
+  Roommates' new names and colours are swapped in by `applyLiveProfile()` in `Suite.tsx`.
+- **Why `profiles.updated_at` now exists:** your own saves come back to you live too ("the echo"). If an
+  older echo arrived after a newer save, you'd flick back to the old colour. The server stamps every
+  save with its own clock (you can't fake it), and the app keeps whichever version is newest.
+- *Test it:* run `rls_check.sql` first (146, 147, 149, 150 FAIL), then `0012`, then `rls_check.sql`
+  again (all PASS). Two browsers, same suite: change your colour on one and watch the other's Home.
+
 ---
 
 ## 13. The Map tab

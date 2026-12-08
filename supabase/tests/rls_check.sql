@@ -14,6 +14,8 @@
 -- Tests 110–133 are Map locations (0010_locations.sql).
 -- Run 0010 BEFORE this script: it needs the locations table (or it stops with an error).
 -- Tests 134–145 are the suite's home spot (0011_suite_home.sql). Before 0011 they FAIL.
+-- Tests 146–157 are live profile changes (0012_live_profiles.sql). Before 0012, 146, 147, 149
+-- and 150 FAIL (no updated_at column yet, profiles not shared with Realtime). After: all PASS.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -332,7 +334,22 @@ begin
         (142, 'dana',  'another owner sets HER suite''s home',    'ok',      $q$select public.set_suite_home(1, 1)$q$),
         (143, 'admin', 'Dana''s home didn''t move Bob''s',         'count:1', $q$select count(*) from public.suites where id = {suite_b} and home_lat = 43.6612$q$),
         (144, 'bob',   'owner clears the home spot',              'ok',      $q$select public.set_suite_home(null, null)$q$),
-        (145, 'admin', 'Suite B has no home spot now',            'count:1', $q$select count(*) from public.suites where id = {suite_b} and home_lat is null and home_lng is null$q$)
+        (145, 'admin', 'Suite B has no home spot now',            'count:1', $q$select count(*) from public.suites where id = {suite_b} and home_lat is null and home_lng is null$q$),
+
+        -- O. Live profile changes (0012). Bob is alone in Suite B, Casey is in no suite, Dana owns
+        --    Suite C. (Alice and Carol were deleted back in section I.)
+        (146, 'admin', 'profiles are shared with live updates (Realtime)', 'count:1', $q$select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'profiles'$q$),
+        (147, 'admin', 'wind Bob''s profile "updated" time back to 2000 (setup)', 'ok', $q$update public.profiles set updated_at = '2000-01-01' where id = {bob}$q$),
+        (148, 'bob',   'switches his colour to grey (the 7th swatch)', 'ok',    $q$update public.profiles set color = 'grey' where id = {bob}$q$),
+        (149, 'admin', 'saving stamped Bob''s profile with the server''s clock', 'count:1', $q$select count(*) from public.profiles where id = {bob} and updated_at > '2001-01-01'$q$),
+        (150, 'bob',   'fakes his own profile "updated" time',    'none',    $q$update public.profiles set updated_at = '2000-01-01' where id = {bob}$q$),
+        (151, 'bob',   'picks a colour that isn''t one of the 7', 'refused', $q$update public.profiles set color = 'neon' where id = {bob}$q$),
+        (152, 'bob',   'renames himself with 31 letters',         'refused', $q$update public.profiles set name = repeat('b', 31) where id = {bob}$q$),
+        (153, 'admin', 'Casey joins Suite B again (setup)',       'ok',      $q$insert into public.suite_members (suite_id, user_id, role) values ({suite_b}, {casey}, 'member')$q$),
+        (154, 'casey', 'sees suitemate Bob''s new colour',        'count:1', $q$select count(*) from public.profiles where id = {bob} and color = 'grey'$q$),
+        (155, 'dana',  'a member of ANOTHER suite reads Bob''s profile', 'none', $q$select count(*) from public.profiles where id = {bob}$q$),
+        (156, 'casey', 'recolours Bob',                           'none',    $q$update public.profiles set color = 'pink' where id = {bob}$q$),
+        (157, 'anon',  'renames Bob',                             'none',    $q$update public.profiles set name = 'hacked' where id = {bob}$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop

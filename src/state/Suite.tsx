@@ -39,6 +39,8 @@
 // Live updates (src/state/LiveUpdates.tsx) call applyLiveStatus() when a roommate's status
 // changes: just that person's status is swapped, so their pill morphs in place. Someone we
 // don't know yet (they've just joined) → the members are fetched again.
+// A roommate changes their name or colour → applyLiveProfile() swaps it in (Home, the list's
+// "added by", the Map…). Someone we don't know → ignored (joining brings their profile anyway).
 // Someone joins or leaves → LiveUpdates.tsx hears my suite's row change and calls
 // refreshMembers() (and recheckSuite(), for the code).
 
@@ -65,6 +67,8 @@ import {
 import type { HomeResult, LeaveResult, MySuite, NewCodeResult, RemoveResult, SuiteActionResult } from '../lib/suite';
 import type { LngLat } from '../data/mockMap';
 import type { LiveRemovalRow, LiveStatusRow } from '../lib/realtime';
+import type { ProfileRow } from '../lib/profile';
+import type { AvatarColorKey } from '../theme';
 import { useSession } from './Session';
 
 // Someone who just left or was removed, still drawn on Home until their row has turned to dust.
@@ -93,6 +97,7 @@ type SuiteState = {
   removedFrom: string | null; // the suite's name, if the owner just removed me (else null)
   applyLiveStatus: (row: LiveStatusRow) => void; // someone's status changed (live updates)
   applyRemoval: (row: LiveRemovalRow) => void; // the owner removed someone, maybe me (live updates)
+  applyLiveProfile: (row: ProfileRow) => void; // someone changed their name or colour (live updates)
   applyMembersChanged: () => void; // someone joined or left (live updates): fetch, with dust for leavers
   recheckSuite: () => Promise<void>; // am I still in it, and is the code still the same?
 };
@@ -320,6 +325,20 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  // Someone's new name or colour arrived live: swap it in, if they're in my list.
+  const applyLiveProfile = (row: ProfileRow) => {
+    if (!userId || !suiteId) return;
+    const forUser = userId;
+    const forSuite = suiteId;
+    setMembersFound((prev) => {
+      if (prev?.userId !== forUser || prev.suiteId !== forSuite || !prev.members) return prev;
+      const person = prev.members.find((m) => m.id === row.id);
+      if (!person || (person.name === row.name && person.color === row.color)) return prev;
+      const color = row.color as AvatarColorKey;
+      return { ...prev, members: prev.members.map((m) => (m === person ? { ...m, name: row.name, color } : m)) };
+    });
+  };
+
   // Keep the device copy in step with live changes (a fetch saves its own copy too).
   useEffect(() => {
     if (membersFound?.members) writeCachedMembers(membersFound.userId, membersFound.suiteId, membersFound.members);
@@ -389,6 +408,7 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
         removedFrom,
         applyLiveStatus,
         applyRemoval,
+        applyLiveProfile,
         applyMembersChanged,
         recheckSuite,
       }}

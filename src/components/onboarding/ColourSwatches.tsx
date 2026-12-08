@@ -17,15 +17,17 @@ type Props = {
   options: AvatarColorKey[];
   value: AvatarColorKey;
   onChange: (color: AvatarColorKey) => void;
+  size?: number; // each swatch's width; 48 unless the row needs them smaller (7 on a narrow phone)
 };
 
-export function ColourSwatches({ options, value, onChange }: Props) {
+export function ColourSwatches({ options, value, onChange, size = SWATCH }: Props) {
   return (
     <View style={styles.row} accessibilityRole="radiogroup">
       {options.map((key) => (
         <Swatch
           key={key}
           colorKey={key}
+          size={size}
           selected={key === value}
           onPress={() => {
             if (key === value) return;
@@ -38,7 +40,9 @@ export function ColourSwatches({ options, value, onChange }: Props) {
   );
 }
 
-function Swatch({ colorKey, selected, onPress }: { colorKey: AvatarColorKey; selected: boolean; onPress: () => void }) {
+type SwatchProps = { colorKey: AvatarColorKey; size: number; selected: boolean; onPress: () => void };
+
+function Swatch({ colorKey, size, selected, onPress }: SwatchProps) {
   const on = useSharedValue(selected ? 1 : 0); // 0 = plain, 1 = chosen
 
   useEffect(() => {
@@ -63,7 +67,9 @@ function Swatch({ colorKey, selected, onPress }: { colorKey: AvatarColorKey; sel
       accessibilityLabel={colorKey}
       hitSlop={4}
     >
-      <Animated.View style={[styles.swatch, { backgroundColor: avatarColors[colorKey].bg }, swatchStyle]}>
+      <Animated.View
+        style={[styles.swatch, { width: size, height: size, backgroundColor: avatarColors[colorKey].bg }, swatchStyle]}
+      >
         <Animated.View pointerEvents="none" style={[styles.ring, ringStyle]} />
       </Animated.View>
     </PressableScale>
@@ -78,8 +84,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2, // room for the chosen one's ring at the ends
   },
   swatch: {
-    width: SWATCH,
-    height: SWATCH,
     borderRadius: radius.pill,
   },
   ring: {

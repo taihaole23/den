@@ -15,6 +15,9 @@
 //     owner makes a new invite code or the suite is renamed → onSuiteChanged().
 //     (Why not listen to suite_members? Leaving DELETES a row there, and we never listen for
 //     deletes: see below.)
+//   - We listen for profile changes (`profiles`, from 0012_live_profiles.sql) → onProfile():
+//     a roommate (or I, on another device) changed their name or colour. UPDATE only: a
+//     profile is made before its owner joins a suite, and joining is announced by `suites`.
 //   - We listen for spots on the Map (`locations`, from 0010_locations.sql) → onLocation().
 //     Pausing is an UPDATE (the spot is emptied), so it arrives here too.
 //   - If the channel is refused (CHANNEL_ERROR), onTrouble() runs. One reason that can happen:
@@ -42,6 +45,7 @@ import { AppState, Platform } from 'react-native';
 
 import { isFakeOffline, watchFakeOffline } from './devNetwork';
 import type { LocationRow } from './locations';
+import type { ProfileRow } from './profile';
 import { supabase } from './supabase';
 
 // Rows exactly as the database sends them (snake_case, times as text).
@@ -76,6 +80,7 @@ export type LiveHandlers = {
   onRemoved: (row: LiveRemovalRow) => void; // the owner just removed someone (maybe me)
   onSuiteChanged: () => void; // someone joined or left, or the code / name changed
   onLocation: (row: LocationRow) => void; // someone's spot on the Map moved (or they paused)
+  onProfile: (row: ProfileRow) => void; // someone (maybe me) changed their name or colour
   onConnected: () => void; // just (re)connected: fetch once, in case we missed something
   onTrouble: () => void; // the channel was refused: worth checking I'm still in the suite
 };
@@ -100,6 +105,8 @@ export function listenToSuite(suiteId: string, handlers: LiveHandlers): () => vo
     const suiteRow = { schema: 'public', table: 'suites', filter: `id=eq.${suiteId}` } as const;
     // Spots on the Map. No filter, like statuses: the read rule only lets me hear my suite's.
     const locations = { schema: 'public', table: 'locations' } as const;
+    // Names and colours. No filter either: the read rule only lets me hear me and my suitemates.
+    const profiles = { schema: 'public', table: 'profiles' } as const;
 
     channel = supabase
       // private: Realtime's "Allow public access to channels" is switched off (security review,
@@ -116,6 +123,7 @@ export function listenToSuite(suiteId: string, handlers: LiveHandlers): () => vo
       .on('postgres_changes', { event: 'UPDATE', ...suiteRow }, () => handlers.onSuiteChanged())
       .on<LocationRow>('postgres_changes', { event: 'INSERT', ...locations }, (p) => handlers.onLocation(p.new))
       .on<LocationRow>('postgres_changes', { event: 'UPDATE', ...locations }, (p) => handlers.onLocation(p.new))
+      .on<ProfileRow>('postgres_changes', { event: 'UPDATE', ...profiles }, (p) => handlers.onProfile(p.new))
       .subscribe((state, error) => {
         // Shown in the console while developing, like the "[den] auth:" lines.
         if (__DEV__) console.log(`[den] live: ${state}`, error ?? '');

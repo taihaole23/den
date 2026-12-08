@@ -29,6 +29,7 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | Map 4 | Real spots: send mine (15 s / 2 min), pause wipes, suitemates' pins live (`src/lib/locations.ts`, `src/state/RoommateSpots.tsx`) | ✅ built, needs your test |
 | Map 5a | Suite home spot in the database: `suites.home_lat/home_lng`, owner-only `set_suite_home()` (+ `0011_suite_home.sql`, `rls_check.sql` tests 134–145) | ✅ done 2026-12-08 |
 | Map 5b | Owner picks the home spot on the map (drag-under-a-pin + "jump to me"); app reads it instead of the fake one (`MapHomePicker.tsx`, `MapHomeCard.tsx`, `findMeOnce.ts`); non-sharers off the map; device in front wipes stale spots | ✅ done 2026-12-08 |
+| Profile 1 | Settings → Profile ("you."): name + 7 colours, optimistic auto-save, live for roommates (+ `0012_live_profiles.sql`, `rls_check.sql` tests 146–157) | ✅ built, needs your run |
 
 ## Where we stopped (2026-12-06, later)
 - **Step 12b is built** (details under Step 12b below), not committed. Needs you to run

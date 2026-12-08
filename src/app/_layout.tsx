@@ -70,6 +70,16 @@ export default function RootLayout() {
                         contentStyle: { backgroundColor: 'transparent' },
                       }}
                     />
+                    {/* Settings → Profile. See-through too: it fades its own background in and
+                    out, so Settings underneath stays put (and doesn't replay its entrance on web). */}
+                    <Stack.Screen
+                      name="profile"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                    />
                     {/* Same as status: a see-through screen that draws its own sheet. */}
                     <Stack.Screen
                       name="invite"

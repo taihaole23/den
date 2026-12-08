@@ -1,4 +1,5 @@
-// Settings. Mostly a placeholder for now, plus:
+// Settings:
+//   - Profile: your avatar and name; opens Settings → Profile ("you.", src/app/profile.tsx).
 //   - Account: who you're signed in as, and "Sign out" (tap twice: ConfirmRow), so a stray
 //     tap doesn't cost you a new email code.
 //   - Suite: "Hold to leave" (press and hold ~3 s: HoldToConfirmRow), so leaving is never an accident.
@@ -19,9 +20,10 @@ import { PressableScale } from '../../components/PressableScale';
 import { Toggle } from '../../components/Toggle';
 import { setFakeOffline, useFakeOffline } from '../../lib/devNetwork';
 import { leaveCopy, leaveWarning } from '../../lib/suiteCopy';
+import { useMyProfile } from '../../state/MyStatus';
 import { useSession } from '../../state/Session';
 import { useSuite } from '../../state/Suite';
-import { colors, fonts, motion, radius, shadow, space, touchTarget, type } from '../../theme';
+import { avatarColors, colors, fonts, motion, radius, shadow, space, touchTarget, type } from '../../theme';
 
 const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
 
@@ -35,8 +37,8 @@ export default function SettingsScreen() {
         <Text style={type.title}>settings.</Text>
       </Animated.View>
 
-      <Animated.View entering={enter(60)} style={styles.card}>
-        <Text style={[type.body, styles.muted]}>Knobs and dials, coming soon.</Text>
+      <Animated.View entering={enter(60)}>
+        <ProfileRow onPress={() => router.push('/profile')} />
       </Animated.View>
 
       <Animated.View entering={enter(120)} style={styles.section}>
@@ -71,6 +73,32 @@ export default function SettingsScreen() {
         {__DEV__ && <FakeOfflineRow />}
       </Animated.View>
     </View>
+  );
+}
+
+// Me, as roommates see me: tap to change name and colour.
+function ProfileRow({ onPress }: { onPress: () => void }) {
+  const { me } = useMyProfile();
+  const avatar = avatarColors[me.color];
+  return (
+    <PressableScale
+      style={[styles.card, styles.row]}
+      scaleTo={0.97}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Profile, ${me.name}`}
+    >
+      <View style={[styles.rowIcon, { backgroundColor: avatar.bg }]}>
+        <Text style={[styles.initial, { color: avatar.text }]}>{Array.from(me.name)[0]?.toUpperCase() ?? '?'}</Text>
+      </View>
+      <View style={styles.rowText}>
+        <Text style={styles.rowTitle} numberOfLines={1}>
+          {me.name}
+        </Text>
+        <Text style={styles.rowSubtitle}>Profile · name, colour, email</Text>
+      </View>
+      <ChevronRight size={20} color={colors.textMuted} strokeWidth={2.2} />
+    </PressableScale>
   );
 }
 
@@ -146,9 +174,6 @@ const styles = StyleSheet.create({
     padding: space.xl,
     ...shadow.card,
   },
-  muted: {
-    color: colors.textMuted,
-  },
   section: {
     gap: space.sm,
   },
@@ -170,6 +195,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.subtleFill,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  initial: {
+    fontFamily: fonts.extraBold,
+    fontSize: 18,
   },
   rowText: {
     flex: 1,

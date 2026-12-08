@@ -17,6 +17,7 @@ Tick things off as you go (`- [x]`).
 - [x] Dev tools: network error toggle, expire-status button
 
 ## 🔜 Next (in order)
+- [ ] Profile page (Settings → Profile), in 4 phases: name + colour (built) · delete account · change email · photos
 - [ ] Owner buttons: Remove member (roommate screen) and New code (invite screen)
 - [ ] Development build: den. installed as its own app on your phone
 - [ ] Push notifications (opt-in pings, e.g. "Jordan's asleep")

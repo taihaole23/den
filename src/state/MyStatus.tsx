@@ -21,6 +21,14 @@
 //     you never see a placeholder name.
 //   - Signing out (or a different person signing in) starts over from blank.
 //   - updateProfile() saves it, and only changes what Home shows if the save worked.
+//     (Onboarding uses it: Continue has to know it worked before moving on.)
+//   - editProfile() is the Settings → Profile page's save, and works like a status change:
+//     optimistic. The new name / colour shows everywhere straight away (`pendingProfile`),
+//     the save runs in the background, and if it fails the old one comes back. Saves run one
+//     at a time, in order, so the database always ends up with the last thing you picked.
+//   - applyLiveProfile() takes my profile when it changes somewhere else (another device),
+//     or the echo of my own save. Each version has the server's `updatedAt`, so a late,
+//     older echo never replaces a newer version.
 //
 // My status is real too: it lives in the `statuses` table (src/lib/status.ts).
 //   - It loads the same way as my profile: the device copy first, then the database.
@@ -49,8 +57,15 @@ import type { Person } from '../data/mock';
 import { statusFromRow } from '../lib/members';
 import type { SavedStatus } from '../lib/members';
 import type { LiveStatusRow } from '../lib/realtime';
-import { fetchMyProfile, readCachedProfile, saveMyProfile } from '../lib/profile';
-import type { Profile, SaveResult } from '../lib/profile';
+import {
+  fetchMyProfile,
+  isNewerProfile,
+  profileFromRow,
+  readCachedProfile,
+  saveMyProfile,
+  writeCachedProfile,
+} from '../lib/profile';
+import type { Profile, ProfileProblem, ProfileRow, SavedProfile, SaveResult } from '../lib/profile';
 import { endsAtFor, fetchMyStatus, readCachedStatus, saveMyStatus, writeCachedStatus } from '../lib/status';
 import { describeStatus, saveFailedLine } from '../lib/statusCopy';
 import type { DurationKey, StatusView } from '../lib/statusCopy';
@@ -65,18 +80,26 @@ type StatusUpdate = {
   letSuiteKnow: boolean;
 };
 
+// What editProfile() hands back. `latest` = no newer edit was made while this one saved (only
+// the latest one should show "saved" or a problem). Failed → `kept` is what's showing again.
+export type EditResult =
+  | { ok: true; latest: boolean }
+  | { ok: false; reason: ProfileProblem; latest: boolean; kept: Profile | null };
+
 type MyStatusState = {
   me: Person; // my name + colour (+ status key and line, for screens that just want those)
   myStatus: SavedStatus | null; // what's on screen: pending if a save is on its way, else the saved one
   myView: StatusView; // what it means right now: current / expired / none (see describeStatus)
   myCheckIn: boolean; // an "until I change" status over a day old: my card asks "still home?" (only I see this)
-  savedProfile: Profile | null; // what's in the database (null = none, or not checked yet)
+  savedProfile: SavedProfile | null; // what's in the database (null = none, or not checked yet)
   profileChecked: boolean; // have we looked yet, for whoever is signed in now?
   duration: DurationKey; // remembered so the picker opens on what I chose last time
   letSuiteKnow: boolean;
   updateMyStatus: (update: StatusUpdate) => void;
   extendMyStatus: (until: Date | null) => void; // same status, new end time ("keep going…"); null = until I change
   updateProfile: (update: Profile) => Promise<SaveResult>; // name + colour, from onboarding
+  editProfile: (update: Profile) => Promise<EditResult>; // name + colour, from Settings (optimistic)
+  applyLiveProfile: (row: ProfileRow) => void; // my profile changed somewhere else (live updates)
   statusToast: ReturnType<typeof useToast>['current']; // "couldn't reach den…", drawn by the tabs
   hideStatusToast: () => void;
   applyLiveStatus: (row: LiveStatusRow) => void; // my row changed somewhere else (live updates)
@@ -86,6 +109,12 @@ type MyStatusState = {
 // Whose it is, so a different person signing in never sees it (same idea as `found` below).
 type StatusFound = { userId: string; status: SavedStatus | null };
 type Pending = { userId: string; saveId: number; status: SavedStatus };
+type ProfileFound = { userId: string; profile: SavedProfile | null };
+type PendingProfile = { userId: string; saveId: number; profile: Profile };
+
+// `next`, unless what we already have for this person is newer (a late live echo, say).
+const keepNewestProfile = (prev: ProfileFound | null, userId: string, next: SavedProfile): ProfileFound =>
+  prev?.userId === userId && prev.profile && !isNewerProfile(next, prev.profile) ? prev : { userId, profile: next };
 
 // An "until I change" status never runs out, but after this long my own card checks in.
 const CHECK_IN_AFTER_HOURS = 24;
@@ -100,7 +129,7 @@ const MyStatusContext = createContext<MyStatusState | null>(null);
 
 // Just who I am: no status. (`id` is the stand-in the fake list data uses for "me".)
 export type MyProfileView = Pick<Person, 'id' | 'name' | 'color'>;
-type MyProfileState = Pick<MyStatusState, 'savedProfile' | 'profileChecked' | 'updateProfile'> & {
+type MyProfileState = Pick<MyStatusState, 'savedProfile' | 'profileChecked' | 'updateProfile' | 'editProfile'> & {
   me: MyProfileView;
 };
 const MyProfileContext = createContext<MyProfileState | null>(null);
@@ -112,10 +141,21 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
   // What we found, tagged with whose it is. If someone else is signed in now, it doesn't
   // count: so a new sign-in is "not checked yet" straight away, and never sees the last
   // person's name. (Same idea in Suite.tsx.)
-  const [found, setFound] = useState<{ userId: string; profile: Profile | null } | null>(null);
+  const [found, setFound] = useState<ProfileFound | null>(null);
   const mine = found !== null && found.userId === userId;
   const savedProfile = mine ? found.profile : null;
   const profileChecked = !userId || mine;
+
+  // An edit from the Profile page that's still saving: shown everywhere until it's done.
+  const [pendingProfile, setPendingProfile] = useState<PendingProfile | null>(null);
+  const lastProfileSaveId = useRef(0);
+  const profileQueue = useRef<Promise<unknown>>(Promise.resolve()); // saves wait their turn here
+  const shownProfile: Profile | null = pendingProfile?.userId === userId ? pendingProfile.profile : savedProfile;
+  // The latest `found`, for code that runs after an await (between re-draws).
+  const foundRef = useRef(found);
+  useEffect(() => {
+    foundRef.current = found;
+  });
 
   // ─── My status ───
   const [statusFound, setStatusFound] = useState<StatusFound | null>(null); // last thing the database told us
@@ -135,7 +175,7 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
   // What the app draws for me: my real name and colour once we have them, plus my status.
   const me: Person = {
     ...initialMe,
-    ...(savedProfile ?? {}),
+    ...(shownProfile ? { name: shownProfile.name, color: shownProfile.color } : {}),
     status: myStatus?.key ?? 'home', // ('home' is only a stand-in: check myView.kind for "none")
     note: myView.line,
   };
@@ -208,22 +248,69 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
   const updateProfile = useCallback(
     async ({ name, color }: Profile) => {
       const result = await saveMyProfile({ name, color });
-      if (result.ok && userId) setFound({ userId, profile: { name: name.trim(), color } }); // failed? keep the old one
+      if (result.ok && userId) {
+        const forUser = userId;
+        setFound((prev) => keepNewestProfile(prev, forUser, result.profile)); // failed? keep the old one
+      }
       return result;
     },
     [userId]
   );
 
+  // The Profile page's save: on screen at once, saved in the background, rolled back if it fails.
+  const editProfile = useCallback(
+    async ({ name, color }: Profile): Promise<EditResult> => {
+      if (!userId) return { ok: false, reason: 'signedOut', latest: true, kept: null };
+      const forUser = userId;
+      const next = { name: name.trim(), color };
+      lastProfileSaveId.current += 1;
+      const saveId = lastProfileSaveId.current;
+
+      // 1. On screen right away: the big avatar, my row, Home, the island…
+      setPendingProfile({ userId: forUser, saveId, profile: next });
+
+      // 2. Save, after any save that's already on its way (so they reach the server in order).
+      const run = profileQueue.current
+        .then(() => saveMyProfile(next))
+        .catch((): SaveResult => ({ ok: false, reason: 'unknown' }));
+      profileQueue.current = run;
+      const result = await run;
+
+      // 3. Worked → remember the server's copy. Only the newest edit decides what shows:
+      //    worked → the saved copy shows; failed → back to the last saved one.
+      if (result.ok) setFound((prev) => keepNewestProfile(prev, forUser, result.profile));
+      const latest = lastProfileSaveId.current === saveId;
+      if (latest) setPendingProfile(null);
+      if (result.ok) return { ok: true, latest };
+      const now = foundRef.current;
+      return { ok: false, reason: result.reason, latest, kept: now?.userId === forUser ? now.profile : null };
+    },
+    [userId]
+  );
+
+  // My profile, as it arrived live (changed on another device, or the echo of my own save).
+  const applyLiveProfile = (row: ProfileRow) => {
+    if (!userId || row.id !== userId) return;
+    const forUser = userId;
+    setFound((prev) => keepNewestProfile(prev, forUser, profileFromRow(row)));
+  };
+
+  // Keep the device copy in step with live changes (fetches and saves save their own copy too).
+  useEffect(() => {
+    if (found?.profile) writeCachedProfile(found.userId, found.profile);
+  }, [found]);
+
   // The profile-only box. useMemo keeps it the very same object until the profile
   // really changes, so screens reading it aren't re-drawn by status changes.
   const profileValue = useMemo<MyProfileState>(
     () => ({
-      me: { id: initialMe.id, name: savedProfile?.name ?? initialMe.name, color: savedProfile?.color ?? initialMe.color },
+      me: { id: initialMe.id, name: shownProfile?.name ?? initialMe.name, color: shownProfile?.color ?? initialMe.color },
       savedProfile,
       profileChecked,
       updateProfile,
+      editProfile,
     }),
-    [savedProfile, profileChecked, updateProfile]
+    [shownProfile, savedProfile, profileChecked, updateProfile, editProfile]
   );
 
   // Each time the signed-in person changes (app opens, sign in, sign out):
@@ -237,7 +324,8 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
       if (cached) setFound({ userId, profile: cached }); // good enough to go on
       fetchMyProfile().then((result) => {
         if (!current) return;
-        if (result.ok) setFound({ userId, profile: result.profile });
+        // (Unless an edit saved while this was on its way is newer.)
+        if (result.ok) setFound((prev) => (result.profile ? keepNewestProfile(prev, userId, result.profile) : { userId, profile: null }));
         // Failed (offline)? Keep whatever the copy said. With no copy either, the app
         // asks for a profile, and saving it will say if it's still offline.
         else setFound((prev) => (prev?.userId === userId ? prev : { userId, profile: null }));
@@ -291,6 +379,8 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
           updateMyStatus,
           extendMyStatus,
           updateProfile,
+          editProfile,
+          applyLiveProfile,
           statusToast: toast.current,
           hideStatusToast: toast.hide,
           applyLiveStatus,

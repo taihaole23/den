@@ -51,6 +51,9 @@ export const avatarColors: Record<AvatarColorKey, { bg: string; text: string }> 
 // (Grey isn't offered, but stays for existing people like Alex.)
 export const pickableAvatarColors: AvatarColorKey[] = ['lavender', 'mint', 'pink', 'butter', 'sky', 'peach'];
 
+// All seven, grey last: Settings → Profile offers every one.
+export const allAvatarColors: AvatarColorKey[] = [...pickableAvatarColors, 'grey'];
+
 // ─── Fonts ──────────────────────────────────────────────────────────────────
 // Each weight of Figtree is a separate font file with its own name.
 // On Android, `fontWeight` does NOT pick a weight of a custom font,

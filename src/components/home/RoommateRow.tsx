@@ -13,6 +13,9 @@
 // When their status changes live, nothing snaps: the pill morphs (StatusPill), the line
 // underneath swaps softly (SwapText), and a first-ever pill fades in.
 //
+// No `onPress` = not tappable, but still alive (Settings → Profile's "how your roommates see
+// you" preview, which changes as you type).
+//
 // `still` = a frozen picture of the row: not tappable, nothing animated or measured. Used for
 // the pieces of a row turning to dust (DustAway), which each draw their own copy, so it
 // has to be cheap. `flat` also leaves off the card's shadow: the pieces cut it off anyway,
@@ -85,6 +88,7 @@ export function RoommateRow({ person, view, onPress, still = false, flat = false
   );
 
   if (still) return <View style={[styles.row, !flat && styles.shadow]}>{content}</View>;
+  if (!onPress) return <View style={[styles.row, styles.shadow]}>{content}</View>;
 
   return (
     <PressableScale

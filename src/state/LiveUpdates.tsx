@@ -7,6 +7,8 @@
 //   a list item changed    → ShoppingList.tsx
 //   the owner removed me   → Suite.tsx forgets the suite → Find your suite, with a notice
 //   …or removed someone else → Suite.tsx fetches the members again, so they drop off Home
+//   a profile changed      → Suite.tsx (that roommate's name / colour, everywhere)
+//                            and MyStatus.tsx too, if it's mine (changed on another device)
 //   a spot on the Map moved → RoommateSpots.tsx (their pin moves, or goes grey if they paused)
 //   someone joined or left → fetch the members again (they appear / drop off Home), and the
 //                            suite too (the same signal fires when the invite code changes)
@@ -66,6 +68,11 @@ export function LiveUpdates() {
         recheck();
       },
       onLocation: (row) => latest.current.spots.applyLiveLocation(row),
+      onProfile: (row) => {
+        const now = latest.current;
+        if (row.id === now.userId) now.myStatus.applyLiveProfile(row);
+        now.suite.applyLiveProfile(row);
+      },
       onTrouble: recheck,
       onConnected: () => {
         const now = latest.current;
