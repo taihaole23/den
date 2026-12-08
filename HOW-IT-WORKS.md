@@ -795,5 +795,11 @@ which Expo's bundler doesn't keep. v5 has the worker built in.
   project name, and it refuses names ending in a period ("den."). This tiny plugin gives Gradle `den`
   instead. The name under the app icon is a separate setting and stays "den.".
 - `expo-system-ui` is there so `"userInterfaceStyle": "light"` also works on Android (stays light in dark mode).
+- **The phone map (step 6c): `src/components/map/DenMap.tsx`.** Same job as `DenMap.web.tsx`, different
+  engine: `Map` (with `mapStyle` = our den. muted style), `Camera` (fit everyone at the start, `flyTo` on a
+  tap), and one `Marker` per pin holding the same `MapPin` / `HomePin` views as the browser. Each pin sits in
+  a wider box so its "12m ago" tag isn't cut off; `anchor` + `offset` put the middle of the pin on the spot.
+  Every camera move passes `padding`, so the picker's "middle" matches the browser. Expo picks
+  `DenMap.web.tsx` in the browser and `DenMap.tsx` on the phone, so the screen code didn't change.
 - How den. reaches real users (Play Store, APK link, over-the-air updates) is **not decided yet**.
   Nothing in step 6 locks that in.
