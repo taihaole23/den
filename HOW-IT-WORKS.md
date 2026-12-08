@@ -198,8 +198,9 @@ mostly been testing.
 
 - Save a file → the browser updates on its own (usually).
 - If something looks stale or weird, stop it (`Ctrl+C`) and start again.
-- On a phone: run `npx expo start`, then scan the QR code with the **Expo Go** app.
-  Haptics only work on a real phone, not the browser.
+- On a phone: open the **den.** development build (see section 13, step 6), run `npx expo start`,
+  and pick your PC in den.'s launcher (or scan the QR code). Haptics only work on a real phone.
+  Still want Expo Go? Press `s` in the terminal to switch (the map won't work there).
 
 Checks to run before calling something "done":
 
@@ -778,3 +779,21 @@ title, card and island.
 **Why maplibre-gl v5 and not v6:** v6 loads a separate helper file (its "worker") from next to itself,
 which Expo's bundler doesn't keep. v5 has the worker built in.
 
+
+**On Android (step 6): the development build**
+- The phone map uses `@maplibre/maplibre-react-native`, which has its own **native** (Android) code.
+  Expo Go can't load new native code, so den. gets its own "Expo Go": a **development build**, a real
+  app called den. (`ca.ericzhong.den`) with that code baked in. It still connects to `npx expo start`.
+- **Rebuild only when** you add a library with native code, change `app.json`, or upgrade Expo.
+  Changes to `.ts` / `.tsx` files just reload, same as before.
+- `eas.json` → profile `development`: built in Expo's cloud (EAS), `developmentClient: true`
+  (it opens the dev-server picker), `distribution: internal` + `apk` (an installable file, not for the Play Store).
+- `app.json` plugins: `@maplibre/maplibre-react-native`, and `expo-location` with background location
+  and the foreground service **off** (den. only uses location while it's open). The sentence there is
+  shown by iOS later; Android uses its own standard pop-up.
+- **Why `plugins/withGradleProjectName.js`:** Android's build tool (Gradle) borrows the app's name as its
+  project name, and it refuses names ending in a period ("den."). This tiny plugin gives Gradle `den`
+  instead. The name under the app icon is a separate setting and stays "den.".
+- `expo-system-ui` is there so `"userInterfaceStyle": "light"` also works on Android (stays light in dark mode).
+- How den. reaches real users (Play Store, APK link, over-the-air updates) is **not decided yet**.
+  Nothing in step 6 locks that in.
