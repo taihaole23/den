@@ -1,8 +1,9 @@
 // Onboarding step 0: Welcome. "your suite, in sync."
-// "Continue with email" and "Sign in" go to the email-code sign-in (email.tsx → code.tsx).
+// "Continue with email" goes to the email-code sign-in (email.tsx → code.tsx), for new and
+// returning people alike.
 // Google sign-in isn't real yet: that button still skips straight to the profile step.
 
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -12,7 +13,7 @@ import { FloatingPills } from '../../components/onboarding/FloatingPills';
 import { Wordmark } from '../../components/onboarding/Wordmark';
 import { PressableScale } from '../../components/PressableScale';
 import { useLoopClock } from '../../lib/useLoopClock';
-import { colors, fonts, motion, radius, shadow, space, touchTarget, type } from '../../theme';
+import { colors, fonts, motion, radius, shadow, space, type } from '../../theme';
 
 const SCREEN_PADDING = 20;
 const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
@@ -23,9 +24,8 @@ export default function WelcomeScreen() {
   const clock = useLoopClock(); // drives the floating pills and the wordmark dot
 
   const startWithGoogle = () => router.push('/onboarding/profile'); // fake for now
+  // New or returning, it's the same email code; where you land depends on your account.
   const startWithEmail = () => router.push('/onboarding/email');
-  // Already in a suite: same email code, then straight into the app.
-  const signIn = () => router.push({ pathname: '/onboarding/email', params: { returning: '1' } });
 
   return (
     <ScrollView
@@ -74,19 +74,6 @@ export default function WelcomeScreen() {
           <Mail size={22} color={colors.onPrimary} strokeWidth={2.2} />
           <Text style={styles.buttonText}>Continue with email</Text>
         </PressableScale>
-      </Animated.View>
-
-      <Animated.View entering={enter(260)}>
-        <Pressable
-          onPress={signIn}
-          style={styles.signInRow}
-          accessibilityRole="link"
-          accessibilityLabel="Already in a suite? Sign in"
-        >
-          <Text style={styles.signInText}>
-            Already in a suite? <Text style={styles.signInLink}>Sign in</Text>
-          </Text>
-        </Pressable>
       </Animated.View>
     </ScrollView>
   );
@@ -170,21 +157,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 16,
     color: colors.text,
-  },
-  signInRow: {
-    minHeight: touchTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: space.sm,
-  },
-  signInText: {
-    fontFamily: fonts.medium,
-    fontSize: 15,
-    color: colors.textMuted,
-  },
-  signInLink: {
-    fontFamily: fonts.bold,
-    color: colors.text,
-    textDecorationLine: 'underline',
   },
 });

@@ -2,16 +2,15 @@
 // Type your email, tap Send code, and Supabase emails you a 6-digit code.
 // Then the code screen (code.tsx) takes over.
 //
-// Both "Continue with email" and "Already in a suite? Sign in" come here.
-// `returning=1` means the second one: it only changes the words on this screen. Where
-// you go after the code depends on your account (src/state/startRoute.ts).
+// "Continue with email" on Welcome comes here, for new and returning people alike.
+// Where you go after the code depends on your account (src/state/startRoute.ts).
 
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import * as Haptics from '../../lib/haptics';
 
 import { FOCUS_AFTER_SLIDE_MS } from '../../components/onboarding/CodeBoxes';
@@ -29,7 +28,6 @@ const IDLE_HINT = `We'll email you a ${EMAIL_CODE_LENGTH}-digit code. No passwor
 export default function EmailScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { returning } = useLocalSearchParams<{ returning?: string }>();
   const [email, setEmail] = useState('');
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null); // friendly error, if any
@@ -79,10 +77,8 @@ export default function EmailScreen() {
       <OnboardingHeader />
 
       <Animated.View entering={enter(0)} style={styles.titleBlock}>
-        <Text style={type.title}>{returning ? 'welcome back.' : "what's your email."}</Text>
-        <Text style={styles.subtitle}>
-          {returning ? "Pop in your email and we'll send you a code." : "We'll use it to sign you in."}
-        </Text>
+        <Text style={type.title}>what&apos;s your email.</Text>
+        <Text style={styles.subtitle}>We&apos;ll use it to sign you in.</Text>
       </Animated.View>
 
       <Animated.View entering={enter(60)} style={styles.card}>

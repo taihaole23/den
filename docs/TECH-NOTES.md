@@ -497,6 +497,16 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   up by email link-scanners; and Google on Android needs extra Google Cloud setup.
 - **Revisit if:** email limits keep biting, or Google sign-in is ready.
 
+**One "Continue with email" button, no separate "Sign in" link** (2026-12-08, your decision)
+- **Context:** Welcome had "Continue with email" plus "Already in a suite? Sign in". Both opened the same
+  email screen; "Sign in" only changed its heading to "welcome back.".
+- **Options:** keep both, or keep one.
+- **What mattered:** a simpler first screen; no button that pretends to be different.
+- **Choice:** removed the "Sign in" link (and the `returning` param on `email.tsx`).
+- **Why:** with email codes there's no "sign up" vs "log in": `sendCode` makes the account the first time,
+  and `startRoute` sends you to Profile, Find your suite or Home based on your account, not the button.
+- **Revisit if:** passwords or Google sign-in make the two paths genuinely different.
+
 **Custom SMTP on a subdomain (Resend, `den.ericzhong.ca`)**
 - **Context:** Supabase's built-in sender only mails team members (2/hour), and it locks template editing.
 - **Options:** built-in sender, Resend, Postmark. Main domain or a subdomain.

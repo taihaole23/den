@@ -378,8 +378,9 @@ restart Expo with `npx expo start -c`.
 - **Fresh tokens:** the login token is short-lived. The client quietly swaps it for a new one while
   the app is open, and pauses that when the app goes to the background.
 **Sign-in: email + one-time code (Step 4).**
-- Welcome → "Continue with email" (or "Sign in") → `onboarding/email.tsx` → `onboarding/code.tsx`
-  → wherever you're up to (see "Where the app opens" below).
+- Welcome → "Continue with email" → `onboarding/email.tsx` → `onboarding/code.tsx`
+  → wherever you're up to (see "Where the app opens" below). New and returning people use the
+  same button: there's no separate "Sign in" link, because the code screen already knows where to send you.
 - `src/lib/auth.ts` has the two calls: `sendCode(email)` (Supabase emails a code, and makes the
   account the first time) and `checkCode(email, code)`. They turn Supabase errors into a short
   list of reasons (`wrong`, `tooSoon`, `hourlyLimit`, `offline`...). `src/lib/authCopy.ts` has the
@@ -412,7 +413,7 @@ restart Expo with `npx expo start -c`.
   least half a second so it never just flickers. Saved → success buzz, on to "find your suite".
   Failed → error buzz, a toast above the button, and your name + colour stay exactly as typed.
 - **Already have a profile?** The profile screen is skipped (see "Where the app opens" below).
-  No profile (or no signal to check)? You go to the profile screen, even from "Sign in", because
+  No profile (or no signal to check)? You go to the profile screen, because
   the app needs your name. If you do land on it with a saved profile, it starts filled in.
 - **A copy on the device.** Every time your profile is saved or fetched, a copy goes into AsyncStorage
   (tagged with your account id, see `src/lib/deviceCache.ts`). The app shows that copy first, then
@@ -423,7 +424,7 @@ restart Expo with `npx expo start -c`.
 - **One rule** (`src/state/startRoute.ts`): signed out → Welcome. Signed in, no profile → Profile.
   Profile, no suite → Find your suite. Otherwise → Home. The tabs check it before drawing anything
   and redirect (`<Redirect>` in `src/app/(tabs)/_layout.tsx`). The code screen uses the same rule
-  after you sign in, so "Sign in" and "Continue with email" both land wherever you're up to.
+  after you sign in, so "Continue with email" lands wherever you're up to, new account or not.
 - **Who's signed in** (`src/state/Session.tsx`): listens to Supabase's `onAuthStateChange`, which
   reports every sign-in, sign-out and expired session. Nothing is drawn until it has read the saved
   session (a few milliseconds), so no screen ever has to guess.
