@@ -132,7 +132,7 @@ export function InvitePanel({ suite, members, emptySeats, note, enterDelay = 60,
   );
 }
 
-function MemberAvatar({ person, first }: { person: Pick<Person, 'name' | 'color' | 'emoji'>; first: boolean }) {
+function MemberAvatar({ person, first }: { person: Pick<Person, 'name' | 'color' | 'emoji' | 'photo'>; first: boolean }) {
   return <Avatar person={person} size={SEAT} letterSize={22} style={!first && styles.tucked} accessibilityLabel={person.name} />;
 }
 

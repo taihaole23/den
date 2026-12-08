@@ -128,7 +128,7 @@ const keepNewest = (prev: StatusFound | null, userId: string, next: SavedStatus 
 const MyStatusContext = createContext<MyStatusState | null>(null);
 
 // Just who I am: no status. (`id` is the stand-in the fake list data uses for "me".)
-export type MyProfileView = Pick<Person, 'id' | 'name' | 'color' | 'emoji'>;
+export type MyProfileView = Pick<Person, 'id' | 'name' | 'color' | 'emoji' | 'photo'>;
 type MyProfileState = Pick<MyStatusState, 'savedProfile' | 'profileChecked' | 'updateProfile' | 'editProfile'> & {
   me: MyProfileView;
 };
@@ -175,7 +175,9 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
   // What the app draws for me: my real name and colour once we have them, plus my status.
   const me: Person = {
     ...initialMe,
-    ...(shownProfile ? { name: shownProfile.name, color: shownProfile.color, emoji: shownProfile.emoji } : {}),
+    ...(shownProfile
+      ? { name: shownProfile.name, color: shownProfile.color, emoji: shownProfile.emoji, photo: shownProfile.photo }
+      : {}),
     status: myStatus?.key ?? 'home', // ('home' is only a stand-in: check myView.kind for "none")
     note: myView.line,
   };
@@ -246,8 +248,8 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
   }, [statusFound]);
 
   const updateProfile = useCallback(
-    async ({ name, color, emoji }: ProfileUpdate) => {
-      const result = await saveMyProfile({ name, color, emoji });
+    async ({ name, color, emoji, photo }: ProfileUpdate) => {
+      const result = await saveMyProfile({ name, color, emoji, photo });
       if (result.ok && userId) {
         const forUser = userId;
         setFound((prev) => keepNewestProfile(prev, forUser, result.profile)); // failed? keep the old one
@@ -259,10 +261,10 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
 
   // The Profile page's save: on screen at once, saved in the background, rolled back if it fails.
   const editProfile = useCallback(
-    async ({ name, color, emoji }: Profile): Promise<EditResult> => {
+    async ({ name, color, emoji, photo }: Profile): Promise<EditResult> => {
       if (!userId) return { ok: false, reason: 'signedOut', latest: true, kept: null };
       const forUser = userId;
-      const next = { name: name.trim(), color, emoji };
+      const next = { name: name.trim(), color, emoji, photo };
       lastProfileSaveId.current += 1;
       const saveId = lastProfileSaveId.current;
 
@@ -309,6 +311,7 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
         name: shownProfile?.name ?? initialMe.name,
         color: shownProfile?.color ?? initialMe.color,
         emoji: shownProfile?.emoji ?? null,
+        photo: shownProfile?.photo ?? null,
       },
       savedProfile,
       profileChecked,

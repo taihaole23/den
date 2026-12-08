@@ -13,6 +13,7 @@ export type Person = {
   name: string;
   color: AvatarColorKey; // profile colour picked during onboarding
   emoji?: string | null; // avatar emoji (Settings → Profile); none = their initial
+  photo?: string | null; // their photo's path in Storage (beats the emoji); none = no photo
   status: StatusKey;
   note: string; // short line under the name, e.g. "until 9:00 am"
 };

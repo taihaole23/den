@@ -17,10 +17,10 @@ Tick things off as you go (`- [x]`).
 - [x] Dev tools: network error toggle, expire-status button
 
 ## 🔜 Next (in order)
-- [ ] Profile page (Settings → Profile), in 4 phases: name + colour (built) · delete account · change email · photos (photo / emoji / initial: steps 1–2 of 4 built; step 2 needs `0014_avatar_emoji.sql` + `0015_unblock_emoji.sql` run + tested)
+- [ ] Profile page (Settings → Profile), in 4 phases: name + colour (built) · delete account · change email · photos (photo / emoji / initial: all 4 steps built; step 4 photos test on the web now, camera + phone cache with the next development build)
 - [ ] Settings rebuilt to the design (built: run `0013_rename_suite.sql`, then test) · help section + push notifications later
 - [ ] Owner buttons: Remove member (roommate screen) and New code (invite screen)
-- [ ] Development build: den. installed as its own app on your phone
+- [ ] Development build: den. installed as its own app on your phone (new build needed for: expo-image, expo-image-picker, expo-image-manipulator)
 - [ ] Push notifications (opt-in pings, e.g. "Jordan's asleep")
 - [ ] Get your real roommates using it for a week; note what annoys you
 - [ ] README with screenshots / GIF, tech stack, and a security section

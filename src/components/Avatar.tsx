@@ -1,7 +1,11 @@
 // One person's little round avatar, used everywhere in the app:
-//   (🦊) their avatar emoji on their colour, if they picked one (Settings → Profile)
+//   (📷) their photo, if they have one (Settings → Profile)
+//   (🦊) otherwise their avatar emoji on their colour, if they picked one
 //   (J)  otherwise their first letter, in their colour.
-// A later step teaches it photos, so every screen gets them at once.
+//
+// A photo is drawn ON TOP of the emoji / letter and fades in once it has loaded, so there's
+// never an empty circle: while it loads (or if it can't, say offline on the web) you see the
+// emoji or letter underneath. How a photo's path becomes a picture: src/lib/photoLinks.ts.
 //
 // It only draws the circle. Anything around it (measuring it for the roommate
 // page's flight, a selected ring, a corner dot, a "cut out" border) stays with
@@ -14,6 +18,9 @@ import type { ComponentProps } from 'react';
 import { StyleSheet } from 'react-native';
 import type { StyleProp, TextStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { Image } from 'expo-image';
+
+import { usePhotoUri } from '../lib/photoLinks';
 
 import { avatarColors, colors, fonts, radius } from '../theme';
 import type { AvatarColorKey } from '../theme';
@@ -22,7 +29,10 @@ export type AvatarPerson = {
   name: string;
   color: AvatarColorKey;
   emoji?: string | null; // null / missing = their initial
+  photo?: string | null; // their photo's path in Storage; null / missing = no photo
 };
+
+const PHOTO_FADE_MS = 150;
 
 // How big an emoji is drawn, compared with the circle. Bigger than a letter (40%):
 // an emoji has empty space around its picture, a letter doesn't.
@@ -46,6 +56,7 @@ export function initialOf(name: string) {
 
 export function Avatar({ person, size, letterSize, muted = false, style, letterStyle, accessibilityLabel }: Props) {
   const tone = muted ? { bg: colors.subtleFill, text: colors.textMuted } : avatarColors[person.color];
+  const photoUri = usePhotoUri(person.photo);
 
   return (
     <Animated.View
@@ -65,6 +76,14 @@ export function Avatar({ person, size, letterSize, muted = false, style, letterS
           {initialOf(person.name)}
         </Animated.Text>
       )}
+      {photoUri && person.photo && (
+        <Image
+          source={{ uri: photoUri, cacheKey: person.photo }} // saved on the phone by path, not by link
+          style={[StyleSheet.absoluteFill, muted && styles.mutedPhoto]}
+          transition={PHOTO_FADE_MS}
+          accessible={false}
+        />
+      )}
     </Animated.View>
   );
 }
@@ -74,12 +93,15 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden', // photos (later) get clipped to the circle
+    overflow: 'hidden', // photos get clipped to the circle
   },
   letter: {
     fontFamily: fonts.extraBold,
   },
   emoji: {
     textAlign: 'center', // no font of ours: the phone's own emoji font draws it
+  },
+  mutedPhoto: {
+    opacity: 0.45, // someone not sharing on the map: their photo, faded
   },
 });

@@ -1,8 +1,13 @@
 // Settings → Profile: "you." (design/Settings — your profile@2x.png)
 //
-//   - Big avatar: your emoji or initial in your colour (the same one onboarding uses). It and
-//     its camera badge open "your avatar." (src/components/profile/AvatarSheet.tsx): pick an
-//     emoji, or go back to your initial. It saves straight away, like a colour.
+//   - Big avatar: your photo, emoji or initial in your colour (the same one onboarding uses).
+//     It and its camera badge open "your avatar." (src/components/profile/AvatarSheet.tsx):
+//     take or choose a photo, pick an emoji, or go back to your initial. It saves straight
+//     away, like a colour.
+//   - A photo: picked → made a clean 512 × 512 JPEG with no location in it → shown at once
+//     (from the phone's copy) while it uploads → saved as your photo → your old photo's file
+//     is deleted. One photo at a time: the badge shows a spinner until it's done.
+//     (choosePhoto below; the parts are in src/lib/avatarPhoto.ts.)
 //   - "how your roommates see you": your row exactly as it looks on their Home, with your
 //     real status. It changes as you type or pick a colour.
 //   - Name: tap it and type. It saves by itself a moment after you stop typing, or when you
@@ -20,7 +25,7 @@
 // grey background, which fades in and out, so Settings underneath never has to re-draw.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, BackHandler, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
@@ -37,8 +42,11 @@ import { SaveIndicator } from '../components/profile/SaveIndicator';
 import type { SheetHandle } from '../components/Sheet';
 import type { SaveState } from '../components/profile/SaveIndicator';
 import { Toast, useToast } from '../components/Toast';
+import { deletePhotoFile, newPhotoPath, pickPhoto, preparePhoto, tidyMyPhotos, uploadMyPhoto } from '../lib/avatarPhoto';
+import type { PhotoProblem } from '../lib/avatarPhoto';
+import { primePhoto } from '../lib/photoLinks';
 import type { Profile } from '../lib/profile';
-import { editCopy } from '../lib/profileCopy';
+import { editCopy, photoCopy } from '../lib/profileCopy';
 import { useMyStatus } from '../state/MyStatus';
 import { useSession } from '../state/Session';
 import { allAvatarColors, colors, fonts, motion, radius, shadow, space, type } from '../theme';
@@ -72,32 +80,34 @@ function ProfilePage({ userId }: { userId: string }) {
   const draftRef = useRef(draft);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shownName = draft?.trim() || me.name; // what the avatar and preview show
-  // The latest name, colour and emoji on screen, for saves that start later (after a typing pause).
-  const latest = useRef<Profile>({ name: me.name, color: me.color, emoji: me.emoji ?? null });
+  // The latest name, colour, emoji and photo on screen, for saves that start later (after a typing pause).
+  const latest = useRef<Profile>({ name: me.name, color: me.color, emoji: me.emoji ?? null, photo: me.photo ?? null });
   useEffect(() => {
     draftRef.current = draft;
-    latest.current = { name: me.name, color: me.color, emoji: me.emoji ?? null };
+    latest.current = { name: me.name, color: me.color, emoji: me.emoji ?? null, photo: me.photo ?? null };
   });
 
   // ─── Saving ───
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveCount, setSaveCount] = useState(0);
 
+  // Hands back whether it saved (the photo code needs to know which file to delete).
   const save = useCallback(
     async (next: Profile, what: 'name' | 'colour' | 'avatar') => {
       setSaveState('saving');
       setSaveCount((n) => n + 1);
       const result = await editProfile(next);
-      if (!result.latest) return; // a newer change is saving: that one gets the say
+      if (!result.latest) return result.ok; // a newer change is saving: that one gets the say
       if (result.ok) {
         setSaveState('saved');
-        return;
+        return true;
       }
       setSaveState('idle');
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       toast.show(editCopy.failed(result.reason, what, result.kept));
       // The name went back to the old one: if the box still has the one that failed, show the old one too.
       if (what === 'name' && draftRef.current?.trim() === next.name) setDraft(null);
+      return false;
     },
     [editProfile, toast]
   );
@@ -135,12 +145,82 @@ function ProfilePage({ userId }: { userId: string }) {
   const [picking, setPicking] = useState(false);
   const avatarSheet = useRef<SheetHandle>(null);
 
-  const pickEmoji = (emoji: string | null) => {
-    // Same as a colour: a name still waiting to save goes along with it.
+  // The name, as it should be saved along with an avatar change: a name still waiting to save
+  // goes along with it (same as a colour).
+  const nameToSave = () => {
     const typed = draftRef.current?.trim();
     if (typingTimer.current) clearTimeout(typingTimer.current);
     typingTimer.current = null;
-    save({ ...latest.current, name: typed || latest.current.name, emoji }, 'avatar');
+    return typed || latest.current.name;
+  };
+
+  // An emoji (or null = my initial). A photo beats an emoji, so this takes the photo away too,
+  // and once that's saved, its file is deleted.
+  const pickEmoji = async (emoji: string | null) => {
+    const oldPhoto = latest.current.photo;
+    const saved = await save({ ...latest.current, name: nameToSave(), emoji, photo: null }, 'avatar');
+    if (saved && oldPhoto) deletePhotoFile(oldPhoto);
+  };
+
+  // ─── A photo ───
+  const [photoBusy, setPhotoBusy] = useState(false); // one photo at a time
+  const photoBusyRef = useRef(false);
+  const [uploading, setUploading] = useState<string | null>(null); // the new photo's path, shown while it uploads
+  const shownPhoto = uploading ?? me.photo ?? null;
+
+  const photoFailed = (reason: PhotoProblem | 'pickFailed') => {
+    setSaveState('idle');
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+    toast.show(photoCopy[reason]);
+  };
+
+  const choosePhoto = async (from: 'camera' | 'library') => {
+    if (photoBusyRef.current) return;
+    photoBusyRef.current = true;
+    try {
+      // 1. The camera or the photo picker. Backing out is fine: nothing happens.
+      const picked = await pickPhoto(from);
+      if (!picked.ok) {
+        if (picked.reason !== 'cancelled') photoFailed(picked.reason === 'denied' ? 'denied' : 'pickFailed');
+        return;
+      }
+      setPhotoBusy(true);
+      setSaveState('saving');
+      setSaveCount((n) => n + 1);
+
+      // 2. A clean 512 × 512 JPEG, checked for location data.
+      const prepared = await preparePhoto(picked.uri);
+      if (!prepared.ok) return photoFailed(prepared.reason);
+
+      // 3. On screen right away, from the phone's own copy, while it uploads.
+      const path = newPhotoPath(userId);
+      primePhoto(path, prepared.photo.previewUri);
+      setUploading(path);
+
+      // 4. Upload. Folder full (old files a failed delete left behind)? Clear them out, try once more.
+      let upload = await uploadMyPhoto(path, prepared.photo);
+      if (!upload.ok && upload.reason === 'full' && (await tidyMyPhotos(userId, latest.current.photo))) {
+        upload = await uploadMyPhoto(path, prepared.photo);
+      }
+      if (!upload.ok) {
+        setUploading(null);
+        return photoFailed(upload.reason);
+      }
+
+      // 5. Save it as my photo (shows everywhere at once, rolls back if it fails, like an emoji).
+      const oldPhoto = latest.current.photo;
+      const saving = save({ ...latest.current, name: nameToSave(), photo: path }, 'avatar');
+      setUploading(null); // the save's own "on screen right away" has taken over
+      // 6. Tidy up: saved → the old photo's file goes. Not saved → the new one does.
+      if (await saving) {
+        if (oldPhoto) deletePhotoFile(oldPhoto);
+      } else {
+        deletePhotoFile(path);
+      }
+    } finally {
+      photoBusyRef.current = false;
+      setPhotoBusy(false);
+    }
   };
 
   // Leaving with a name still waiting to save: save it on the way out (only when the page
@@ -214,19 +294,28 @@ function ProfilePage({ userId }: { userId: string }) {
           <Animated.View entering={enter(60)} style={styles.avatarBlock}>
             <PressableScale
               onPress={() => setPicking(true)}
+              disabled={photoBusy}
               accessibilityRole="button"
-              accessibilityLabel="Change your avatar"
+              accessibilityLabel={photoBusy ? 'Uploading your photo' : 'Change your avatar'}
+              accessibilityState={{ busy: photoBusy }}
             >
-              <ProfileAvatar name={shownName} color={me.color} emoji={me.emoji} />
+              <ProfileAvatar name={shownName} color={me.color} emoji={me.emoji} photo={shownPhoto} />
               <View style={styles.badge}>
-                <Camera size={20} color={colors.card} strokeWidth={2.2} />
+                {photoBusy ? (
+                  <ActivityIndicator size="small" color={colors.card} />
+                ) : (
+                  <Camera size={20} color={colors.card} strokeWidth={2.2} />
+                )}
               </View>
             </PressableScale>
           </Animated.View>
 
           <Animated.View entering={enter(120)} style={styles.section}>
             <Text style={styles.sectionLabel}>how your roommates see you</Text>
-            <RoommateRow person={{ id: userId, name: shownName, color: me.color, emoji: me.emoji }} view={myView} />
+            <RoommateRow
+              person={{ id: userId, name: shownName, color: me.color, emoji: me.emoji, photo: shownPhoto }}
+              view={myView}
+            />
           </Animated.View>
 
           <Animated.View entering={enter(180)} style={styles.card}>
@@ -268,8 +357,9 @@ function ProfilePage({ userId }: { userId: string }) {
         <View style={StyleSheet.absoluteFill}>
           <AvatarSheet
             ref={avatarSheet}
-            person={{ name: shownName, color: me.color, emoji: me.emoji }}
+            person={{ name: shownName, color: me.color, emoji: me.emoji, photo: shownPhoto }}
             onPick={pickEmoji}
+            onPhoto={choosePhoto}
             onClosed={() => setPicking(false)}
           />
         </View>

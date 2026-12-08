@@ -86,6 +86,7 @@ export default function MapScreen() {
       name: me.name,
       color: me.color,
       emoji: me.emoji,
+      photo: me.photo,
       status: myStatus,
       isMe: true,
       sharing: location.sharing,
@@ -104,6 +105,7 @@ export default function MapScreen() {
           name: member.name,
           color: member.color,
           emoji: member.emoji,
+          photo: member.photo,
           status: view.kind === 'current' ? view.key : null, // no status, or it ran out: no colour
           sharing: !!spot?.at,
           at: spot?.at ?? undefined,
@@ -111,7 +113,7 @@ export default function MapScreen() {
         };
       });
     return [meOnMap, ...roommates];
-  }, [me.name, me.color, me.emoji, myStatus, location.sharing, location.spot, members, userId, spots, now]);
+  }, [me.name, me.color, me.emoji, me.photo, myStatus, location.sharing, location.spot, members, userId, spots, now]);
 
   // Work out each person's pin: where it goes, how fresh it is, and its little tag.
   const pins = useMemo(() => {

@@ -17,6 +17,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { clearDeviceCache } from '../lib/deviceCache';
+import { forgetPhotoLinks } from '../lib/photoLinks';
 import { supabase } from '../lib/supabase';
 
 type SessionState = {
@@ -52,7 +53,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setReady(true);
 
       const ended = event === 'SIGNED_OUT' || (event === 'INITIAL_SESSION' && !session);
-      if (ended) clearDeviceCache(); // not awaited: it doesn't need to hold anything up
+      if (ended) {
+        clearDeviceCache(); // not awaited: it doesn't need to hold anything up
+        forgetPhotoLinks(); // photo links made for the last person's suite
+      }
     });
     return () => data.subscription.unsubscribe();
   }, []);

@@ -57,6 +57,9 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `expo-clipboard` | ~58.0.4 | Copies the invite code/link. | |
 | `expo-crypto` | ~58.0.9 | `randomUUID()`: the phone makes a new list item's id itself (`src/lib/list.ts`). | So an optimistic row keeps the same id after it's saved. |
 | `expo-location` | ~58.0.24 | Asks for location permission and follows you while den. is open (`src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts`). | Foreground only for now (section 7). |
+| `expo-image-picker` | ~58.0.10 | Opens the camera or the photo picker for a profile photo, with Android's square crop screen (`src/lib/avatarPhoto.ts`). Its `app.json` plugin sets the camera question's text and blocks the microphone permission (we never record). | Expo's standard picker. On the web it opens a file picker. Native code: needs a new development build. |
+| `expo-image-manipulator` | ~58.0.16 | Crops, shrinks and re-saves a photo as a new JPEG (`ImageManipulator.manipulate(...).renderAsync()` → `saveAsync`). Re-saving is what drops the location data. | Expo's standard one; works on the web too (draws on a `<canvas>`). Native code. |
+| `expo-image` | ~58.0.19 | Shows photos (`Avatar.tsx`, `ProfileAvatar.tsx`). Its `cacheKey` saves a picture on the phone's disk under a name we choose (the file's path), with a fade-in (`transition`). | React Native's own `<Image>` can only cache by link, and our links change every hour. Native code. |
 
 ### Dev tools
 | Tool | Version | What it does |
@@ -67,6 +70,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `plugins/withGradleProjectName.js` | ours | A small config plugin. Android's build tool (Gradle) rejects the project name "den." (trailing period), so the plugin gives Gradle `den` instead. The app name under the icon stays "den.". |
 | `design/map-style/make_den_style.py` | ours | Builds the "den. muted" map style from OpenFreeMap's Positron. |
 | `scripts/make-avatar-emoji.mjs` | ours | Builds the avatar emoji list from Unicode's `emoji-test.txt` (downloaded by hand from unicode.org): the app's copy, plus SQL rows for a migration. |
+| `scripts/test-photo-metadata.mts` | ours | Tests the "no location in photos" check (14 tests), or checks one real file: `node scripts/test-photo-metadata.mts photo.jpg`. Node runs TypeScript directly, so `tsconfig.json` now has `allowImportingTsExtensions` (lets it import `jpegMetadata.ts` by its real name). |
 
 ### Supporting packages (installed, but our code doesn't import them)
 These are in `package.json` because Expo or expo-router needs them. I checked expo-router's `peerDependencies`.
@@ -102,6 +106,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | Reduce motion | Animations follow the phone's accessibility setting | Reanimated's default (`ReduceMotion.System`) + `useReducedMotion()` in a few files | Library over a device API |
 | Android settings intent | Settings → Motion opens the phone's accessibility settings | `Linking.sendIntent('android.settings.ACCESSIBILITY_SETTINGS')` in `settings.tsx` (Android only) | Built into React Native |
 | Crypto | Random ids for new list items | `expo-crypto` in `src/lib/list.ts` | Library |
+| Camera / photo picker | Taking or choosing a profile photo | `expo-image-picker` in `src/lib/avatarPhoto.ts` | Library over a device API |
 | Location | Your spot on the Map, foreground only | `expo-location` in `src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts` | Library over a device API |
 | AppState | Knows when den. goes to the background: pauses token refresh, restarts the live channel, stops location | `src/lib/supabase.ts`, `src/lib/realtime.ts`, `src/state/MyLocation.tsx` | Built into React Native |
 | Screen reader check | Hold-to-confirm swaps to tap-twice for screen readers (phones only) | `HoldToConfirmRow.tsx` / `ConfirmRow.tsx` | Built into React Native |
@@ -138,7 +143,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 - **Key techniques:** optimistic update + rollback, a save queue, server timestamps, caching (`den.myProfile`)
   so a placeholder name never flashes.
 
-### Profile pictures: photo, emoji or initial (Profile phase 4, in progress)
+### Profile pictures: photo, emoji or initial (Profile phase 4)
 Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initial. The initial is always the fallback.
 1. ✅ **One shared `Avatar`** (`src/components/Avatar.tsx`). Every small avatar circle (Home rows, my status
    card, roommate page + its flying copy, Settings, Invite, Map row/pin/card) now draws through it, so
@@ -181,8 +186,33 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
      Nobody can overwrite or move a file (no UPDATE rule). Nothing for signed-out people.
    - **Which file is my photo:** `profiles.avatar_path` (null = no photo). The database checks it points
      inside *your own* folder. It reaches roommates live through 0012, like the emoji does.
-4. Taking/choosing a photo: square crop, shrink, **location (EXIF/GPS) data stripped** and tested,
-   cached on the device by file path, live for roommates.
+4. ✅ **Photos** (built 2026-12-08; no migration, it uses 0016). Works on the web now; the camera, crop
+   screen and disk cache need the next development build.
+   - **Picking** (`pickPhoto`, `src/lib/avatarPhoto.ts`): "Take a photo" / "Choose a photo" in
+     `AvatarSheet.tsx`. Camera asks for permission first. The picker opens straight from the tap (a browser
+     only opens a file picker during a tap), while the sheet slides away. Android: square crop screen.
+   - **Cleaning** (`preparePhoto`): load (shrunk to ≤ 2048 px while loading, to save memory) → cut the
+     middle square → resize to 512 × 512 → save as a new JPEG at quality 0.8 (≈ 50 KB) → **check** it with
+     `findPhotoMetadata()` (`src/lib/jpegMetadata.ts`), which walks the JPEG's blocks and lists any EXIF,
+     XMP, IPTC or comment block. Anything found → not uploaded. Over 1 MB → not uploaded.
+   - **Uploading** (`profile.tsx` → `choosePhoto`): a new path `<my id>/<random uuid>.jpg` → `primePhoto()`
+     so it shows at once from a `data:` link of the new JPEG → `storage.upload` (no overwriting) → saved as
+     `avatar_path` through the usual `editProfile` (optimistic + rollback) → the **previous** file is deleted.
+     Save failed → the new file is deleted instead. Folder full (old files a failed delete left behind) →
+     `tidyMyPhotos()` deletes everything but the current photo, then one more try. One photo at a time:
+     the badge shows a spinner and the avatar can't be tapped until it's done.
+   - **Emoji / initial:** saves `avatar_path: null` too (a photo would cover the emoji), then deletes the file.
+   - **Showing** (`usePhotoUri`, `src/lib/photoLinks.ts`): path → signed link (1 hour) from
+     `createSignedUrls`. Paths asked for within 30 ms go in one request (Home with 6 roommates = 1 request).
+     Links are kept in memory until 5 minutes before they run out, and forgotten on sign-out.
+     `Avatar` / `ProfileAvatar` draw the photo *over* the emoji or letter with a 150–200 ms fade.
+   - **Device cache:** expo-image `cacheKey` = the path, so a phone downloads each photo once. No link
+     (offline)? `Image.getCachePathAsync(path)` shows the saved file. ⚠️ Not tried on a phone yet.
+   - **Data:** `avatar_path` is read with the profile (`profile.ts`, `members.ts`), cached with it, and
+     copied by `applyLiveProfile` (both providers), so roommates see a new photo live.
+   - **Checked in the browser** (fake backend, 2026-12-08): a 1600 × 1000 photo with an EXIF/GPS block
+     uploaded as a 512 × 512, 6.7 KB JPEG with no metadata; second photo deleted the first file; "Use my
+     initial" saved `avatar_path: null` and deleted the second; Home signed a roommate's photo in one request.
 
 ### Suites and invites
 1. Start one: `name-suite.tsx` → `createSuite()` → RPC `create_suite(name)`. It makes the suite, a random
@@ -473,10 +503,15 @@ Findings 6, 9 (items only), 10 and 14 above. Plus:
   for itself what's okay. A roommate who keeps it up is handled like any other people problem.
 - A suitemate could upload an inappropriate profile photo. There's no automatic check; it's handled by the
   owner removing them (`remove_member`). Only their own suitemates can ever see it.
-- A link to a photo that was already made keeps working until it expires, even after someone leaves the
-  suite (Storage checks the rules when it *makes* the link). Step 4 keeps links short-lived.
+- A link to a photo that was already made keeps working until it expires (1 hour), even after someone
+  leaves the suite (Storage checks the rules when it *makes* the link).
 - The bucket's size and type limits are checked by Storage at upload, so `rls_check.sql` can only check the
-  bucket is *set up* with them. A real too-big upload gets tried in step 4.
+  bucket is *set up* with them. The app never sends a file over 1 MB or not a JPEG, so they're a backstop
+  for someone calling Storage directly. ⚠️ Not tried against the real bucket.
+- The metadata check runs in the app. Someone calling Storage directly with their own code could upload
+  a photo that still has its location in it, but only of themselves, and only their suitemates could see it.
+- Photos are always deleted *after* the new one is saved. If that delete fails, the old file stays in your
+  folder until the next "folder full" tidy-up.
 
 These are OK while den. is a few suites of people who know each other. Revisit before strangers can sign up.
 
@@ -494,6 +529,9 @@ These are OK while den. is a few suites of people who know each other. Revisit b
 | `search_path = ''` | Makes a function use full names, so nobody can trick it with a look-alike table. | Every function we write. |
 | **RPC** | Calling a database function by name over the API. | `supabase.rpc('join_suite', …)`. |
 | **Publishable vs secret key** ★ | Publishable = public, RLS applies. Secret = skips RLS, server only. | Only the publishable key is in the app. |
+| **Signed URL** ★ | A link with a secret token that works for a set time, made only if the rules allow it. | Profile photos (1 hour), `src/lib/photoLinks.ts`. |
+| **EXIF / metadata** | Hidden info inside a photo file: camera, time and often GPS location. | Stripped (re-saved) and then checked before upload, `src/lib/jpegMetadata.ts`. |
+| **Cache key** | The name a cached thing is saved under. Choosing it yourself lets a changing link hit the same saved copy. | expo-image `cacheKey` = the photo's path. |
 | **Foreign key** ★ | A column whose value must exist as a row in another table, or be empty. The database refuses anything else (error 23503). | `profiles.avatar_emoji` → `private.avatar_emojis`. |
 | **Race condition** ★ | Two things happen at about the same time and the result depends on which finishes first. | Status saves (`lastSaveId`), late echoes, two people joining as #8. |
 | **Row lock** (`for update`) | Makes others wait for a row until your transaction finishes. | `join_suite` (cap of 8, guess count), list cap. |
@@ -819,8 +857,14 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 **Strip location data (EXIF/GPS) from photos** (2026-12-08, your requirement)
 - **Context:** phone photos can carry where they were taken. A dorm photo's GPS = your room.
 - **Choice:** strip it before upload, and add a check/test that proves an uploaded photo has none.
-- **How:** decided in step 4, after checking the image library's docs. ⚠️ Not confirmed yet whether
-  re-saving the image removes EXIF by itself.
+- **How (step 4):** re-save the picture as a brand-new 512 × 512 JPEG (`expo-image-manipulator`): only the
+  pixels go in. Then *check* the bytes about to be uploaded (`findPhotoMetadata`) and refuse if any EXIF,
+  XMP, IPTC or comment block is left. **Why both:** the library's docs don't promise it drops EXIF on
+  every platform, so instead of trusting it we prove it, for the exact file that gets uploaded.
+- **Checked:** on the web, a photo with an EXIF/GPS block came out clean. ⚠️ Not yet on Android (next
+  development build), but if Android ever kept EXIF, the check would refuse the upload rather than leak it.
+- **Tests:** `node scripts/test-photo-metadata.mts` (synthetic JPEGs: clean, EXIF+GPS, XMP, IPTC, comment,
+  padding, cut-off files, a PNG). Pass a file path to check a real photo.
 
 **Fixed emoji list, checked by the database** (2026-12-08)
 - **Options:** any text in `avatar_emoji` with a length cap, or only emoji from our list.
@@ -900,12 +944,38 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   cache entry. Not allowing overwrites also means one less rule to get wrong. Cost: the app must delete the
   old file after switching (step 4).
 
+**Photo size: 512 × 512, JPEG quality 0.8** (2026-12-08)
+- **Why:** the biggest avatar is 120 points, about 360 pixels on a sharp phone screen, so 512 is crisp with
+  room to spare. Around 50 KB a photo: fast on dorm Wi-Fi, and far under the 1 MB limit.
+- **Revisit if:** photos ever get shown bigger (a full-screen view).
+
+**Signed links last 1 hour, signed in batches** (2026-12-08)
+- **Options:** minutes (tighter, but the web re-downloads every time a link changes), 1 hour, or days.
+- **Choice:** 1 hour, kept in memory until 5 minutes before it runs out; paths asked for together are signed
+  in one request. **Why:** someone who leaves can only use an old link for up to an hour (they'd already
+  seen the photo anyway), and an hour covers a normal session. On a phone the link barely matters: the
+  picture is cached by path.
+- **Revisit if:** someone wants removal to cut off photos faster.
+
+**Show the new photo before it's uploaded** (2026-12-08)
+- **Options:** a spinner until the upload is done, or show the phone's own copy at once.
+- **Choice:** at once (a `data:` link of the cleaned JPEG, `primePhoto`), with a spinner on the badge.
+  `avatar_path` is only saved *after* the upload works, so roommates never get a path to a missing file.
+- **Why:** "no dead screens" (the design rules), same feel as an emoji.
+
+**One photo at a time, delete only the previous file** (2026-12-08)
+- **Problem:** "delete every file except my new one" breaks if two uploads overlap: the first one's tidy-up
+  deletes the second one's file.
+- **Choice:** the avatar can't be tapped while a photo uploads, and after a save only *the photo it replaced*
+  is deleted. A sweep of the whole folder only happens when an upload is refused for being full.
+
 **At most 3 files in your photo folder** (2026-12-08)
 - **Context:** without a limit, one account could upload thousands of 1 MB files and use up the project's
   storage (same worry as the 500-item list cap, finding 3).
 - **Choice:** upload is refused while you already have 3 files. 3 = the old photo + the new one + one spare
   in case a delete fails.
-- **Revisit if:** a failed delete ever leaves someone stuck at 3 (the app could then clean up old files first).
+- **Step 4:** the app now does clean up first: an upload refused for being full deletes everything but your
+  current photo (`tidyMyPhotos`) and tries once more.
 
 **Which photo is mine: a column on `profiles`** (2026-12-08)
 - **Options:** look at whatever file is in the person's folder, or save its path in `profiles.avatar_path`.

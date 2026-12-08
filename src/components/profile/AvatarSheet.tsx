@@ -3,7 +3,9 @@
 //   - A search box: type "happy", "pizza", "lol"… (searchAvatarEmoji in src/lib/avatarEmoji.ts
 //     looks in each emoji's name and Unicode's everyday words for it). While you search, the
 //     grid shows only the matches, and the rows below are tucked away.
-//   - "Use my initial": back to your first letter (no emoji).
+//   - "Take a photo" / "Choose a photo": hands over to the Profile page (onPhoto), which opens
+//     the camera or photo picker and uploads the result (src/lib/avatarPhoto.ts).
+//   - "Use my initial": back to your first letter (no emoji, no photo).
 //   - A row of category buttons (😀 👋 🐻 …) that jump the grid to that group.
 //   - Every avatar emoji (src/lib/avatarEmojiList.ts, about 1,100), in groups.
 //     Yours is on your colour, so you can see how it'll look.
@@ -13,7 +15,8 @@
 //
 // Tapping one hands it to the Profile page (onPick), which saves it the usual way (shows at
 // once, rolls back if the save fails), and the sheet slides away so you see the big avatar
-// pop into its new look. Step 4 adds "take a photo" and "choose a photo" here too.
+// pop into its new look. A photo beats an emoji, so picking an emoji (or your initial)
+// also takes your photo away.
 //
 // The grid is a FlatList: it only draws the rows near the screen, so 1,100 emoji open as
 // fast as 50. It scrolls through the sheet's own scroll view, so dragging down from the top
@@ -24,7 +27,7 @@ import type { Ref } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import type { GestureResponderEvent, TextStyle } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
-import { Check, Search, X } from 'lucide-react-native';
+import { Camera, Check, ImageIcon, Search, X } from 'lucide-react-native';
 
 import { Avatar } from '../Avatar';
 import type { AvatarPerson } from '../Avatar';
@@ -86,12 +89,13 @@ const JUMPS = AVATAR_EMOJI_GROUPS.map((g) => ({ title: g.title, emoji: JUMP_EMOJ
 
 type Props = {
   ref?: Ref<SheetHandle>;
-  person: AvatarPerson; // me, as I look now (name, colour, current emoji)
-  onPick: (emoji: string | null) => void; // null = "Use my initial"
+  person: AvatarPerson; // me, as I look now (name, colour, current emoji and photo)
+  onPick: (emoji: string | null) => void; // null = "Use my initial". Either way, no photo.
+  onPhoto: (from: 'camera' | 'library') => void;
   onClosed: () => void;
 };
 
-export function AvatarSheet({ ref, person, onPick, onClosed }: Props) {
+export function AvatarSheet({ ref, person, onPick, onPhoto, onClosed }: Props) {
   const sheet = useRef<SheetHandle>(null);
   const list = useRef<FlatList<Line>>(null);
   const { width } = useWindowDimensions();
@@ -119,8 +123,16 @@ export function AvatarSheet({ ref, person, onPick, onClosed }: Props) {
     list.current?.scrollToOffset({ offset: 0, animated: false });
   }, [query]);
 
+  const hasPhoto = !!person.photo;
   const pick = (emoji: string | null) => {
-    if (emoji !== (person.emoji ?? null)) onPick(emoji);
+    if (emoji !== (person.emoji ?? null) || hasPhoto) onPick(emoji); // the same emoji still takes a photo away
+    sheet.current?.close();
+  };
+
+  // The photo picker opens right away, while the sheet slides off. (Straight from the tap on
+  // purpose: a browser only opens a file picker during a tap, not after an animation.)
+  const photo = (from: 'camera' | 'library') => {
+    onPhoto(from); // (PressableScale already gave the tap its haptic)
     sheet.current?.close();
   };
 
@@ -155,6 +167,7 @@ export function AvatarSheet({ ref, person, onPick, onClosed }: Props) {
   };
 
   const mine = person.emoji ?? null;
+  const shownMine = hasPhoto ? null : mine; // which emoji gets the ✓ look: none while a photo covers it
   const tint = avatarColors[person.color].bg;
 
   // Open with my emoji in view (one line above it, so its group heading shows too).
@@ -211,17 +224,45 @@ export function AvatarSheet({ ref, person, onPick, onClosed }: Props) {
       {/* Tucked away while searching, so the matches get the room. */}
       {!searching && (
         <View style={styles.head}>
+          <View style={styles.photoRow}>
+            {/* (Each in a View: PressableScale styles its inside, so flex: 1 has to go on a wrapper.) */}
+            <View style={styles.photoCell}>
+              <PressableScale
+                onPressIn={onPressIn}
+                onPress={(e) => wasTap(e) && photo('camera')}
+                style={styles.photoButton}
+                accessibilityRole="button"
+                accessibilityLabel="Take a photo"
+              >
+                <Camera size={22} color={colors.text} strokeWidth={2.2} />
+                <Text style={styles.photoText}>Take a photo</Text>
+              </PressableScale>
+            </View>
+            <View style={styles.photoCell}>
+              <PressableScale
+                onPressIn={onPressIn}
+                onPress={(e) => wasTap(e) && photo('library')}
+                style={styles.photoButton}
+                accessibilityRole="button"
+                accessibilityLabel="Choose a photo"
+              >
+                <ImageIcon size={22} color={colors.text} strokeWidth={2.2} />
+                <Text style={styles.photoText}>Choose a photo</Text>
+              </PressableScale>
+            </View>
+          </View>
+
           <PressableScale
             onPressIn={onPressIn}
             onPress={(e) => wasTap(e) && pick(null)}
             style={styles.initialRow}
             accessibilityRole="button"
             accessibilityLabel="Use my initial"
-            accessibilityState={{ selected: mine === null }}
+            accessibilityState={{ selected: mine === null && !hasPhoto }}
           >
-            <Avatar person={{ ...person, emoji: null }} size={40} letterSize={17} />
+            <Avatar person={{ ...person, emoji: null, photo: null }} size={40} letterSize={17} />
             <Text style={styles.initialText}>Use my initial</Text>
-            {mine === null && <Check size={22} color={colors.text} strokeWidth={2.6} />}
+            {mine === null && !hasPhoto && <Check size={22} color={colors.text} strokeWidth={2.6} />}
           </PressableScale>
 
           {/* Jump to a group. Scrolls sideways if it doesn't fit. */}
@@ -248,14 +289,14 @@ export function AvatarSheet({ ref, person, onPick, onClosed }: Props) {
         ref={list}
         data={lines}
         keyExtractor={(line) => line.key}
-        extraData={mine}
+        extraData={shownMine}
         renderItem={({ item }) =>
           item.kind === 'heading' ? (
             <Text style={styles.heading} accessibilityRole="header">
               {item.title}
             </Text>
           ) : (
-            <EmojiRow emoji={item.emoji} cell={cell} mine={mine} tint={tint} onPressIn={onPressIn} onPick={onCell} />
+            <EmojiRow emoji={item.emoji} cell={cell} mine={shownMine} tint={tint} onPressIn={onPressIn} onPick={onCell} />
           )
         }
         getItemLayout={(_, index) => ({
@@ -379,6 +420,29 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 16,
     color: colors.textMuted,
+  },
+  photoRow: {
+    flexDirection: 'row',
+    gap: space.md,
+  },
+  photoCell: {
+    flex: 1,
+  },
+  photoButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
+    minHeight: 56,
+    paddingHorizontal: space.md,
+    borderRadius: radius.card,
+    backgroundColor: colors.card,
+    ...shadow.card,
+  },
+  photoText: {
+    fontFamily: fonts.bold,
+    fontSize: 16,
+    color: colors.text,
   },
   initialRow: {
     flexDirection: 'row',

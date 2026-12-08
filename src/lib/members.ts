@@ -31,6 +31,7 @@ export type Member = {
   name: string;
   color: AvatarColorKey;
   emoji?: string | null; // avatar emoji, null = their initial (missing in device copies from before 0014)
+  photo?: string | null; // their photo's path in Storage, null = none (missing in device copies from before 0016)
   role: 'owner' | 'member';
   joinedAt: string;
   status: SavedStatus | null; // null = no status yet
@@ -65,7 +66,7 @@ export const isNewerStatus = (a: SavedStatus, b: SavedStatus) => Date.parse(a.up
 
 // The rows as they come back from each table.
 type MemberRow = { user_id: string; role: 'owner' | 'member'; joined_at: string };
-type ProfileRow = { id: string; name: string; color: string; avatar_emoji: string | null };
+type ProfileRow = { id: string; name: string; color: string; avatar_emoji: string | null; avatar_path: string | null };
 export type StatusRow = { user_id: string; status: string; ends_at: string | null; note: string | null; updated_at: string };
 
 export async function fetchSuiteMembers(suiteId: string): Promise<MembersFetchResult> {
@@ -80,7 +81,7 @@ export async function fetchSuiteMembers(suiteId: string): Promise<MembersFetchRe
       .select('user_id, role, joined_at')
       .order('joined_at') // longest-standing first; Home keeps this order within each group
       .order('user_id'), // same tie-break as the database's "who becomes owner" rule
-    supabase.from('profiles').select('id, name, color, avatar_emoji'),
+    supabase.from('profiles').select('id, name, color, avatar_emoji, avatar_path'),
     supabase.from('statuses').select('user_id, status, ends_at, note, updated_at'),
   ]);
 
@@ -107,6 +108,7 @@ export async function fetchSuiteMembers(suiteId: string): Promise<MembersFetchRe
       name: profile.name,
       color: profile.color as AvatarColorKey,
       emoji: profile.avatar_emoji,
+      photo: profile.avatar_path,
       role: row.role,
       joinedAt: row.joined_at,
       status: status ? statusFromRow(status) : null,

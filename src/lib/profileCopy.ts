@@ -27,3 +27,17 @@ export const editCopy = {
     return what === 'name' ? "Couldn't save your new name. Try again?" : "Couldn't save that colour. Try again?";
   },
 } as const;
+
+// Settings → Profile → a photo that didn't make it (src/lib/avatarPhoto.ts). Your avatar
+// stays as it was, so each line just says what happened.
+export const photoCopy = {
+  pickFailed: "Couldn't open that. Try again?",
+  denied: "den. needs the camera for that. You can allow it in your phone's settings.",
+  unreadable: "Couldn't open that photo. Try another one?",
+  notClean: 'That photo still had hidden info in it (like where it was taken), so it stayed off den. Try another?',
+  tooBig: "That photo's too big. Try another one?",
+  full: "Couldn't make room for a new photo. Try again in a bit?",
+  offline: "Can't reach den. right now, so your photo didn't upload.",
+  signedOut: "You've been signed out. Sign back in to change things.",
+  unknown: "Couldn't upload that photo. Try again?",
+} as const;

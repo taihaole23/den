@@ -347,7 +347,7 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  // Someone's new name, colour or emoji arrived live: swap it in, if they're in my list.
+  // Someone's new name, colour, emoji or photo arrived live: swap it in, if they're in my list.
   const applyLiveProfile = (row: ProfileRow) => {
     if (!userId || !suiteId) return;
     const forUser = userId;
@@ -356,11 +356,21 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
       if (prev?.userId !== forUser || prev.suiteId !== forSuite || !prev.members) return prev;
       const person = prev.members.find((m) => m.id === row.id);
       const emoji = row.avatar_emoji ?? null;
-      if (!person || (person.name === row.name && person.color === row.color && (person.emoji ?? null) === emoji)) {
+      const photo = row.avatar_path ?? null;
+      if (
+        !person ||
+        (person.name === row.name &&
+          person.color === row.color &&
+          (person.emoji ?? null) === emoji &&
+          (person.photo ?? null) === photo)
+      ) {
         return prev;
       }
       const color = row.color as AvatarColorKey;
-      return { ...prev, members: prev.members.map((m) => (m === person ? { ...m, name: row.name, color, emoji } : m)) };
+      return {
+        ...prev,
+        members: prev.members.map((m) => (m === person ? { ...m, name: row.name, color, emoji, photo } : m)),
+      };
     });
   };
 

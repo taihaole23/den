@@ -735,8 +735,8 @@ matching `design/Settings — your profile@2x.png`).
 - *Test it:* run `rls_check.sql` first (146, 147, 149, 150 FAIL), then `0012`, then `rls_check.sql`
   again (all PASS). Two browsers, same suite: change your colour on one and watch the other's Home.
 
-### Profile pictures (in progress: photo, emoji or initial)
-You'll be able to pick a **photo**, an **emoji**, or keep your **initial**. A photo beats an emoji, and an emoji beats your initial.
+### Profile pictures: photo, emoji or initial
+Pick a **photo**, an **emoji**, or keep your **initial**. A photo beats an emoji, and an emoji beats your initial.
 Built in 4 steps:
 1. ✅ **One avatar for the whole app.** `src/components/Avatar.tsx` draws every small avatar circle
    (Home, the roommate page, Settings, Invite, the Map). Change it once, and it changes everywhere.
@@ -764,8 +764,30 @@ Built in 4 steps:
    folder (at most 3, at most 1 MB each, JPEG only) or delete them. Only you and your *current* suitemates
    can look at them, and nobody can overwrite one. `profiles.avatar_path` says which file is your photo,
    and the database makes sure it's in your own folder. Tests 183–207 in `rls_check.sql` try to break all of this.
-4. Taking or choosing a photo: cropped square, shrunk, location data stripped, and kept on the phone so it
-   isn't downloaded every time. Needs a new development build.
+4. ✅ **Photos.** The same sheet now starts with **Take a photo** and **Choose a photo**.
+   - **What happens to it** (`src/lib/avatarPhoto.ts`): on Android you crop it square first. Then den.
+     cuts the middle square (in case it isn't one), shrinks it to 512 × 512 and saves it as a **brand-new
+     JPEG**. Only the pixels go in, so the hidden info a phone adds (where and when it was taken, which
+     phone) is left behind. A typical photo ends up around 50 KB.
+   - **The location check:** before uploading, den. reads the new file's bytes and looks for any hidden
+     info block (`findPhotoMetadata` in `src/lib/jpegMetadata.ts`). If it finds one, the photo is **not
+     uploaded** and you get a toast. `node scripts/test-photo-metadata.mts` tests the check (14 tests), and
+     `node scripts/test-photo-metadata.mts some-photo.jpg` checks any real file, like one downloaded
+     from Supabase Storage.
+   - **Then:** it shows on your big avatar straight away (from the phone's own copy) with a spinner on the
+     camera badge while it uploads, gets a new random name, uploads, and is saved as your photo (same
+     "saving… / saved" pill and undo-if-it-fails as an emoji). Your **old photo's file is deleted**. Picking
+     an emoji or "Use my initial" takes the photo away and deletes its file too.
+   - **Showing photos** (`src/lib/photoLinks.ts`): the bucket is private, so den. asks Storage for a
+     **link that works for 1 hour**, and only gets one if you're allowed to see that photo. Links are
+     remembered until they're nearly used up, and everyone's are asked for in one go when Home opens.
+     The photo fades in over the emoji or letter, so a circle is never empty.
+   - **Kept on the phone:** the picture is saved on the phone by its *file name*, not its link
+     (`cacheKey` in expo-image). A new photo = a new file name, so it's downloaded once, ever. Offline,
+     the phone shows the copy it saved (⚠️ to check on the new development build).
+   - **Live:** roommates get your new photo straight away, the same way they get a new emoji.
+   - **Phone only (needs the new development build):** the camera, the crop screen and the "allow camera?"
+     question. On the web, both buttons open a file picker.
 - *Test step 1:* nothing should look different. Open Home, a roommate's page, Settings, Invite and the
   Map: every avatar should look exactly as before.
 - *Test step 2:* run `rls_check.sql` (170–182 FAIL), then `0014_avatar_emoji.sql` and
@@ -773,6 +795,13 @@ Built in 4 steps:
   before 0015.) **Run 0014 before opening the new app**: it asks for the new column, and Home won't
   load without it. Then: two browsers, same suite. Pick an emoji on one and watch the other's Home, then
   "Use my initial" to go back.
+- *Test step 4 (web, now):* `node scripts/test-photo-metadata.mts` (all PASS). Then Settings → Profile →
+  camera badge → **Choose a photo**, pick any photo. It shows at once, the badge spins, then "saved".
+  Second browser, same suite: your photo appears on Home. Choose another photo, then check Supabase →
+  Storage → avatars → your folder: only **one** file (the old one was deleted). Download it and run
+  `node scripts/test-photo-metadata.mts <that file>`: it should say CLEAN. Pick an emoji: the folder is empty.
+- *Test step 4 (phone, with the next development build):* Take a photo (allow the camera), crop, check it
+  shows. Turn on aeroplane mode, reopen den.: photos should still show.
 
 ### Settings (rebuilt to the design)
 `src/app/(tabs)/settings.tsx`, matching `design/Settings extended.png` (that shows the bottom half;

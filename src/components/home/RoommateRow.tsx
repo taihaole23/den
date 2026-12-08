@@ -37,7 +37,7 @@ import { SwapText } from '../SwapText';
 import { statusLabels } from '../statusIcons';
 
 type Props = {
-  person: Pick<Member, 'id' | 'name' | 'color' | 'emoji'>;
+  person: Pick<Member, 'id' | 'name' | 'color' | 'emoji' | 'photo'>;
   view: StatusView;
   onPress?: (avatar: Anchor | null) => void; // where the avatar is, if it could be measured
   still?: boolean;

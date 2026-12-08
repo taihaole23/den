@@ -1,7 +1,9 @@
 // The big avatar circle on the profile step (and on Settings → Profile).
 // - The letter follows what you type (and fades over when it changes).
 // - An avatar emoji, if you picked one, shows instead of the letter (same fade).
-// - A new colour or emoji morphs in smoothly, with a quick squish → pop → settle.
+// - A photo, if you have one, covers both (it fades in once loaded; the letter or emoji
+//   stays underneath, so the circle is never empty while it loads).
+// - A new colour, emoji or photo morphs in smoothly, with a quick squish → pop → settle.
 
 import { useEffect, useRef } from 'react';
 import { StyleSheet } from 'react-native';
@@ -12,24 +14,29 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import { Image } from 'expo-image';
 
 import { SwapText } from '../SwapText';
 import { avatarEmojiName, isAvatarEmoji } from '../../lib/avatarEmoji';
+import { usePhotoUri } from '../../lib/photoLinks';
 import { avatarColors, fonts, radius, shadow } from '../../theme';
 import type { AvatarColorKey } from '../../theme';
 
 const SIZE = 120;
 const EMOJI_SIZE = 64; // a bit over half the circle, like the small Avatar
 const EMPTY_OPACITY = 0.35;
+const PHOTO_FADE_MS = 200;
 const colourEase = { duration: 260, easing: Easing.out(Easing.cubic) };
 
 type Props = {
   name: string;
   color: AvatarColorKey;
   emoji?: string | null; // null / missing = the letter
+  photo?: string | null; // a photo's path in Storage (or one primed in photoLinks.ts); covers the rest
 };
 
-export function ProfileAvatar({ name, color, emoji = null }: Props) {
+export function ProfileAvatar({ name, color, emoji = null, photo = null }: Props) {
+  const photoUri = usePhotoUri(photo);
   const { bg, text } = avatarColors[color];
   const bgColour = useSharedValue(bg);
   const textColour = useSharedValue(text);
@@ -42,7 +49,7 @@ export function ProfileAvatar({ name, color, emoji = null }: Props) {
     textColour.set(withTiming(text, colourEase));
   }, [bg, text, bgColour, textColour]);
 
-  // The bounce, when the colour or the emoji changes.
+  // The bounce, when the colour, the emoji or the photo changes.
   useEffect(() => {
     if (firstRender.current) {
       firstRender.current = false; // no bounce when the screen first opens
@@ -55,7 +62,7 @@ export function ProfileAvatar({ name, color, emoji = null }: Props) {
         withTiming(1, { duration: 140, easing: Easing.inOut(Easing.quad) }),
       ),
     );
-  }, [bg, emoji, scale]);
+  }, [bg, emoji, photo, scale]);
 
   const circleStyle = useAnimatedStyle(() => ({
     backgroundColor: bgColour.value,
@@ -78,7 +85,7 @@ export function ProfileAvatar({ name, color, emoji = null }: Props) {
     <Animated.View
       style={[styles.circle, circleStyle]}
       accessible
-      accessibilityLabel={`Your avatar: ${emoji ? (avatarEmojiName(emoji) ?? emoji) : 'your initial'}, ${color}`}
+      accessibilityLabel={`Your avatar: ${photo ? 'your photo' : emoji ? (avatarEmojiName(emoji) ?? emoji) : 'your initial'}, ${color}`}
     >
       <Animated.View style={letterHolderStyle}>
         {/* One SwapText for both, so letter ↔ emoji fades across like any other change.
@@ -87,11 +94,23 @@ export function ProfileAvatar({ name, color, emoji = null }: Props) {
           {emoji ?? initial ?? '?'}
         </SwapText>
       </Animated.View>
+      {photoUri && photo && (
+        <Image
+          source={{ uri: photoUri, cacheKey: photo }}
+          style={styles.photo}
+          transition={PHOTO_FADE_MS}
+          accessible={false}
+        />
+      )}
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
+  photo: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: radius.pill, // (the circle can't clip it: it keeps its shadow, so no overflow: hidden)
+  },
   circle: {
     width: SIZE,
     height: SIZE,
