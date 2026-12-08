@@ -27,6 +27,8 @@ Supabase project: `den-dev`. Plan approved 2026-12-03.
 | 12c | Live joins and leaves: others' Home updates without refreshing (+ `0009_live_joins_and_leaves.sql`) | ✅ built, needs your test |
 | Map 3 | `locations` table for the Map (+ `0010_locations.sql`, `rls_check.sql` tests 110–133) | ✅ built, needs your run |
 | Map 4 | Real spots: send mine (15 s / 2 min), pause wipes, suitemates' pins live (`src/lib/locations.ts`, `src/state/RoommateSpots.tsx`) | ✅ built, needs your test |
+| Map 5a | Suite home spot in the database: `suites.home_lat/home_lng`, owner-only `set_suite_home()` (+ `0011_suite_home.sql`, `rls_check.sql` tests 134–145) | ✅ built, needs your run |
+| Map 5b | Owner picks the home spot on the map (drag-under-a-pin + "jump to me"); app reads it instead of the fake one | ⏳ next |
 
 ## Where we stopped (2026-12-06, later)
 - **Step 12b is built** (details under Step 12b below), not committed. Needs you to run

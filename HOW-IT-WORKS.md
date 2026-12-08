@@ -274,9 +274,11 @@ Things that work well:
 - Map tab, step 2: you're real on the map, with a "share my location" switch (on this device only)
 - Map tab, step 3: the `locations` table in the database, with its security rules and tests
 - Map tab, step 4: your spot is sent to your suitemates, and theirs show up on your map, live
+- Map tab, step 5a: the suite's home spot in the database (owner only), with tests
 
 **Not yet:**
-- Map steps 5–6: the real home spot, phones
+- Map step 5b: the owner picks the home spot on the map
+- Map step 6: phones
 - Plans (dinner night, movie night)
 - Google sign-in (the Google button still skips straight to Profile)
 - Building an installable Android app (EAS Build)
@@ -314,6 +316,9 @@ dashboard's SQL Editor once, in order, and never edited afterwards. Changes go i
   database rounds every spot to about 10 m and stamps the time itself. Only you and your current suitemates
   can read it. Pausing **wipes** your spot (lat/lng set to empty) instead of deleting the row, so Realtime
   can check who's allowed to hear about it. Leaving the suite deletes the row (see "The Map tab" below).
+- `0011_suite_home.sql`: the suite's home spot for the Map (`suites.home_lat` / `home_lng`, rounded to ~10 m).
+  Only the owner can set it, through `set_suite_home(lat, lng)` (`set_suite_home(null, null)` clears it).
+  Roommates hear about a new spot live, because it's an update on the suite's row (same as 0009).
 
 **Security test: `supabase/tests/rls_check.sql`.** Paste it into the SQL Editor and run it any time
 the rules change. It makes fake users (Alice, Bob, Carol, Casey, Dana), *acts as* them by setting the
@@ -727,6 +732,13 @@ title, card and island.
   and their maps can show "not sharing" live.
 - Leaving or being removed deletes your row (a trigger on `suite_members`).
 - Tests 110–133 in `rls_check.sql` try to break all of this.
+
+**The suite's home spot (step 5): `supabase/migrations/0011_suite_home.sql`**
+- Two columns on the suite's own row: `home_lat`, `home_lng`. Both empty = not set yet.
+- Only the **owner** sets it, through `set_suite_home(lat, lng)`. The app can't write the columns directly.
+  It's rounded to ~10 m. A spot that's half missing or not on Earth stops with `bad_spot`.
+- Every member can read it (it's part of the suite row they can already read), and a change arrives live.
+- Tests 134–145 in `rls_check.sql` try to break this. (The app side comes next: step 5b.)
 
 **Sharing for real (step 4)**
 - **Sending** (`MyLocation.tsx` → `saveMySpot` in `src/lib/locations.ts`): only while sharing is on, den. is in

@@ -13,6 +13,7 @@
 -- Before 0009 they FAIL. After: all PASS.
 -- Tests 110–133 are Map locations (0010_locations.sql).
 -- Run 0010 BEFORE this script: it needs the locations table (or it stops with an error).
+-- Tests 134–145 are the suite's home spot (0011_suite_home.sql). Before 0011 they FAIL.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -316,7 +317,22 @@ begin
         (130, 'casey', 'shares her own spot',                     'ok',      $q$insert into public.locations (user_id, lat, lng) values ({casey}, 43.6612, -79.3965)$q$),
         (131, 'casey', 'leaves Suite B',                          'ok',      $q$delete from public.suite_members where user_id = {casey}$q$),
         (132, 'admin', 'leaving deleted her spot',                'count:0', $q$select count(*) from public.locations where user_id = {casey}$q$),
-        (133, 'admin', 'Casey leaving didn''t touch Bob''s row', 'count:1', $q$select count(*) from public.locations where user_id = {bob}$q$)
+        (133, 'admin', 'Casey leaving didn''t touch Bob''s row', 'count:1', $q$select count(*) from public.locations where user_id = {bob}$q$),
+
+        -- H. The suite's home spot (0011). Bob owns Suite B, Alice is a plain member of Suite A,
+        --    Casey is in no suite, Dana owns Suite C.
+        (134, 'bob',   'owner sets his suite''s home spot (a very exact one)', 'ok', $q$select public.set_suite_home(43.66123456, -79.39654321)$q$),
+        (135, 'bob',   'it was saved rounded to ~10 m (4 decimal places)', 'count:1', $q$select count(*) from public.suites where id = {suite_b} and home_lat = 43.6612 and home_lng = -79.3965$q$),
+        (136, 'alice', 'plain member tries to set the home spot', 'error:not_owner', $q$select public.set_suite_home(0, 0)$q$),
+        (137, 'casey', 'someone in no suite tries to set a home spot', 'error:not_owner', $q$select public.set_suite_home(0, 0)$q$),
+        (138, 'anon',  'set a home spot',                         'refused', $q$select public.set_suite_home(0, 0)$q$),
+        (139, 'bob',   'owner writes the home columns directly (skipping the function)', 'none', $q$update public.suites set home_lat = 0, home_lng = 0 where id = {suite_b}$q$),
+        (140, 'bob',   'sets a home that isn''t on Earth (latitude 123)', 'error:bad_spot', $q$select public.set_suite_home(123, 0)$q$),
+        (141, 'bob',   'sets half a home spot (longitude only)',  'error:bad_spot', $q$select public.set_suite_home(null, 0)$q$),
+        (142, 'dana',  'another owner sets HER suite''s home',    'ok',      $q$select public.set_suite_home(1, 1)$q$),
+        (143, 'admin', 'Dana''s home didn''t move Bob''s',         'count:1', $q$select count(*) from public.suites where id = {suite_b} and home_lat = 43.6612$q$),
+        (144, 'bob',   'owner clears the home spot',              'ok',      $q$select public.set_suite_home(null, null)$q$),
+        (145, 'admin', 'Suite B has no home spot now',            'count:1', $q$select count(*) from public.suites where id = {suite_b} and home_lat is null and home_lng is null$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
