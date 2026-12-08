@@ -758,7 +758,12 @@ Built in 4 steps:
      pick it: a press only counts if your finger barely moved.
    - **Why the database checks too:** the app is on people's phones, and a determined person can send
      the database whatever they like. The database's check can't be skipped.
-3. Somewhere to keep photos: a private Supabase Storage bucket only your suitemates can see.
+3. ✅ **Somewhere to keep photos** (`0016_avatar_photos.sql`). Nothing to see in the app yet: this builds the
+   locked cupboard before anything goes in it. Photos will live in a **private** Supabase Storage bucket
+   called `avatars`, one folder per person (`<your id>/<random name>.jpg`). Only you can put files in your
+   folder (at most 3, at most 1 MB each, JPEG only) or delete them. Only you and your *current* suitemates
+   can look at them, and nobody can overwrite one. `profiles.avatar_path` says which file is your photo,
+   and the database makes sure it's in your own folder. Tests 183–207 in `rls_check.sql` try to break all of this.
 4. Taking or choosing a photo: cropped square, shrunk, location data stripped, and kept on the phone so it
    isn't downloaded every time. Needs a new development build.
 - *Test step 1:* nothing should look different. Open Home, a roommate's page, Settings, Invite and the

@@ -169,7 +169,18 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
      10 points away, nothing is picked (before, dragging the sheet down from an emoji chose it).
    - **Sheet drag fix (web, touch), shared by every sheet:** see "Sheets on the web" in the decisions log.
    - **Live:** nothing new. 0012 already sends profile changes, and `applyLiveProfile()` now copies the emoji too.
-3. Storage: private `avatars` bucket, size + type limits, suitemates-only viewing, tests first.
+3. ✅ **Storage, the locks first** (built 2026-12-08, `0016_avatar_photos.sql`, tests 183–207). The app
+   doesn't upload anything yet. This step only builds the place and its rules.
+   - **The bucket:** `avatars`, **private** (no public links), 1 MB per file, JPEG only. Storage itself
+     refuses bigger or other files at upload.
+   - **Where a photo goes:** `avatars/<your id>/<random name>.jpg`. Every new photo gets a new name, so a
+     phone that saved the old one never shows it by mistake.
+   - **The rules** (on `storage.objects`, Storage's table with one row per file): upload only into your own
+     folder, only a plain `name.jpg`, only while you have fewer than 3 files there. You can view your own
+     files and your *current* suitemates' files (same rule as profiles). You can delete only your own.
+     Nobody can overwrite or move a file (no UPDATE rule). Nothing for signed-out people.
+   - **Which file is my photo:** `profiles.avatar_path` (null = no photo). The database checks it points
+     inside *your own* folder. It reaches roommates live through 0012, like the emoji does.
 4. Taking/choosing a photo: square crop, shrink, **location (EXIF/GPS) data stripped** and tested,
    cached on the device by file path, live for roommates.
 
@@ -319,7 +330,7 @@ white card that puts a hairline between its rows), `Row`.
 ### Tables
 | Table | One row per | Main columns |
 |---|---|---|
-| `profiles` | person | `id` (= login id), `name` (1–30), `color` (7 keys), `updated_at` (0012), `avatar_emoji` (0014, null = initial) |
+| `profiles` | person | `id` (= login id), `name` (1–30), `color` (7 keys), `updated_at` (0012), `avatar_emoji` (0014, null = initial), `avatar_path` (0016, null = no photo; must be in your own folder) |
 | `suites` | suite | `name` (1–40), `code` (6 chars, unique), `created_by`, `members_changed_at` (0009), `home_lat/home_lng` (0011) |
 | `suite_members` | person in a suite | `suite_id`, `user_id` (**unique** = one suite each), `role` (owner/member), `joined_at` |
 | `statuses` | person | `status`, `ends_at`, `note`, `updated_at` (current status only, no history) |
@@ -328,6 +339,7 @@ white card that puts a hairline between its rows), `Row`.
 | `locations` | person | `lat`, `lng` (both or neither), `updated_at` (latest only) |
 | `private.join_attempts` | wrong code guess | `user_id`, `attempted_at` (unreachable from the app) |
 | `private.avatar_emojis` | allowed avatar emoji | `emoji` (primary key; 1,109 rows; unreachable from the app) |
+| `storage.objects` (Supabase's) | stored file | `bucket_id`, `name` (= path). Our rules on it are in 0016. Bucket `avatars`: private, 1 MB, JPEG. |
 
 ### Migrations (`supabase/migrations/`)
 Each one is pasted into the SQL Editor and run once. Already-run files are never edited: changes go in a new file.
@@ -348,6 +360,7 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0013 | Owner-only `rename_suite()`. Takes back the direct `update (name)` on `suites` and drops its policy, so nobody writes `suites` directly any more. |
 | 0014 | Emoji avatars: `private.avatar_emojis` (the allowed list) + `profiles.avatar_emoji` (a foreign key to it) + permission to change your own. |
 | 0015 | Puts 🖕 🍆 💦 back on the emoji list: den. doesn't censor emoji. |
+| 0016 | Profile photos: private `avatars` bucket (1 MB, JPEG), upload/view/delete rules on `storage.objects`, `private.my_avatar_file_count()`, `profiles.avatar_path` + permission to change your own. |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -376,6 +389,7 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `public.reset_suite_code()` | Owner only. Returns the new code. |
 | `public.set_suite_home(lat, lng)` | Owner only. Rounds to ~10 m. `null, null` clears it. Bad input → `bad_spot`. |
 | `public.rename_suite(name)` | Owner only (0013). Trims spaces, 1–40 letters, else `bad_name`. Returns the name as saved. |
+| `private.my_avatar_file_count()` | How many files are in *my* `avatars` folder (0016). Used by the "fewer than 3" upload rule. `security definer`, only ever counts the asker's folder. |
 
 ### Triggers (code the database runs by itself when a row changes)
 | Trigger | When | Does |
@@ -408,15 +422,21 @@ treat it as public) and their own normal account. They have no secret key.
 | A leaked code / a bad roommate | Owner can reset the code or remove someone (which also resets the code). |
 | Filling the database | 500-item list cap, counting recently hidden items too. |
 | Realtime as a free relay | Public channels off. One private, **listen-only** channel per suite. |
+| Profile photos | Private bucket: every view is checked against "me or my suite". Own folder only, 3 files max, 1 MB, JPEG, no overwriting (0016). |
 | Location precision and history | Rounded to ~10 m **by the server**. One row per person, no history, pause = wipe. |
 | Secrets | Only the URL + publishable key are in the app (`.env.local`, git-ignored). The secret key never leaves the dashboard. `.gitignore` covers every `.env*`. |
 | Device copies | Tagged with the account id, and wiped on sign-out. |
 
 ### The test scripts
-- **`supabase/tests/rls_check.sql`** (182 numbered tests): paste it into the SQL Editor. It plays fake users
+- **`supabase/tests/rls_check.sql`** (207 numbered tests): paste it into the SQL Editor. It plays fake users
   (Alice, Bob, Carol, Casey, Dana) by setting `role` and `request.jwt.claims`, tries every attack, and prints
   PASS/FAIL. It all runs inside a function that **rolls itself back**, so nothing is saved. New features add
   tests *first*, so you see them FAIL, then PASS after the migration.
+  - **Storage gotcha (found 2026-12-08):** Supabase blocks deleting rows from `storage.objects` with plain SQL
+    (trigger `protect_objects_delete` → `storage.protect_delete()`, error 42501), because the real file would be
+    left behind. Its Storage service switches on `storage.allow_delete_query` when it deletes for the app, so the
+    test does too. Without that, "Casey deletes Bob's photo" passed for the wrong reason: Supabase's block
+    stopped her, not our rule, and both use error 42501.
 - **`supabase/tests/realtime_check.mjs`**: run `node --env-file=.env.local supabase/tests/realtime_check.mjs`.
   It acts as a signed-out stranger, joins a public and a private channel, and tries to echo a message to
   itself. "Refused / no echo" = PASS.
@@ -453,6 +473,10 @@ Findings 6, 9 (items only), 10 and 14 above. Plus:
   for itself what's okay. A roommate who keeps it up is handled like any other people problem.
 - A suitemate could upload an inappropriate profile photo. There's no automatic check; it's handled by the
   owner removing them (`remove_member`). Only their own suitemates can ever see it.
+- A link to a photo that was already made keeps working until it expires, even after someone leaves the
+  suite (Storage checks the rules when it *makes* the link). Step 4 keeps links short-lived.
+- The bucket's size and type limits are checked by Storage at upload, so `rls_check.sql` can only check the
+  bucket is *set up* with them. A real too-big upload gets tried in step 4.
 
 These are OK while den. is a few suites of people who know each other. Revisit before strangers can sign up.
 
@@ -866,6 +890,28 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Choice:** the badge opens a sheet (design's camera badge), drawn *inside* the Profile page rather than
   as its own screen. **Why inside:** the page already shows "saving… / saved" and the error toast, so an
   emoji save gets them for free. Photo buttons join the same sheet in step 4.
+
+**A new file name for every photo, and no overwriting** (2026-12-08)
+- **Context:** your requirement: cache photos on the device by file path.
+- **Options:** one fixed file per person (`<id>/avatar.jpg`, overwritten each time), or a new random name
+  per upload.
+- **Choice:** a new name per upload, and no UPDATE rule at all, so nobody can overwrite or move a file.
+- **Why:** with one fixed name, a phone that cached the old photo would keep showing it. A new name = a new
+  cache entry. Not allowing overwrites also means one less rule to get wrong. Cost: the app must delete the
+  old file after switching (step 4).
+
+**At most 3 files in your photo folder** (2026-12-08)
+- **Context:** without a limit, one account could upload thousands of 1 MB files and use up the project's
+  storage (same worry as the 500-item list cap, finding 3).
+- **Choice:** upload is refused while you already have 3 files. 3 = the old photo + the new one + one spare
+  in case a delete fails.
+- **Revisit if:** a failed delete ever leaves someone stuck at 3 (the app could then clean up old files first).
+
+**Which photo is mine: a column on `profiles`** (2026-12-08)
+- **Options:** look at whatever file is in the person's folder, or save its path in `profiles.avatar_path`.
+- **Choice:** the column. **Why:** roommates already get profile changes live (0012), so a new photo shows up
+  for them with no extra listening. The database checks the path is inside your own folder, so nobody can
+  show someone else's photo as theirs.
 
 ### Build and tooling
 

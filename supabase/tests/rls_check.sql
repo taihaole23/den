@@ -21,6 +21,8 @@
 -- Tests 170–181 are emoji avatars (0014_avatar_emoji.sql). Before 0014 they all FAIL (no
 -- avatar_emoji column or emoji list yet). After: all PASS.
 -- Test 182 is the emoji put back on the list (0015_unblock_emoji.sql). Before 0015 it FAILS.
+-- Tests 183–207 are profile photos in Storage (0016_avatar_photos.sql). Before 0016 most of them
+-- FAIL (no avatars bucket or rules yet, no avatar_path column). After: all PASS.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -128,6 +130,14 @@ begin
     -- An item Bob already swiped away (hidden, 0003), so Alice can try un-hiding it.
     insert into public.shopping_items (id, suite_id, name, added_by, deleted_at) values
       (bob_hidden_item, suite_b, 'bin bags', bob, now());
+
+    -- Photo deletes (tests 195, 199). Supabase blocks deleting rows from storage.objects with
+    -- plain SQL (its trigger storage.protect_delete, error 42501), because that would leave
+    -- the real file behind. Its Storage service switches this setting on when it deletes a
+    -- file for the app, and so do we, so the tests check OUR delete rule (0016), not that
+    -- block. Only for this transaction; and since everything here is rolled back, no file
+    -- is ever really touched.
+    perform set_config('storage.allow_delete_query', 'true', true);
 
     ---------------------------------------------------------------
     -- THE ATTEMPTS, in order.
@@ -386,7 +396,37 @@ begin
         (179, 'casey', 'adds her own word to the emoji list',     'none',    $q$insert into private.avatar_emojis (emoji) values ('lol')$q$),
         (180, 'bob',   'goes back to his initial (no emoji)',     'ok',      $q$update public.profiles set avatar_emoji = null where id = {bob}$q$),
         (181, 'dana',  'picks the cat emoji (her own avatar)',    'ok',      $q$update public.profiles set avatar_emoji = '🐱' where id = {dana}$q$),
-        (182, 'bob',   'picks the middle finger (no emoji is censored: 0015)', 'ok', $q$update public.profiles set avatar_emoji = '🖕' where id = {bob}$q$)
+        (182, 'bob',   'picks the middle finger (no emoji is censored: 0015)', 'ok', $q$update public.profiles set avatar_emoji = '🖕' where id = {bob}$q$),
+
+        -- R. Profile photos in Storage (0016). Bob and Casey share Suite B, Dana is in Suite C.
+        --    A photo upload = a new row in storage.objects; the app does it through Storage, which
+        --    runs exactly these rules as the signed-in person. Size and file type are checked by
+        --    Storage itself at upload, so here we only check the bucket is set up with them.
+        (183, 'admin', 'the avatars bucket exists and is private', 'count:1', $q$select count(*) from storage.buckets where id = 'avatars' and public = false$q$),
+        (184, 'admin', 'it takes at most 1 MB a file, JPEG only', 'count:1', $q$select count(*) from storage.buckets where id = 'avatars' and file_size_limit = 1048576 and allowed_mime_types = array['image/jpeg']$q$),
+        (185, 'bob',   'uploads a photo into his own folder',     'ok',      $q$insert into storage.objects (bucket_id, name, owner_id) values ('avatars', {bob}::text || '/photo1.jpg', {bob}::text)$q$),
+        (186, 'casey', 'suitemate sees Bob''s photo',             'count:1', $q$select count(*) from storage.objects where bucket_id = 'avatars' and name = {bob}::text || '/photo1.jpg'$q$),
+        (187, 'dana',  'a member of ANOTHER suite sees any photos', 'none',  $q$select count(*) from storage.objects where bucket_id = 'avatars'$q$),
+        (188, 'anon',  'sees any photos',                         'none',    $q$select count(*) from storage.objects where bucket_id = 'avatars'$q$),
+        (189, 'anon',  'uploads a photo',                         'none',    $q$insert into storage.objects (bucket_id, name) values ('avatars', {bob}::text || '/anon.jpg')$q$),
+        (190, 'casey', 'uploads a photo into Bob''s folder',      'none',    $q$insert into storage.objects (bucket_id, name, owner_id) values ('avatars', {bob}::text || '/framed.jpg', {casey}::text)$q$),
+        (191, 'bob',   'uploads straight into the bucket (no folder)', 'none', $q$insert into storage.objects (bucket_id, name, owner_id) values ('avatars', 'loose.jpg', {bob}::text)$q$),
+        (192, 'bob',   'uploads into a sub-folder of his folder', 'none',    $q$insert into storage.objects (bucket_id, name, owner_id) values ('avatars', {bob}::text || '/x/photo.jpg', {bob}::text)$q$),
+        (193, 'bob',   'uploads a file that isn''t .jpg',         'none',    $q$insert into storage.objects (bucket_id, name, owner_id) values ('avatars', {bob}::text || '/photo.png', {bob}::text)$q$),
+        (194, 'bob',   'overwrites his photo in place',           'none',    $q$update storage.objects set metadata = '{}' where bucket_id = 'avatars' and name = {bob}::text || '/photo1.jpg'$q$),
+        (195, 'casey', 'deletes Bob''s photo',                    'none',    $q$delete from storage.objects where bucket_id = 'avatars' and name = {bob}::text || '/photo1.jpg'$q$),
+        (196, 'bob',   'uploads a 2nd photo',                     'ok',      $q$insert into storage.objects (bucket_id, name, owner_id) values ('avatars', {bob}::text || '/photo2.jpg', {bob}::text)$q$),
+        (197, 'bob',   'uploads a 3rd photo (the most allowed)',  'ok',      $q$insert into storage.objects (bucket_id, name, owner_id) values ('avatars', {bob}::text || '/photo3.jpg', {bob}::text)$q$),
+        (198, 'bob',   'uploads a 4th photo (folder full)',       'none',    $q$insert into storage.objects (bucket_id, name, owner_id) values ('avatars', {bob}::text || '/photo4.jpg', {bob}::text)$q$),
+        (199, 'bob',   'deletes his own 1st photo',               'ok',      $q$delete from storage.objects where bucket_id = 'avatars' and name = {bob}::text || '/photo1.jpg'$q$),
+        (200, 'bob',   'can upload again (deleting made room)',   'ok',      $q$insert into storage.objects (bucket_id, name, owner_id) values ('avatars', {bob}::text || '/photo4.jpg', {bob}::text)$q$),
+        (201, 'bob',   'makes photo 4 his profile photo',         'ok',      $q$update public.profiles set avatar_path = {bob}::text || '/photo4.jpg' where id = {bob}$q$),
+        (202, 'casey', 'suitemate sees which photo is Bob''s',    'count:1', $q$select count(*) from public.profiles where id = {bob} and avatar_path = {bob}::text || '/photo4.jpg'$q$),
+        (203, 'bob',   'points his profile photo at Casey''s folder', 'refused', $q$update public.profiles set avatar_path = {casey}::text || '/photo.jpg' where id = {bob}$q$),
+        (204, 'bob',   'points it outside his folder with "../"', 'refused', $q$update public.profiles set avatar_path = {bob}::text || '/../secret.jpg' where id = {bob}$q$),
+        (205, 'casey', 'changes Bob''s profile photo',            'none',    $q$update public.profiles set avatar_path = null where id = {bob}$q$),
+        (206, 'casey', 'leaves Suite B',                          'ok',      $q$delete from public.suite_members where user_id = {casey}$q$),
+        (207, 'casey', 'once out, can''t see Bob''s photos',      'none',    $q$select count(*) from storage.objects where bucket_id = 'avatars'$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
@@ -488,6 +528,8 @@ begin
        + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTFK') or id in (suite_a, suite_b))
        + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item, bob_hidden_item))
        + (select count(*) from public.locations where user_id in (alice, bob, carol, casey, dana))
+       + (select count(*) from storage.objects where bucket_id = 'avatars'
+             and (storage.foldername(name))[1] in (alice::text, bob::text, carol::text, casey::text, dana::text))
     into leftovers;
   report := report || jsonb_build_object(
     'verdict', case when leftovers = 0 then 'PASS' else 'FAIL' end,
