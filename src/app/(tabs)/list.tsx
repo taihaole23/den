@@ -11,11 +11,14 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
-  FadeInDown,
   FadeInUp,
   FadeOut,
   LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
 } from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 import { ScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
@@ -36,9 +39,12 @@ import type { AvatarColorKey } from '../../theme';
 import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../../theme';
 
 const SCREEN_PADDING = 20;
-const ROW_STAGGER = 45; // ms between rows when the screen opens
+const ROW_STAGGER = 45; // ms between rows in the first-visit entrance
 const ROWS_START = 120; // rows start once the title and input are mostly in
-const INTRO = 700; // ms: after this, new rows "drop in" instead of staggering
+const STAGGER_CAP = 10; // rows past the 10th all come in together (a long list shouldn't crawl)
+const RISE = 25; // px each piece slides up as it fades in
+const INTRO_END = ROWS_START + STAGGER_CAP * ROW_STAGGER + motion.slow; // ms: the whole entrance
+const SETTLE = 700; // ms after the screen is first built: from then on, new rows "drop in"
 const FOCUS_DELAY = 350; // ms before focusing the input when arriving from the + menu
 
 // Curves written as Easing.bezier: on web, layout animations only understand
@@ -49,8 +55,6 @@ const easeOutCubic = Easing.bezier(0.33, 1, 0.68, 1);
 // When anything moves (checked, deleted, added), the other rows glide to
 // their new spots instead of jumping.
 const glide = LinearTransition.duration(motion.slow).easing(easeInOutCubic);
-// Opening the screen: fade + slide up, one after another.
-const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
 // A brand-new item: fades in dropping down from just above.
 const dropIn = FadeInUp.duration(motion.normal).easing(easeOutCubic);
 
@@ -58,17 +62,6 @@ export default function ListScreen() {
   const insets = useSafeAreaInsets();
   const islandClearance = useIslandClearance();
   const { deleteItem, restoreItem, toast } = useShoppingList();
-
-  // Tabs are built once at startup, so "slide in when the screen opens"
-  // would only ever play off-screen. Bumping this each time the tab comes
-  // into view rebuilds the content (via `key`), and its entrance plays again.
-  // (No need to fetch here: roommates' changes arrive by themselves.)
-  const [visit, setVisit] = useState(0);
-  useFocusEffect(
-    useCallback(() => {
-      setVisit((n) => n + 1);
-    }, []),
-  );
 
   const handleDelete = (id: string) => {
     const deleted = deleteItem(id);
@@ -89,7 +82,7 @@ export default function ListScreen() {
           { paddingTop: insets.top + space.xxl, paddingBottom: islandClearance + space.xxl },
         ]}
       >
-        <ListContent key={visit} onDelete={handleDelete} />
+        <ListContent onDelete={handleDelete} />
       </ScrollView>
 
       <Toast toast={toast.current} bottom={islandClearance + space.sm} onDismiss={toast.hide} />
@@ -108,21 +101,35 @@ function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
 
-  // While the screen's opening animation plays, rows stagger in. Afterwards,
-  // a row that appears (a new item, or one put back with Undo) drops in.
-  const [introDone, setIntroDone] = useState(false);
+  // ─── The entrance: only the first time you open the tab ───
+  // The tab is built (hidden) at startup and kept. On the first visit one clock runs
+  // from 0 to INTRO_END ms, and each piece fades in as the clock passes its start time
+  // (see <Rise>). After that the clock stays at the end: later visits are just the tab
+  // bar's quick cross-fade. (Replaying it every visit made switching feel laggy.)
+  const clock = useSharedValue(0); // 0 = waiting for the first visit
+  const played = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!played.current) {
+        played.current = true;
+        clock.set(withTiming(INTRO_END, { duration: INTRO_END, easing: Easing.linear }));
+      }
+      // Came here from Home's "Add to the list"? Pop the keyboard up, once the
+      // + menu has finished closing (on web its Modal holds on to focus until then).
+      const focusTimer = consumeInputFocus()
+        ? setTimeout(() => inputRef.current?.focus(), FOCUS_DELAY)
+        : undefined;
+      return () => clearTimeout(focusTimer);
+    }, [clock, consumeInputFocus]),
+  );
+
+  // Rows that show up after the screen was first built (a new item, one put back
+  // with Undo, a roommate's addition) drop in. Rows there from the start don't need to.
+  const [settled, setSettled] = useState(false);
   useEffect(() => {
-    // Came here from Home's "Add to the list"? Pop the keyboard up, once the
-    // + menu has finished closing (on web its Modal holds on to focus until then).
-    const focusTimer = consumeInputFocus()
-      ? setTimeout(() => inputRef.current?.focus(), FOCUS_DELAY)
-      : undefined;
-    const introTimer = setTimeout(() => setIntroDone(true), INTRO);
-    return () => {
-      clearTimeout(focusTimer);
-      clearTimeout(introTimer);
-    };
-  }, [consumeInputFocus]);
+    const timer = setTimeout(() => setSettled(true), SETTLE);
+    return () => clearTimeout(timer);
+  }, []);
 
   const add = () => {
     if (!text.trim()) {
@@ -144,15 +151,17 @@ function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
 
   const need = items.filter((i) => !i.done);
   const got = items.filter((i) => i.done);
-  const rowEnter = (slot: number) => (introDone ? dropIn : enter(ROWS_START + slot * ROW_STAGGER));
+  const rowStart = (slot: number) => ROWS_START + Math.min(slot, STAGGER_CAP) * ROW_STAGGER;
 
   // One flat list of rows, headings included. An item that moves from Need to
   // Got it stays the same row (same key, same parent), so it can glide there.
   const rows: ReactNode[] = [];
   const pushRow = (key: string, node: ReactNode, slot: number, style?: object) => {
     rows.push(
-      <Animated.View key={key} layout={glide} entering={rowEnter(slot)} style={style}>
-        {node}
+      <Animated.View key={key} layout={glide} entering={settled ? dropIn : undefined}>
+        <Rise clock={clock} start={rowStart(slot)} style={style}>
+          {node}
+        </Rise>
       </Animated.View>,
     );
   };
@@ -174,8 +183,10 @@ function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
   if (!loaded && loadFailed) {
     // Nothing saved on this phone yet, and the database can't be reached.
     rows.push(
-      <Animated.View key="offline" layout={glide} entering={enter(ROWS_START + ROW_STAGGER)}>
-        <SuiteNoteCard title={listCopy.offlineTitle} line={listCopy.offlineLine} />
+      <Animated.View key="offline" layout={glide}>
+        <Rise clock={clock} start={rowStart(1)}>
+          <SuiteNoteCard title={listCopy.offlineTitle} line={listCopy.offlineLine} />
+        </Rise>
       </Animated.View>,
     );
   } else if (loaded && need.length === 0) {
@@ -183,10 +194,12 @@ function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
       <Animated.View
         key="empty"
         layout={glide}
-        entering={introDone ? FadeIn.duration(motion.slow) : enter(ROWS_START + ROW_STAGGER)}
+        entering={settled ? FadeIn.duration(motion.slow) : undefined}
         exiting={FadeOut.duration(motion.fast)}
       >
-        <EmptyNeed />
+        <Rise clock={clock} start={rowStart(1)}>
+          <EmptyNeed />
+        </Rise>
       </Animated.View>,
     );
   }
@@ -227,12 +240,12 @@ function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
 
   return (
     <>
-      <Animated.View entering={enter(0)} style={styles.header}>
+      <Rise clock={clock} start={0} style={styles.header}>
         <Text style={type.title}>shared list.</Text>
         <Text style={styles.subtitle}>Whoever&apos;s at the store, grab these</Text>
-      </Animated.View>
+      </Rise>
 
-      <Animated.View entering={enter(60)} style={styles.addRow}>
+      <Rise clock={clock} start={60} style={styles.addRow}>
         <TextInput
           ref={inputRef}
           value={text}
@@ -258,11 +271,33 @@ function ListContent({ onDelete }: { onDelete: (id: string) => void }) {
         >
           <Plus size={26} color={colors.onPrimary} strokeWidth={2.4} />
         </PressableScale>
-      </Animated.View>
+      </Rise>
 
       <View style={styles.list}>{rows}</View>
     </>
   );
+}
+
+// ─── One piece of the first-visit entrance ───────────────────────────────────
+// Hidden until the clock reaches `start`, then fades in while sliding up RISE px,
+// over motion.slow ms, easing out (quick at first, gentle at the end).
+function Rise({
+  clock,
+  start,
+  style,
+  children,
+}: {
+  clock: SharedValue<number>;
+  start: number;
+  style?: object;
+  children: ReactNode;
+}) {
+  const riseStyle = useAnimatedStyle(() => {
+    const t = Math.min(Math.max((clock.value - start) / motion.slow, 0), 1);
+    const eased = 1 - (1 - t) ** 3; // ease-out cubic
+    return { opacity: eased, transform: [{ translateY: (1 - eased) * RISE }] };
+  });
+  return <Animated.View style={[style, riseStyle]}>{children}</Animated.View>;
 }
 
 // ─── Nothing left to buy ─────────────────────────────────────────────────────

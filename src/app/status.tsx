@@ -1,6 +1,10 @@
 // Change status: "what are you up to?"
 // Opens from the centre button in the island, or "Change" on the home card.
 //
+// The middle scrolls (SheetScrollView) so nothing gets cut off on short screens;
+// "Update status" stays pinned at the bottom. Statuses are a looping wheel
+// (StatusWheel); the time pills scroll sideways if they don't fit.
+//
 // Custom opens a "( −  until 11:45 pm  + )" row under the time pills (TimeStepper);
 // the row's height glides open and shut (AutoHeight).
 //
@@ -16,9 +20,12 @@ import { useRouter } from 'expo-router';
 import { X } from 'lucide-react-native';
 
 import { AutoHeight } from '../components/AutoHeight';
+import { ScrollView } from 'react-native-gesture-handler';
+
 import { Chip } from '../components/Chip';
 import { PressableScale } from '../components/PressableScale';
-import { Sheet } from '../components/Sheet';
+import { Sheet, SheetScrollView } from '../components/Sheet';
+import { StatusWheel } from '../components/StatusWheel';
 import type { SheetHandle } from '../components/Sheet';
 import { SwapText } from '../components/SwapText';
 import { TimeStepper, startingTime } from '../components/TimeStepper';
@@ -36,6 +43,9 @@ import type { DurationKey } from '../lib/statusCopy';
 import { useMyStatus } from '../state/MyStatus';
 import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../theme';
 import type { StatusKey } from '../theme';
+
+// The wheel's pills, in order (after the last one comes the first again).
+const wheelItems = statusOrder.map((key) => ({ key, label: statusChipLabels[key], dot: statusColors[key].dot }));
 
 // When a word in the sentence changes width, the words after it glide over.
 const glide = LinearTransition.duration(180).easing(Easing.out(Easing.cubic));
@@ -91,18 +101,13 @@ export default function StatusScreen() {
 
   return (
     <Sheet ref={sheet} onClosed={leave}>
-      <View style={[styles.body, { paddingBottom: insets.bottom + space.lg }]}>
-        <View style={styles.topRow}>
-          <PressableScale
-            onPress={close}
-            style={styles.closeButton}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-          >
-            <X size={24} color={colors.text} strokeWidth={2.2} />
-          </PressableScale>
-        </View>
+      <View style={styles.topRow}>
+        <PressableScale onPress={close} style={styles.closeButton} accessibilityRole="button" accessibilityLabel="Close">
+          <X size={24} color={colors.text} strokeWidth={2.2} />
+        </PressableScale>
+      </View>
 
+      <SheetScrollView style={styles.scroll} contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         {/* Question + live sentence: "I'm studying for an hour" */}
         <View style={styles.header}>
           <Text style={styles.title}>what are you up to?</Text>
@@ -127,17 +132,7 @@ export default function StatusScreen() {
           </View>
         </View>
 
-        <View style={styles.statuses} accessibilityRole="radiogroup">
-          {statusOrder.map((key) => (
-            <Chip
-              key={key}
-              label={statusChipLabels[key]}
-              dot={statusColors[key].dot}
-              selected={status === key}
-              onPress={() => setStatus(key)}
-            />
-          ))}
-        </View>
+        <StatusWheel items={wheelItems} value={status} onChange={setStatus} />
 
         <View accessibilityRole="radiogroup">
           {/* "Until I change": its own full-width line, first. The timed ones sit below. */}
@@ -149,7 +144,13 @@ export default function StatusScreen() {
               onPress={() => setDuration('open')}
             />
           </View>
-          <View style={styles.durations}>
+          {/* Fills the row when there's room; scrolls sideways when there isn't. */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.durationScroll}
+            contentContainerStyle={[styles.durations, styles.durationContent]}
+          >
             {durations.map((d) => (
               <Chip
                 key={d.key}
@@ -159,7 +160,7 @@ export default function StatusScreen() {
                 onPress={() => setDuration(d.key)}
               />
             ))}
-          </View>
+          </ScrollView>
           {/* Custom's time picker. Zero tall when closed; glides open when Custom is picked. */}
           <AutoHeight>
             {custom && (
@@ -178,8 +179,10 @@ export default function StatusScreen() {
           <Toggle value={letSuiteKnow} onChange={setLetSuiteKnow} label="Let the suite know" />
         </View>
 
-        <View style={styles.spacer} />
+      </SheetScrollView>
 
+      {/* Pinned below the scrolling part, so it's never cut off. */}
+      <View style={[styles.footer, { paddingBottom: insets.bottom + space.lg }]}>
         <PressableScale
           onPress={update}
           haptic={false} // the success buzz in update() replaces the usual tap
@@ -194,13 +197,20 @@ export default function StatusScreen() {
   );
 }
 
+const SIDE = space.lg + 4; // the screen's side margin
+
 const styles = StyleSheet.create({
-  body: {
+  scroll: {
     flex: 1,
-    paddingHorizontal: space.lg + 4,
+  },
+  body: {
+    paddingHorizontal: SIDE,
+    paddingTop: space.xs,
+    paddingBottom: space.xl,
     gap: space.lg + 2,
   },
   topRow: {
+    paddingHorizontal: SIDE,
     alignItems: 'flex-end',
     marginTop: -space.xs, // tuck up next to the grabber
   },
@@ -240,13 +250,20 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     color: colors.text,
   },
-  statuses: {
-    alignItems: 'center',
-    gap: space.sm,
-  },
   durations: {
     flexDirection: 'row',
     gap: space.sm,
+  },
+  // The sideways row reaches the screen edges (so pills slide off the edge rather
+  // than vanish at the margin), with room above and below for the picked pill's grow + shadow.
+  durationScroll: {
+    marginHorizontal: -SIDE,
+    marginVertical: -space.md,
+  },
+  durationContent: {
+    flexGrow: 1,
+    paddingHorizontal: SIDE,
+    paddingVertical: space.md,
   },
   openRow: {
     marginBottom: space.sm,
@@ -278,8 +295,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textMuted,
   },
-  spacer: {
-    flex: 1,
+  footer: {
+    paddingHorizontal: SIDE,
+    paddingTop: space.sm,
   },
   updateButton: {
     height: 58,

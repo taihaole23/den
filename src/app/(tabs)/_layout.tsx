@@ -28,7 +28,7 @@ export default function TabsLayout() {
         tabBar={(props) => <IslandTabBar {...props} />}
         screenOptions={{
           headerShown: false,
-          animation: 'fade', // cross-fade between tabs instead of snapping
+          animation: 'shift', // cross-fade between tabs instead of snapping
           // Build all tab screens at startup, not on first visit. Otherwise the
           // first switch to a tab is busy building it and the icon bounce gets skipped.
           lazy: false,

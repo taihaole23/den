@@ -135,6 +135,25 @@ returns you) or `router.replace('/')` (swap, no going back, used when finishing 
 **Sheets** (Change Status, Invite) are see-through screens laid over the tabs;
 the screen draws its own white sheet that slides up.
 
+**When a sheet is taller than the screen** (`src/components/Sheet.tsx`):
+- Put the middle in a `<SheetScrollView>` and keep the main button outside it, so the button is
+  always visible. Change Status does this: X at the top, scrolling middle, "Update status" pinned at the bottom.
+- Swipe down to close still works, but only when the scroll is at the very top. Otherwise the swipe
+  just scrolls back up. (The sheet and the scroll both listen to the drag; the sheet ignores it if
+  the content is scrolled down.)
+- A row that might not fit sideways (the 30 min · 1 hour · Tonight · Custom pills) is a horizontal
+  `ScrollView`: the pills stretch to fill the row when there's room and scroll when there isn't.
+
+**The status wheel** (`src/components/StatusWheel.tsx`): the statuses on Change Status.
+- Drag up or down (a flick keeps it rolling); it settles on the nearest pill with an eased stop, no
+  bounce. The one in the grey band is picked: black, slightly bigger. The colour blends as pills roll through.
+- **It loops:** after "Down to hang" comes "Home". The wheel's position is a plain number that only counts
+  up or down; each pill works out its distance to it *around the circle* (`distanceAround`).
+- Tap a pill above or below to roll it into the middle. That's one tap gesture for the whole wheel, not
+  a button per pill, so a drag that starts on a pill still turns the wheel.
+- A tiny haptic tick each time a new pill lands in the middle, and the sentence ("I'm studying…") updates live.
+- Its drag `block`s the sheet's drag (via `useSheetGesture()`), so turning the wheel never moves the sheet.
+
 ---
 
 ## 6. How data flows (state)
@@ -217,6 +236,12 @@ npx expo lint        # code style check
 - **Quick:** 150–300ms. Timings live in `theme.ts` under `motion`.
 - **Buttons shrink a bit when pressed** → that's `PressableScale` in `src/components/`. Use it for anything tappable.
 - **Screens fade/slide in** when opened.
+- **Tabs don't replay entrances.** All tabs are built at startup and kept, so switching tabs is just
+  a quick 150ms cross-fade. The List tab used to rebuild (and later, re-hide) its rows on every visit
+  to replay a slide-in: that froze the switch for ~120ms and sometimes flashed the old list first.
+  Now List plays its slide-in **only the first time** you open it: it's built hidden at startup, and
+  one shared "clock" (`<Rise>` in `list.tsx`) fades each piece in as it passes that piece's start time.
+  The clock never resets, so later visits are just the cross-fade.
 - **Web quirks:** in the browser, animations share time with everything else, so heavy work at the same moment can make them stutter. That's why tabs are all built at startup (`lazy: false`). Usually, though, a glitch has turned out to be our code, not "just the web".
 
 ---
