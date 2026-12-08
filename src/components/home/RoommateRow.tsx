@@ -28,7 +28,8 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 
 import type { Member } from '../../lib/members';
 import type { StatusView } from '../../lib/statusCopy';
-import { avatarColors, colors, fonts, motion, radius, shadow, space } from '../../theme';
+import { colors, fonts, motion, radius, shadow, space } from '../../theme';
+import { Avatar } from '../Avatar';
 import { PressableScale } from '../PressableScale';
 import type { Anchor } from './PlusMenu';
 import { StatusPill, StillStatusPill } from '../StatusPill';
@@ -44,7 +45,6 @@ type Props = {
 };
 
 export function RoommateRow({ person, view, onPress, still = false, flat = false }: Props) {
-  const avatar = avatarColors[person.color];
   const avatarRef = useRef<ComponentRef<typeof View>>(null);
 
   const handlePress = () => {
@@ -57,8 +57,8 @@ export function RoommateRow({ person, view, onPress, still = false, flat = false
   const content = (
     <>
       {/* collapsable={false} makes sure this View really exists on Android, so it can be measured */}
-      <View ref={avatarRef} collapsable={false} style={[styles.avatar, { backgroundColor: avatar.bg }]}>
-        <Text style={[styles.initial, { color: avatar.text }]}>{Array.from(person.name)[0]?.toUpperCase() ?? '?'}</Text>
+      <View ref={avatarRef} collapsable={false}>
+        <Avatar person={person} size={46} letterSize={18} />
       </View>
 
       <View style={styles.text}>
@@ -118,17 +118,6 @@ const styles = StyleSheet.create({
   },
   shadow: {
     ...shadow.card,
-  },
-  avatar: {
-    width: 46,
-    height: 46,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initial: {
-    fontFamily: fonts.extraBold,
-    fontSize: 18,
   },
   text: {
     flex: 1,

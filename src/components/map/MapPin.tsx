@@ -29,9 +29,13 @@ import { House } from 'lucide-react-native';
 
 import type { MapPerson, SuiteHome } from '../../data/mockMap';
 import type { Freshness } from '../../lib/mapCopy';
-import { avatarColors, colors, fonts, motion, radius, shadow, statusColors } from '../../theme';
+import { colors, fonts, motion, radius, shadow, statusColors } from '../../theme';
+import { Avatar } from '../Avatar';
 
 export const PIN_SIZE = 52;
+const PIN_BORDER = 3.5;
+const PIN_PADDING = 3;
+const FACE_SIZE = PIN_SIZE - 2 * (PIN_BORDER + PIN_PADDING); // the avatar inside the ring
 const PULSE_MS = 2000;
 const SELECTED_SCALE = 1.12;
 
@@ -45,7 +49,6 @@ type Props = {
 
 export function MapPin({ person, fresh, ago, selected, onPress }: Props) {
   const off = fresh === 'off';
-  const avatar = off ? { bg: colors.subtleFill, text: colors.textMuted } : avatarColors[person.color];
   // Their real status, sharing or not. No status right now: a plain hairline.
   const outline = person.status ? statusColors[person.status].dot : colors.hairline;
 
@@ -64,9 +67,7 @@ export function MapPin({ person, fresh, ago, selected, onPress }: Props) {
     >
       {fresh === 'live' && <PulseRing color={outline} />}
       <Animated.View style={[styles.pin, { borderColor: outline }, (fresh === 'idle' || off) && styles.faded, grow]}>
-        <View style={[styles.face, { backgroundColor: avatar.bg }]}>
-          <Text style={[styles.initial, { color: avatar.text }]}>{Array.from(person.name)[0]?.toUpperCase()}</Text>
-        </View>
+        <Avatar person={person} size={FACE_SIZE} letterSize={16} muted={off} />
       </Animated.View>
       {fresh === 'idle' && <View style={styles.idleRing} />}
       {ago && (
@@ -135,20 +136,10 @@ const styles = StyleSheet.create({
     width: PIN_SIZE,
     height: PIN_SIZE,
     borderRadius: radius.pill,
-    borderWidth: 3.5,
-    padding: 3,
+    borderWidth: PIN_BORDER,
+    padding: PIN_PADDING,
     backgroundColor: colors.card,
     ...shadow.floating,
-  },
-  face: {
-    flex: 1,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initial: {
-    fontFamily: fonts.extraBold,
-    fontSize: 16,
   },
   faded: {
     opacity: 0.5,

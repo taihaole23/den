@@ -15,7 +15,8 @@ import { House } from 'lucide-react-native';
 
 import type { MapPerson } from '../../data/mockMap';
 import type { Freshness } from '../../lib/mapCopy';
-import { avatarColors, colors, fonts, motion, radius, shadow, space, statusColors } from '../../theme';
+import { colors, fonts, motion, radius, shadow, space, statusColors } from '../../theme';
+import { Avatar } from '../Avatar';
 import { PressableScale } from '../PressableScale';
 
 const AVATAR = 44;
@@ -40,12 +41,9 @@ export function MapAvatarRow({ people, selectedId, onPress, showHome }: Props) {
           </Item>
         )}
         {people.map(({ person, fresh }) => {
-          const avatar = avatarColors[person.color];
           return (
             <Item key={person.id} label={person.isMe ? 'You' : person.name} selected={selectedId === person.id} onPress={() => onPress(person.id)}>
-              <View style={[styles.avatar, { backgroundColor: avatar.bg }, fresh === 'off' && styles.notSharing]}>
-                <Text style={[styles.initial, { color: avatar.text }]}>{Array.from(person.name)[0]?.toUpperCase()}</Text>
-              </View>
+              <Avatar person={person} size={AVATAR} letterSize={17} style={fresh === 'off' && styles.notSharing} />
               {fresh === 'idle' ? (
                 <View style={[styles.cornerDot, styles.idleRing]} />
               ) : person.status ? (
@@ -125,10 +123,6 @@ const styles = StyleSheet.create({
   },
   homeAvatar: {
     backgroundColor: colors.primary,
-  },
-  initial: {
-    fontFamily: fonts.extraBold,
-    fontSize: 17,
   },
   selectedRing: {
     position: 'absolute',

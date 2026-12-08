@@ -735,6 +735,21 @@ matching `design/Settings — your profile@2x.png`).
 - *Test it:* run `rls_check.sql` first (146, 147, 149, 150 FAIL), then `0012`, then `rls_check.sql`
   again (all PASS). Two browsers, same suite: change your colour on one and watch the other's Home.
 
+### Profile pictures (in progress: photo, emoji or initial)
+You'll be able to pick a **photo**, an **emoji**, or keep your **initial**. A photo beats an emoji, and an emoji beats your initial.
+Built in 4 steps:
+1. ✅ **One avatar for the whole app.** `src/components/Avatar.tsx` draws every small avatar circle
+   (Home, the roommate page, Settings, Invite, the Map). Change it once, and it changes everywhere.
+   Screens only tell it *who* and *how big*. Anything around it (the black "cut-out" border on your
+   status card, the faded look on the Map) is passed in from the screen.
+   - Small fix along the way: a name starting with a space used to show an empty circle; now it shows the letter.
+2. Emoji avatars (a new database column + tests).
+3. Somewhere to keep photos: a private Supabase Storage bucket only your suitemates can see.
+4. Taking or choosing a photo: cropped square, shrunk, location data stripped, and kept on the phone so it
+   isn't downloaded every time. Needs a new development build.
+- *Test step 1:* nothing should look different. Open Home, a roommate's page, Settings, Invite and the
+  Map: every avatar should look exactly as before.
+
 ### Settings (rebuilt to the design)
 `src/app/(tabs)/settings.tsx`, matching `design/Settings extended.png` (that shows the bottom half;
 the top half follows the same look). Lowercase section labels, white rounded cards, rows split by

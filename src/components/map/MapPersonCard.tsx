@@ -9,7 +9,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeInDown, FadeOutDown } from 'react-native-reanimated';
 
 import type { MapPerson } from '../../data/mockMap';
-import { avatarColors, colors, fonts, motion, radius, shadow, space } from '../../theme';
+import { colors, fonts, motion, radius, shadow, space } from '../../theme';
+import { Avatar } from '../Avatar';
 import { StatusPill } from '../StatusPill';
 import { Toggle } from '../Toggle';
 
@@ -26,12 +27,9 @@ type Props = {
 };
 
 export function MapPersonCard({ person, line, bottom, sharingSwitch }: Props) {
-  const avatar = avatarColors[person.color];
   return (
     <Animated.View entering={enter} exiting={leave} style={[styles.card, { bottom }]}>
-      <View style={[styles.avatar, { backgroundColor: avatar.bg }]}>
-        <Text style={[styles.initial, { color: avatar.text }]}>{Array.from(person.name)[0]?.toUpperCase()}</Text>
-      </View>
+      <Avatar person={person} size={46} letterSize={18} />
       <View style={styles.text}>
         <View style={styles.nameRow}>
           <Text style={styles.name} numberOfLines={1}>
@@ -61,17 +59,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.cardLg,
     backgroundColor: colors.card,
     ...shadow.floating,
-  },
-  avatar: {
-    width: 46,
-    height: 46,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initial: {
-    fontFamily: fonts.extraBold,
-    fontSize: 18,
   },
   text: {
     flex: 1,

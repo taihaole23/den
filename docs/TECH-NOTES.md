@@ -137,6 +137,19 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 - **Key techniques:** optimistic update + rollback, a save queue, server timestamps, caching (`den.myProfile`)
   so a placeholder name never flashes.
 
+### Profile pictures: photo, emoji or initial (Profile phase 4, in progress)
+Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initial. The initial is always the fallback.
+1. ✅ **One shared `Avatar`** (`src/components/Avatar.tsx`). Every small avatar circle (Home rows, my status
+   card, roommate page + its flying copy, Settings, Invite, Map row/pin/card) now draws through it, so
+   emoji and photos only need adding once. `initialOf()` trims the name first (a name starting with a
+   space used to give a blank circle). Not converted: `ProfileAvatar` (the big animated one on onboarding
+   and Profile; it gets photo/emoji in its own step), the fake onboarding pills, and the List's name tags
+   (no circle).
+2. Emoji avatars: `avatar_emoji` column, fixed list checked by the database, live for roommates.
+3. Storage: private `avatars` bucket, size + type limits, suitemates-only viewing, tests first.
+4. Taking/choosing a photo: square crop, shrink, **location (EXIF/GPS) data stripped** and tested,
+   cached on the device by file path, live for roommates.
+
 ### Suites and invites
 1. Start one: `name-suite.tsx` → `createSuite()` → RPC `create_suite(name)`. It makes the suite, a random
    6-character code and your owner membership, all at once.
@@ -410,6 +423,8 @@ Findings 6, 9 (items only), 10 and 14 above. Plus:
 - Invite codes don't expire.
 - If the owner is away, nobody else can reset a leaked code.
 - OpenFreeMap has no uptime guarantee.
+- A suitemate could upload an inappropriate profile photo. There's no automatic check; it's handled by the
+  owner removing them (`remove_member`). Only their own suitemates can ever see it.
 
 These are OK while den. is a few suites of people who know each other. Revisit before strangers can sign up.
 
@@ -719,6 +734,47 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 **Idle marker = hollow grey ring, not yellow**
 - **Why:** yellow already means Studying ("pastel colour only where it means something").
 
+### Profile pictures
+
+**Photo, emoji or initial** (2026-12-08, your decision)
+- **Context:** Profile phase 4 asked for take a photo / choose a photo / use my initial.
+- **Options:** photos only (+ initial), or add emoji avatars too.
+- **What mattered:** playful look, people who don't want their face in the app, no upload needed.
+- **Choice:** all three. A photo beats an emoji, and an emoji beats the initial. An emoji sits on the person's colour.
+- **Why:** emoji were my suggestion and you agreed. They're cheap (a hand-picked grid, no emoji library) and private by default.
+- **Revisit if:** people want any emoji, not just the list.
+
+**One shared `Avatar` component first** (2026-12-08)
+- **Context:** the avatar circle was hand-drawn in about 10 places.
+- **Choice:** merge them into `src/components/Avatar.tsx` *before* adding emoji/photos, with no visible change
+  (checked by screenshotting every screen before and after).
+- **Why:** otherwise every new kind of avatar means editing ten files, and one would be missed.
+
+**Private bucket + short-lived links vs a public bucket** ★ (2026-12-08, your decision)
+- **Context:** photos live in Supabase Storage. Your request says only suitemates may see them.
+- **Options:** a *public* bucket (anyone with a photo's link can see it; links never change; simplest and
+  fastest) or a *private* bucket (every view is checked against security rules; the app asks for a
+  short-lived "signed" link to show a photo).
+- **What mattered:** privacy ("only my suitemates"), simplicity, speed.
+- **Choice:** private bucket. Only you can upload/replace/delete in your own folder, and only your current
+  suitemates can view it.
+- **Why:** with a public bucket, a link that's copied or leaked would keep working forever, and for people
+  outside the suite too. A private bucket makes Storage follow the same "only my suite" rule as the
+  database. The cost is an extra request for a link before a photo shows. Caching on the device hides most of that.
+- **Revisit if:** photo loading feels slow even with caching.
+
+**Strip location data (EXIF/GPS) from photos** (2026-12-08, your requirement)
+- **Context:** phone photos can carry where they were taken. A dorm photo's GPS = your room.
+- **Choice:** strip it before upload, and add a check/test that proves an uploaded photo has none.
+- **How:** decided in step 4, after checking the image library's docs. ⚠️ Not confirmed yet whether
+  re-saving the image removes EXIF by itself.
+
+**Fixed emoji list, checked by the database** (2026-12-08)
+- **Options:** any text in `avatar_emoji` with a length cap, or only emoji from our list.
+- **Choice:** only our list.
+- **Why:** nobody can put words or odd characters in someone's avatar. The cost is that adding emoji later
+  needs a small migration.
+
 ### Build and tooling
 
 **EAS cloud build vs a local Android Studio build** (2026-12-08)
@@ -771,6 +827,15 @@ TypeScript + ESLint are the checks.
   - list items stay, shown as "Someone" (`added_by` already becomes null when the profile is deleted);
   - hold-to-confirm with a clear warning;
   - Google Play's "web link for account deletion" goes on the before-release list.
+- **Choice:** undecided.
+- **New (2026-12-08):** once profile photos exist, deleting an account must also delete the person's photos
+  from Storage.
+
+**How photos are cached on the device** (requirement decided 2026-12-08, method not yet)
+- **Requirement:** cache by file path, so a photo isn't downloaded again every time. Each upload gets a new
+  path, so a new photo is never hidden behind an old cached copy.
+- **Options:** ⚠️ to check against the docs in step 4: e.g. `expo-image` with a cache key, or saving files
+  ourselves with `expo-file-system`.
 - **Choice:** undecided.
 
 **Background location (Map v2)**

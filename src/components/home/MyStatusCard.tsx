@@ -29,7 +29,8 @@ import { CircleDashed } from 'lucide-react-native';
 import type { Person } from '../../data/mock';
 import { formatTime, noStatusCopy, ranOutCopy, statusPhrases } from '../../lib/statusCopy';
 import type { StatusView } from '../../lib/statusCopy';
-import { avatarColors, colors, fonts, motion, radius, shadow, space, statusColors, touchTarget } from '../../theme';
+import { colors, fonts, motion, radius, shadow, space, statusColors, touchTarget } from '../../theme';
+import { Avatar } from '../Avatar';
 import { AutoHeight } from '../AutoHeight';
 import { PressableScale } from '../PressableScale';
 import { statusIcons } from '../statusIcons';
@@ -119,8 +120,6 @@ function NormalContent({ me, view, onChange }: { me: Person; view: StatusView; o
   const lead = none ? noStatusCopy.lead(me.name) : `${me.name}, ${statusPhrases[view.key].you}`;
   const word = none ? noStatusCopy.word : statusPhrases[view.key].word;
   const line = none ? noStatusCopy.line : view.line;
-  const avatar = avatarColors[me.color];
-  const initial = Array.from(me.name)[0]?.toUpperCase() ?? '?'; // Array.from keeps emoji whole
 
   return (
     <View style={styles.row}>
@@ -133,16 +132,14 @@ function NormalContent({ me, view, onChange }: { me: Person; view: StatusView; o
       >
         <Icon size={26} color={c.tagText} strokeWidth={2.2} />
 
-        <Animated.View
-          style={[
-            styles.avatar,
-            { backgroundColor: avatar.bg, transitionProperty: 'backgroundColor', transitionDuration: 250 },
-          ]}
-          accessible
+        <Avatar
+          person={me}
+          size={26}
+          letterSize={12}
+          style={[styles.avatar, { transitionProperty: 'backgroundColor', transitionDuration: 250 }]}
+          letterStyle={styles.avatarText}
           accessibilityLabel={`${me.name}, your avatar`}
-        >
-          <Text style={[styles.avatarText, { color: avatar.text }]}>{initial}</Text>
-        </Animated.View>
+        />
       </Animated.View>
 
       <View style={styles.text}>
@@ -193,17 +190,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: -4,
     bottom: -4,
-    width: 26,
-    height: 26,
-    borderRadius: radius.pill,
     borderWidth: 2,
     borderColor: colors.primary, // same as the card, so it looks cut out
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   avatarText: {
-    fontFamily: fonts.extraBold,
-    fontSize: 12,
     lineHeight: 15,
   },
   text: {

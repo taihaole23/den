@@ -29,7 +29,8 @@ import { NewCodeButton } from './NewCodeButton';
 import { QrCode } from './QrCode';
 import { inviteLink } from '../../data/mock';
 import type { Person, Suite } from '../../data/mock';
-import { avatarColors, colors, fonts, motion, radius, shadow, space, type } from '../../theme';
+import { colors, fonts, motion, radius, shadow, space, type } from '../../theme';
+import { Avatar } from '../Avatar';
 
 const SEAT = 56;
 const OVERLAP = 10; // how far each avatar overlaps the one before it
@@ -132,18 +133,7 @@ export function InvitePanel({ suite, members, emptySeats, note, enterDelay = 60,
 }
 
 function MemberAvatar({ person, first }: { person: Pick<Person, 'name' | 'color'>; first: boolean }) {
-  const avatar = avatarColors[person.color];
-  const initial = Array.from(person.name)[0]?.toUpperCase() ?? '?'; // Array.from keeps emoji whole
-
-  return (
-    <View
-      style={[styles.avatar, { backgroundColor: avatar.bg }, !first && styles.tucked]}
-      accessible
-      accessibilityLabel={person.name}
-    >
-      <Text style={[styles.initial, { color: avatar.text }]}>{initial}</Text>
-    </View>
-  );
+  return <Avatar person={person} size={SEAT} letterSize={22} style={!first && styles.tucked} accessibilityLabel={person.name} />;
 }
 
 const styles = StyleSheet.create({
@@ -212,23 +202,12 @@ const styles = StyleSheet.create({
   people: {
     flexDirection: 'row',
   },
-  avatar: {
-    width: SEAT,
-    height: SEAT,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   // Each avatar after the first sits over the edge of the one before it, with a
   // ring the colour of the background so the overlap reads as a clean cut.
   tucked: {
     marginLeft: -OVERLAP,
     borderWidth: 3,
     borderColor: colors.background,
-  },
-  initial: {
-    fontFamily: fonts.extraBold,
-    fontSize: 22,
   },
   note: {
     flexShrink: 1,

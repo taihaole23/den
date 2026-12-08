@@ -39,8 +39,8 @@ import { useMyLocation } from '../../state/MyLocation';
 import { useMyProfile, useMyStatus } from '../../state/MyStatus';
 import { useSession } from '../../state/Session';
 import { useSuite } from '../../state/Suite';
-import { avatarColors, colors, fonts, motion, radius, space, shadow, type } from '../../theme';
-import type { AvatarColorKey } from '../../theme';
+import { colors, fonts, motion, radius, space, shadow, type } from '../../theme';
+import { Avatar } from '../../components/Avatar';
 
 const SUITE_MAX = 8; // the database's cap (0001_init.sql)
 const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
@@ -113,7 +113,7 @@ function ProfileCard({ onPress }: { onPress: () => void }) {
       accessibilityLabel={`Profile, ${me.name}`}
       accessibilityHint="Change your name and colour"
     >
-      <Avatar name={me.name} color={me.color} size={56} />
+      <Avatar person={me} size={56} />
       <View style={styles.profileText}>
         <Text style={styles.profileName} numberOfLines={1}>
           {me.name}
@@ -122,17 +122,6 @@ function ProfileCard({ onPress }: { onPress: () => void }) {
       </View>
       <ChevronRight size={20} color={colors.textMuted} strokeWidth={2.2} />
     </PressableScale>
-  );
-}
-
-function Avatar({ name, color, size }: { name: string; color: AvatarColorKey; size: number }) {
-  const avatar = avatarColors[color];
-  return (
-    <View style={[styles.avatar, { width: size, height: size, backgroundColor: avatar.bg }]}>
-      <Text style={[styles.initial, { color: avatar.text, fontSize: size * 0.4 }]}>
-        {Array.from(name)[0]?.toUpperCase() ?? '?'}
-      </Text>
-    </View>
   );
 }
 
@@ -184,7 +173,7 @@ function RoommateRow({ member, isMe }: { member: Member; isMe: boolean }) {
     .filter(Boolean)
     .join(' · ');
   return (
-    <Row title={member.name} subtitle={subtitle} leading={<Avatar name={member.name} color={member.color} size={36} />} />
+    <Row title={member.name} subtitle={subtitle} leading={<Avatar person={member} size={36} />} />
   );
 }
 
@@ -353,14 +342,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 14,
     color: colors.textMuted,
-  },
-  avatar: {
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initial: {
-    fontFamily: fonts.extraBold,
   },
   comingSoon: {
     opacity: 0.45,

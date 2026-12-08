@@ -62,7 +62,8 @@ import type { StatusView } from '../../../../lib/statusCopy';
 import { useNow } from '../../../../lib/useNow';
 import { useSession } from '../../../../state/Session';
 import { useSuite } from '../../../../state/Suite';
-import { avatarColors, colors, fonts, motion, radius, shadow, space, statusColors, type } from '../../../../theme';
+import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../../../../theme';
+import { Avatar } from '../../../../components/Avatar';
 
 const AVATAR_SIZE = 68;
 const SCREEN_PADDING = 20;
@@ -149,7 +150,6 @@ function RoommateDetail({ person, view, schedule, from, onBack, onRemove }: Deta
   const toast = useToast();
   const reduceMotion = useReducedMotion();
 
-  const avatar = avatarColors[person.color];
   // Run out, or none yet? Neutral greys, and a plain "Say hi" instead of "Nudge when awake".
   const current = view.kind === 'current' ? view.key : null;
   const status = statusColors[current ?? 'out'];
@@ -320,8 +320,6 @@ function RoommateDetail({ person, view, schedule, from, onBack, onRemove }: Deta
     leave(onBack);
   };
 
-  const initial = Array.from(person.name)[0]?.toUpperCase() ?? '?'; // Array.from keeps emoji whole
-
   return (
     <View style={styles.screen}>
       <Animated.View pointerEvents="none" style={[styles.backdrop, backdropStyle]} />
@@ -357,9 +355,9 @@ function RoommateDetail({ person, view, schedule, from, onBack, onRemove }: Deta
             ref={avatarRef}
             collapsable={false}
             onLayout={onAvatarLayout}
-            style={[styles.avatar, { backgroundColor: avatar.bg }, realAvatarStyle]}
+            style={[styles.avatarHolder, realAvatarStyle]}
           >
-            <Text style={[styles.initial, { color: avatar.text }]}>{initial}</Text>
+            <Avatar person={person} size={AVATAR_SIZE} letterSize={30} />
           </Animated.View>
 
           <Animated.View entering={enter(60)} style={styles.headerText}>
@@ -438,13 +436,13 @@ function RoommateDetail({ person, view, schedule, from, onBack, onRemove }: Deta
         <Animated.View
           pointerEvents="none"
           style={[
-            styles.avatar,
+            styles.avatarHolder,
             styles.flyer,
-            { left: parking.left, top: parking.top, backgroundColor: avatar.bg },
+            { left: parking.left, top: parking.top },
             flyerStyle,
           ]}
         >
-          <Text style={[styles.initial, { color: avatar.text }]}>{initial}</Text>
+          <Avatar person={person} size={AVATAR_SIZE} letterSize={30} />
         </Animated.View>
       )}
 
@@ -479,19 +477,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.lg,
   },
-  avatar: {
+  // Holds the avatar (and the flying copy): this is what gets measured and moved.
+  avatarHolder: {
     width: AVATAR_SIZE,
     height: AVATAR_SIZE,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   flyer: {
     position: 'absolute',
-  },
-  initial: {
-    fontFamily: fonts.extraBold,
-    fontSize: 30,
   },
   headerText: {
     flex: 1,

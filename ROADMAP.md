@@ -17,7 +17,7 @@ Tick things off as you go (`- [x]`).
 - [x] Dev tools: network error toggle, expire-status button
 
 ## 🔜 Next (in order)
-- [ ] Profile page (Settings → Profile), in 4 phases: name + colour (built) · delete account · change email · photos
+- [ ] Profile page (Settings → Profile), in 4 phases: name + colour (built) · delete account · change email · photos (photo / emoji / initial: step 1 of 4 built)
 - [ ] Settings rebuilt to the design (built: run `0013_rename_suite.sql`, then test) · help section + push notifications later
 - [ ] Owner buttons: Remove member (roommate screen) and New code (invite screen)
 - [ ] Development build: den. installed as its own app on your phone
