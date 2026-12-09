@@ -29,6 +29,8 @@ export const editCopy = {
     if (what === 'avatar') return "Couldn't save that avatar. Try again?";
     return what === 'name' ? "Couldn't save your new name. Try again?" : "Couldn't save that colour. Try again?";
   },
+  // Back on Profile after changing your email (src/app/change-email.tsx).
+  emailChanged: (email: string) => `All set. Your codes go to ${email} now.`,
 } as const;
 
 // Settings → Profile → a photo that didn't make it (src/lib/avatarPhoto.ts). Your avatar

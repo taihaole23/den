@@ -80,6 +80,15 @@ export default function RootLayout() {
                         contentStyle: { backgroundColor: 'transparent' },
                       }}
                     />
+                    {/* Profile → Email → Change. See-through too, on top of Profile. */}
+                    <Stack.Screen
+                      name="change-email"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                    />
                     {/* Settings → Location sharing (a stand-in for now). See-through like profile. */}
                     <Stack.Screen
                       name="location-sharing"

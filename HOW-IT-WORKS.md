@@ -117,6 +117,7 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/(tabs)/map.tsx` | `/map` | Map ("where's everyone."): you and your real suitemates, browser only for now |
 | `src/app/(tabs)/settings.tsx` | `/settings` | Settings (see "Settings" in section 12) |
 | `src/app/profile.tsx` | `/profile` | Settings → Profile ("you.") |
+| `src/app/change-email.tsx` | `/change-email` | Profile → Email → Change (new email, then a code) |
 | `src/app/location-sharing.tsx` | `/location-sharing` | Settings → Location sharing (a stand-in for now) |
 | `src/app/status.tsx` | `/status` | Change Status sheet |
 | `src/app/invite.tsx` | `/invite` | Invite sheet |
@@ -752,6 +753,26 @@ At the bottom of **"you."**: **Delete account**, hold for 3 seconds (same shakin
   `npx supabase@3.5.0 functions deploy delete-account --use-api --remote=<project ref>`.
 - *Test it:* `node --env-file=.env.local supabase/tests/delete_account_check.mjs` (asks for the secret key,
   hidden), and `rls_check.sql` (208–210 should PASS straight away).
+
+### Changing your email
+On **"you."**, tap **Change** next to your email. Two steps on one screen (`src/app/change-email.tsx`):
+1. **"new email."**: type it, tap Send code. `startEmailChange()` in `src/lib/auth.ts` calls Supabase's
+   `updateUser({ email })`, and Supabase emails a 6-digit code to the **new** address. Nothing has changed
+   yet: your old email still signs you in.
+2. **"check your email."**: the same digit boxes as sign-in. The last digit checks it
+   (`confirmEmailChange()` → `verifyOtp` with `type: 'email_change'`). Right: green hop, the screen fades
+   away, and Profile shows a toast with your new email. Supabase hands back a fresh session, so you stay
+   signed in and the email row updates by itself (`Session.tsx` hears `SIGNED_IN`).
+- **Back** on the code step goes back to step 1, with your email still typed (for fixing a typo).
+- **What it handles:** your current email ("That's already your email", checked in the app, because
+  Supabase silently does nothing), an email another account has (`email_exists`), one email a minute
+  ("Try again in 42s"), the 10-emails-an-hour limit (shared with sign-in codes!), offline, a wrong or old
+  code (red shake), too many guesses. Asking for a new code makes the old one stop working.
+- **Only the new address gets a code** because "Secure email change" is **off** in the dashboard. With it
+  on, the old address would get a code too. Why it's off for now: `docs/TECH-NOTES.md`.
+- **The email** uses Supabase's "Change email address" template: `supabase/email-templates/change-email.html`.
+- *Test it:* change to an address you can read, type a wrong code first, then the right one. Then sign out
+  and back in with the **new** email.
 
 ### Profile pictures: photo, emoji or initial
 Pick a **photo**, an **emoji**, or keep your **initial**. A photo beats an emoji, and an emoji beats your initial.

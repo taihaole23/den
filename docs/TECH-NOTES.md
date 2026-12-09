@@ -89,10 +89,10 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 |---|---|---|---|
 | **Supabase database (REST)** | Read and write tables: `from('statuses').upsert(...)`, `.select()`, `.update()` | `src/lib/profile.ts`, `status.ts`, `members.ts`, `list.ts`, `suite.ts`, `locations.ts` | API, through the supabase-js SDK |
 | **Supabase RPC** (database functions) | `create_suite`, `join_suite`, `remove_member`, `reset_suite_code`, `set_suite_home` | `src/lib/suite.ts` (`supabase.rpc(...)`) | API, through the SDK |
-| **Supabase Auth** | Email code sign-in (`signInWithOtp`, `verifyOtp`), session refresh, sign-out | `src/lib/auth.ts`, `src/state/Session.tsx`, `src/lib/supabase.ts` | API, through the SDK |
+| **Supabase Auth** | Email code sign-in (`signInWithOtp`, `verifyOtp`), changing your email (`updateUser({ email })` + `verifyOtp` type `email_change`), session refresh, sign-out | `src/lib/auth.ts`, `src/state/Session.tsx`, `src/lib/supabase.ts` | API, through the SDK |
 | **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts` | Our own server code (Deno), called through the SDK |
 | **Supabase Realtime** | Live updates over one WebSocket: Postgres Changes on a private channel | `src/lib/realtime.ts`, `src/state/LiveUpdates.tsx` | API (WebSocket), through the SDK |
-| **Resend (SMTP)** | Sends the sign-in code emails from `codes@den.ericzhong.ca`. **Supabase** talks to Resend, not the app. | Supabase dashboard → SMTP settings. Templates in `supabase/email-templates/` | Email service |
+| **Resend (SMTP)** | Sends the sign-in and change-email code emails from `codes@den.ericzhong.ca`. **Supabase** talks to Resend, not the app. | Supabase dashboard → SMTP settings. Templates in `supabase/email-templates/` | Email service |
 | **OpenFreeMap** | Map tiles, map label fonts ("glyphs") and icon sprites | `src/components/map/den-map-style.json` (`tiles.openfreemap.org`) | Public tile API, no key |
 | **EAS (Expo Application Services)** | Builds the Android development app in the cloud | `eas.json`, `npx eas build` | Cloud service |
 | **Google Fonts** | ⚠️ **Not called at runtime.** `@expo-google-fonts/figtree` ships the `.ttf` files inside the npm package, so the app loads them from its own bundle. Google Fonts is only where the files came from. | `src/app/_layout.tsx` | Library (font files) |
@@ -247,8 +247,39 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
 - **Tests:** `supabase/tests/delete_account_check.mjs` (8 attacks, see section 5) + `rls_check.sql` 208–210.
 - **Checked locally** (2026-12-09): Deno type check passes; the function ran under Deno against a fake
   Supabase: no token / made-up token → 401, a real token with someone else's id in the body and address
-  deleted only the caller and their 2 photos, the caller's old token afterwards → 401. ⚠️ Not yet run against
-  the real den-dev (you deploy it).
+  deleted only the caller and their 2 photos, the caller's old token afterwards → 401.
+- **Deployed to den-dev and tested** (2026-12-09, by you): `delete_account_check.mjs` all PASS,
+  `rls_check.sql` all PASS (208–210 included). The CLI deploy worked without a `config.toml`.
+
+### Changing your email (Profile phase 3, built 2026-12-09)
+1. Settings → Profile → Email → **Change** → `src/app/change-email.tsx` (a see-through screen on top of
+   Profile, two steps: "new email." then "check your email.").
+2. `startEmailChange(new, current)` (`src/lib/auth.ts`): if it's the same as your current email, stop in the
+   app (Supabase would answer "OK" and send nothing). Otherwise `supabase.auth.updateUser({ email })`.
+   Supabase saves the new address as *pending* (`auth.users.email_change`) and emails a code to it, using the
+   **"Change email address"** template (`supabase/email-templates/change-email.html`, `{{ .Token }}` +
+   `{{ .NewEmail }}`). Your real email doesn't change yet.
+3. `confirmEmailChange(new, code)` → `verifyOtp({ email: new, token, type: 'email_change' })`. Right code:
+   the email switches and Supabase returns a fresh session, so you stay signed in. supabase-js fires
+   `SIGNED_IN`, `Session.tsx` picks up the new email, and Profile shows it (plus a toast when you're back).
+4. Errors → plain reasons, reusing sign-in's: `sameEmail`, `taken` (`email_exists`, HTTP 422), `tooSoon`
+   (one email a minute; the "after N seconds" message), `hourlyLimit` (the project's 10/hour), `offline`,
+   `signedOut`, and for the code `wrong` (`otp_expired`) / `tooManyTries`. Shared helpers `readSendError` /
+   `readCheckError` keep sign-in and change-email answering the same way.
+
+- **How it was checked** (2026-12-09): Supabase docs (updateUser, verifyOtp, resend, email templates, error
+  codes, rate limits) left gaps, so I read the Supabase Auth server's source on GitHub
+  (`internal/api/user.go`, `verify.go`, `mail.go`, `models/one_time_token.go`, `mailer/templatemailer`):
+  with secure change off, **one** email goes to the **new** address only; the code is matched by its own
+  hash, the email is a safety check; a same-as-current email is skipped silently; the email change counts
+  toward the project's email limit and the 60-second rule. Then the whole flow ran in the browser against
+  faked Supabase replies (same email, taken, wait 42s, hourly limit, wrong code, right code, back button).
+  ⚠️ Not yet tried against the real den-dev (needs the dashboard changes below and a real inbox).
+- **Dashboard settings it needs:** "Secure email change" **off**; "Change email address" template pasted
+  with `{{ .Token }}`. Optional but recommended: the "Email address changed" security notification on
+  (`email-changed.html`), so the **old** address hears about it.
+- **Key technique** ★: a two-step change where nothing happens until the new address proves it's real, and
+  reading the server's open-source code when the docs don't say.
 
 ### Suites and invites
 1. Start one: `name-suite.tsx` → `createSuite()` → RPC `create_suite(name)`. It makes the suite, a random
@@ -490,6 +521,7 @@ treat it as public) and their own normal account. They have no secret key.
 | Realtime as a free relay | Public channels off. One private, **listen-only** channel per suite. |
 | Profile photos | Private bucket: every view is checked against "me or my suite". Own folder only, 3 files max, 1 MB, JPEG, no overwriting (0016). |
 | Location precision and history | Rounded to ~10 m **by the server**. One row per person, no history, pause = wipe. |
+| Your email address | Changing it needs a code sent to the new address (so you can't move your account to an address you don't own, or a typo). An address another account uses is refused (`email_exists`). |
 | Deleting accounts | Only the `delete-account` Edge Function can, with the secret key it gets from Supabase. It deletes **only the caller** (id from the verified token, never from the request). Straight SQL on `auth.users` is refused (208–210). |
 | Secrets | Only the URL + publishable key are in the app (`.env.local`, git-ignored). The secret key never leaves the dashboard. `.gitignore` covers every `.env*`. |
 | Device copies | Tagged with the account id, and wiped on sign-out. |
@@ -557,6 +589,15 @@ Findings 6, 9 (items only), 10 and 14 above. Plus:
   a photo that still has its location in it, but only of themselves, and only their suitemates could see it.
 - Deleting your account only needs the phone unlocked and den. open: no fresh sign-in code first. The
   3-second hold + warning is the safety. Revisit before public release.
+- **Changing your email only needs the new address to confirm** ("Secure email change" off, your decision
+  2026-12-09). Anyone holding your unlocked phone with den. open can move your account to their own email,
+  and from then on the sign-in codes go to them. The "Email address changed" notice to the old address (if
+  turned on) is the only warning. Revisit before public release.
+- Changing your email doesn't ask for a fresh sign-in code first (same as deleting your account).
+- "That email already has a den. account" tells a signed-in person whether an address is registered.
+  Only possible while signed in, and one email a minute, so it's slow to abuse. Revisit with finding 13.
+- An abandoned email change (code never typed) stays pending until its code expires (1 hour). Harmless: your
+  email doesn't change unless the code is entered.
 - After deleting, any copy of that person's access token still *looks* valid for up to an hour, but there's
   nothing left for it to read (rows gone) and the function refuses it (the login is gone).
 - If the photos are deleted but deleting the login then fails, you keep your account without a photo. Trying
@@ -651,6 +692,22 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Also decided:** list items stay as "Someone"; hold-to-confirm with a warning; Google Play's "web link
   for account deletion" is on the before-release list (ROADMAP).
 - **Revisit if:** we add more personal files (e.g. more buckets): the function must delete those too.
+
+**Changing your email: new address only ("Secure email change" off)** ★ (2026-12-09, your decision)
+- **Context:** Profile phase 3. Supabase can confirm an email change two ways, set by the dashboard switch
+  "Secure email change" (Authentication → Sign In / Providers → Email).
+- **Options:** (A) **off**: one code, sent to the new address; (B) **on**: a code to *both* the old and new
+  addresses, and both must be entered.
+- **What mattered:** a simple flow that reuses the sign-in code boxes; our 10 emails/hour (B sends two
+  emails per change); students who lose access to an old school address (B would lock them in); security
+  against someone with your unlocked phone (B is stronger).
+- **Choice:** A, off. Plus (recommended) the "Email address changed" notification to the old address.
+- **Why:** ⚠️ **your reason wasn't written down** (add it here). What it gets us: one code and one email
+  per change, and it still proves you own the new address, which stops typos and stops moving an account to
+  an address you don't control.
+- **Known limit:** someone with your unlocked phone can take the account over by moving it to their email
+  (section 5). **Revisit before public release** (it's on the ROADMAP list): turn secure change on, or ask
+  for a fresh sign-in code to the *current* email before allowing the change.
 
 **Supabase CLI through `npx`, pinned, no install** (2026-12-09)
 - **Context:** deploying a function needs the Supabase CLI.

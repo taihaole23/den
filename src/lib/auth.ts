@@ -8,7 +8,7 @@
 // Both return a plain result the screens can switch on, so no screen ever shows a
 // raw Supabase error. Friendly words for each result live in src/lib/authCopy.ts.
 
-import { isAuthApiError, isAuthRetryableFetchError } from '@supabase/supabase-js';
+import { isAuthApiError, isAuthRetryableFetchError, isAuthSessionMissingError } from '@supabase/supabase-js';
 
 import { supabase } from './supabase';
 
@@ -43,7 +43,13 @@ export async function sendCode(email: string): Promise<SendResult> {
     options: { shouldCreateUser: true }, // new email = new account (the default, written out)
   });
   if (!error) return { ok: true };
+  return readSendError(error, 'sendCode');
+}
 
+// Turns a "couldn't send the email" error into one of our plain reasons.
+// Shared by sign-in (sendCode) and changing your email (startEmailChange), because
+// Supabase uses the same error codes for both.
+function readSendError(error: unknown, where: string): Extract<SendResult, { ok: false }> {
   if (isAuthRetryableFetchError(error)) return { ok: false, reason: 'offline' };
   if (!isAuthApiError(error)) return { ok: false, reason: 'unknown' };
 
@@ -65,7 +71,7 @@ export async function sendCode(email: string): Promise<SendResult> {
     case 'email_address_not_authorized':
       return { ok: false, reason: 'notAllowed' };
     default:
-      if (__DEV__) console.warn('[den] sendCode failed:', error.code, error.message);
+      if (__DEV__) console.warn(`[den] ${where} failed:`, error.code, error.message);
       return { ok: false, reason: 'unknown' };
   }
 }
@@ -77,7 +83,11 @@ export async function checkCode(email: string, code: string): Promise<CheckResul
     type: 'email',
   });
   if (!error) return { ok: true };
+  return readCheckError(error, 'checkCode');
+}
 
+// Turns a "that code didn't work" error into one of our plain reasons (sign-in and email change).
+function readCheckError(error: unknown, where: string): Extract<CheckResult, { ok: false }> {
   if (isAuthRetryableFetchError(error)) return { ok: false, reason: 'offline' };
   if (!isAuthApiError(error)) return { ok: false, reason: 'unknown' };
 
@@ -87,8 +97,50 @@ export async function checkCode(email: string, code: string): Promise<CheckResul
   if (error.code === 'over_request_rate_limit' || error.status === 429) {
     return { ok: false, reason: 'tooManyTries' };
   }
-  if (__DEV__) console.warn('[den] checkCode failed:', error.code, error.message);
+  if (__DEV__) console.warn(`[den] ${where} failed:`, error.code, error.message);
   return { ok: false, reason: 'unknown' };
+}
+
+// ─── Changing your email (Settings → Profile → Email → Change) ───
+//
+//   1. startEmailChange(new)         → Supabase emails a 6-digit code to the NEW address only.
+//                                       Nothing changes yet: you still sign in with the old one.
+//   2. confirmEmailChange(new, code) → if it matches, your email switches straight away and
+//                                       Supabase hands back a fresh session (you stay signed in).
+//
+// "Only the new address gets a code" is because "Secure email change" is OFF for den-dev
+// (Authentication → Sign In / Providers → Email). With it on, the old address would get a
+// second code and both would be needed. See docs/TECH-NOTES.md for why it's off for now.
+// The email uses the "Change email address" template (supabase/email-templates/change-email.html).
+
+export type ChangeEmailResult =
+  | SendResult
+  | { ok: false; reason: 'sameEmail' } // that's already your email
+  | { ok: false; reason: 'taken' } // another den. account uses it
+  | { ok: false; reason: 'signedOut' }; // no session (say, it expired)
+
+export async function startEmailChange(newEmail: string, currentEmail: string | null): Promise<ChangeEmailResult> {
+  const email = newEmail.trim().toLowerCase();
+  // Supabase says "OK" to your current email but sends nothing, so we catch it here.
+  if (currentEmail && email === currentEmail.trim().toLowerCase()) return { ok: false, reason: 'sameEmail' };
+
+  const { error } = await supabase.auth.updateUser({ email });
+  if (!error) return { ok: true };
+
+  if (isAuthSessionMissingError(error)) return { ok: false, reason: 'signedOut' };
+  if (isAuthApiError(error) && error.code === 'email_exists') return { ok: false, reason: 'taken' };
+  return readSendError(error, 'startEmailChange');
+}
+
+// `email` is the NEW address. (Supabase finds the change by the code; the email is a safety check.)
+export async function confirmEmailChange(newEmail: string, code: string): Promise<CheckResult> {
+  const { error } = await supabase.auth.verifyOtp({
+    email: newEmail.trim().toLowerCase(),
+    token: code,
+    type: 'email_change',
+  });
+  if (!error) return { ok: true };
+  return readCheckError(error, 'confirmEmailChange');
 }
 
 // Rough "does this look like an email?" check, just to light up the button.

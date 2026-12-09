@@ -237,6 +237,17 @@ function ProfilePage({ userId }: { userId: string }) {
   });
   useEffect(() => () => saveNameRef.current(), []);
 
+  // ─── Back from changing my email ───
+  // The new email shows by itself (it comes from the session). When I come back to this page
+  // and it's different from the last one I saw here, say so.
+  const seenEmail = useRef(email);
+  useFocusEffect(
+    useCallback(() => {
+      if (email && seenEmail.current && email !== seenEmail.current) toast.show(editCopy.emailChanged(email));
+      seenEmail.current = email;
+    }, [email, toast])
+  );
+
   // ─── Opening and closing ───
   const backdrop = useSharedValue(0);
   const content = useSharedValue(1);
@@ -349,6 +360,18 @@ function ProfilePage({ userId }: { userId: string }) {
               <Text style={[styles.fieldValue, styles.email]} numberOfLines={1}>
                 {email ?? ''}
               </Text>
+              <PressableScale
+                onPress={() => {
+                  saveName(); // a name still waiting to save goes first
+                  router.push('/change-email');
+                }}
+                hitSlop={8}
+                style={styles.changeButton}
+                accessibilityRole="button"
+                accessibilityLabel="Change your email"
+              >
+                <Text style={styles.changeText}>Change</Text>
+              </PressableScale>
             </View>
           </Animated.View>
 
@@ -494,6 +517,15 @@ const styles = StyleSheet.create({
   },
   email: {
     fontFamily: fonts.medium,
+  },
+  changeButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  changeText: {
+    fontFamily: fonts.semiBold,
+    fontSize: 16,
+    color: colors.textMuted,
   },
   divider: {
     height: StyleSheet.hairlineWidth,

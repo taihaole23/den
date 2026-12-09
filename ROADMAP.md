@@ -17,7 +17,7 @@ Tick things off as you go (`- [x]`).
 - [x] Dev tools: network error toggle, expire-status button
 
 ## 🔜 Next (in order)
-- [ ] Profile page (Settings → Profile), in 4 phases: name + colour (built) · delete account (built: deploy the function, then test) · change email · photos (photo / emoji / initial: all 4 steps built; step 4 photos test on the web now, camera + phone cache with the next development build)
+- [ ] Profile page (Settings → Profile), in 4 phases: name + colour (built) · delete account (deployed + tests pass) · change email (built: change 2 dashboard settings, then test) · photos (photo / emoji / initial: all 4 steps built; step 4 photos test on the web now, camera + phone cache with the next development build)
 - [ ] Settings rebuilt to the design (built: run `0013_rename_suite.sql`, then test) · help section + push notifications later
 - [ ] Owner buttons: Remove member (roommate screen) and New code (invite screen)
 - [ ] Development build: den. installed as its own app on your phone (new build needed for: expo-image, expo-image-picker, expo-image-manipulator)
@@ -55,6 +55,7 @@ Tick things off as you go (`- [x]`).
 - [ ] Privacy policy + Google Play data safety form
 - [ ] Google Play's "delete your account" web link (a page that lets people ask for deletion without the app)
 - [ ] Decide whether deleting your account should ask for a fresh sign-in code first
+- [ ] Changing your email: turn "Secure email change" back on (both addresses confirm), or ask for a code to the current email first
 - [ ] SPF / DMARC for the main ericzhong.ca domain (Cloudflare's suggestion)
 
 ## 📚 Learning (so you can explain every layer)

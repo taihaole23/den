@@ -21,6 +21,7 @@ import { OnboardingHeader } from '../../components/onboarding/OnboardingHeader';
 import { SwapText } from '../../components/SwapText';
 import { checkCode, EMAIL_CODE_LENGTH, RESEND_SECONDS, sendCode } from '../../lib/auth';
 import { checkErrorCopy, sendErrorCopy } from '../../lib/authCopy';
+import { formatCountdown, useCountdown } from '../../lib/useCountdown';
 import { useStartRoute } from '../../state/startRoute';
 import { colors, fonts, motion, space, statusColors, touchTarget, type } from '../../theme';
 
@@ -126,7 +127,7 @@ export default function CodeScreen() {
     ? 'Sending…'
     : canResend
       ? 'Resend code'
-      : `Resend code in ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`;
+      : `Resend code in ${formatCountdown(secondsLeft)}`;
 
   return (
     <ScrollView
@@ -175,32 +176,6 @@ export default function CodeScreen() {
       </Animated.View>
     </ScrollView>
   );
-}
-
-// A countdown in whole seconds: [secondsLeft, restart(seconds)].
-// It works from "ends at" times instead of subtracting 1 every second,
-// so it stays right even if the phone paused the app for a while.
-function useCountdown(startSeconds: number) {
-  const [endsAt, setEndsAt] = useState(() => Date.now() + startSeconds * 1000);
-  const [now, setNow] = useState(() => Date.now());
-  const secondsLeft = Math.max(0, Math.ceil((endsAt - now) / 1000));
-
-  useEffect(() => {
-    const id = setInterval(() => {
-      const t = Date.now();
-      setNow(t);
-      if (t >= endsAt) clearInterval(id); // reached 0: stop ticking
-    }, 250);
-    return () => clearInterval(id);
-  }, [endsAt]);
-
-  const restart = (seconds: number) => {
-    const t = Date.now();
-    setNow(t);
-    setEndsAt(t + seconds * 1000);
-  };
-
-  return [secondsLeft, restart] as const;
 }
 
 const styles = StyleSheet.create({
