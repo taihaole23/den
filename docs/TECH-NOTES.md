@@ -20,10 +20,10 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 ### App framework
 | Library | Version | What it does | Why this one |
 |---|---|---|---|
-| `expo` | ~58.1.1 | The toolkit around React Native: dev server, builds, device APIs. | Android first, iOS later from the same code. |
-| `react-native` | 0.88.1 | Writes real phone apps in JavaScript/TypeScript. | Comes with Expo. |
+| `expo` | ~58.1.2 | The toolkit around React Native: dev server, builds, device APIs. | Android first, iOS later from the same code. |
+| `react-native` | 0.88.2 | Writes real phone apps in JavaScript/TypeScript. | Comes with Expo. |
 | `react` | 19.3.0 | Components and state (`useState`, Context). | Comes with React Native. |
-| `expo-router` | ~58.0.34 | Screens are files: `src/app/status.tsx` becomes the `/status` screen. Tabs, stacks, `<Redirect>`. | Expo's standard router. |
+| `expo-router` | ~58.0.35 | Screens are files: `src/app/status.tsx` becomes the `/status` screen. Tabs, stacks, `<Redirect>`. | Expo's standard router. |
 | `expo-dev-client` | ~58.0.22 | Turns den. into its own "Expo Go" (a **development build**) that can include native code. | Needed for the phone map (MapLibre). Expo Go can't load new native code. |
 | `react-native-web` + `react-dom` | ^0.21.4 / 19.3.0 | Runs the same app in a browser. `react-dom`'s `createPortal` also draws our pins inside MapLibre's markers on web (`DenMap.web.tsx`). | Most testing happens in the browser view. |
 | `typescript` | ~6.0.3 | Type checking: catches mistakes before running. | Expo default. Check with `npx tsc --noEmit`. |
@@ -39,7 +39,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `qrcode` | ^1.5.4 | Turns the invite link into QR squares, which we draw with SVG. | |
 | `lucide-react-native` | ^1.87.0 | The icon set (about 30 files use it). | |
 | `@expo-google-fonts/figtree` | ^0.4.1 | The Figtree font files, loaded in `src/app/_layout.tsx` with `useFonts`. | The brand font. The files ship inside the app (see section 2). |
-| `expo-status-bar` | ~58.0.5 | Sets the colour of the clock/battery bar (`src/app/_layout.tsx`). | |
+| `expo-status-bar` | ~58.0.6 | Sets the colour of the clock/battery bar (`src/app/_layout.tsx`). | |
 | `expo-system-ui` | ~58.0.7 | Makes `"userInterfaceStyle": "light"` in `app.json` work on Android (den. stays light in dark mode). | Not imported by code; it's read from `app.json`. |
 
 ### Maps
@@ -90,6 +90,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | **Supabase database (REST)** | Read and write tables: `from('statuses').upsert(...)`, `.select()`, `.update()` | `src/lib/profile.ts`, `status.ts`, `members.ts`, `list.ts`, `suite.ts`, `locations.ts` | API, through the supabase-js SDK |
 | **Supabase RPC** (database functions) | `create_suite`, `join_suite`, `remove_member`, `reset_suite_code`, `set_suite_home` | `src/lib/suite.ts` (`supabase.rpc(...)`) | API, through the SDK |
 | **Supabase Auth** | Email code sign-in (`signInWithOtp`, `verifyOtp`), session refresh, sign-out | `src/lib/auth.ts`, `src/state/Session.tsx`, `src/lib/supabase.ts` | API, through the SDK |
+| **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts` | Our own server code (Deno), called through the SDK |
 | **Supabase Realtime** | Live updates over one WebSocket: Postgres Changes on a private channel | `src/lib/realtime.ts`, `src/state/LiveUpdates.tsx` | API (WebSocket), through the SDK |
 | **Resend (SMTP)** | Sends the sign-in code emails from `codes@den.ericzhong.ca`. **Supabase** talks to Resend, not the app. | Supabase dashboard → SMTP settings. Templates in `supabase/email-templates/` | Email service |
 | **OpenFreeMap** | Map tiles, map label fonts ("glyphs") and icon sprites | `src/components/map/den-map-style.json` (`tiles.openfreemap.org`) | Public tile API, no key |
@@ -213,6 +214,41 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
    - **Checked in the browser** (fake backend, 2026-12-08): a 1600 × 1000 photo with an EXIF/GPS block
      uploaded as a 512 × 512, 6.7 KB JPEG with no metadata; second photo deleted the first file; "Use my
      initial" saved `avatar_path: null` and deleted the second; Home signed a roommate's photo in one request.
+
+### Deleting your account (Profile phase 2, built 2026-12-09)
+1. Settings → Profile → bottom: **Delete account**, hold to confirm (`HoldToConfirmRow` with `danger` +
+   `hint`). The warning while you hold says what goes, and who becomes owner (`deleteWarning`,
+   `src/lib/profileCopy.ts`).
+2. `deleteMyAccount()` (`src/lib/account.ts`) calls `supabase.functions.invoke('delete-account')`. The SDK
+   sends my sign-in token as `Authorization: Bearer …` by itself.
+3. The Edge Function (`supabase/functions/delete-account/index.ts`, runs on Supabase's servers in Deno):
+   - asks Supabase Auth whose token it is (`admin.auth.getUser(token)`). No valid token → 401.
+   - deletes everything in `avatars/<my id>/` through the **Storage API** (`list` + `remove`). SQL deletes
+     would leave the files behind. If this fails it stops, and the account is kept.
+   - deletes the login (`admin.auth.admin.deleteUser(id)`, a hard delete).
+   - **It never reads an id from the request.** The only person it can delete is the token's owner.
+4. The database does the rest by itself: every table points at the login with `on delete cascade`, so the
+   profile, status, location, membership and removal notes go. Owner handover runs (trigger from 0001; tests
+   80–84). Roommates see the person leave live (0009). List items stay as "Someone" (`on delete set null`).
+5. The app signs out locally → `SIGNED_OUT` → device cache wiped → Welcome.
+
+- **How the function gets the secret key** ★: Supabase gives every Edge Function some **default secrets**
+  as environment variables, on its own servers: `SUPABASE_URL`, `SUPABASE_SECRET_KEYS` (a JSON object of
+  named secret keys; we use `"default"`), `SUPABASE_PUBLISHABLE_KEYS`, and the legacy
+  `SUPABASE_SERVICE_ROLE_KEY` (our fallback). The code reads `Deno.env.get('SUPABASE_SECRET_KEYS')`. So
+  the key is **not** in our code, not in git, not in `.env.local`, and not in the app. We never type it
+  anywhere. (Source: Supabase docs, "Edge Functions → Environment variables / secrets", read 2026-12-09.)
+- **Two locks on the door:** Supabase's gateway checks there's a valid JWT before our code even runs
+  (`verify_jwt`, on by default, we leave it on), then our code checks it again with Auth and takes the id
+  from it.
+- **CORS:** the web version calls from another address (localhost), so the browser sends an `OPTIONS`
+  "may I?" request first. The function answers it with `Access-Control-Allow-*` headers. `*` is fine,
+  because the caller is identified by a header, not a cookie.
+- **Tests:** `supabase/tests/delete_account_check.mjs` (8 attacks, see section 5) + `rls_check.sql` 208–210.
+- **Checked locally** (2026-12-09): Deno type check passes; the function ran under Deno against a fake
+  Supabase: no token / made-up token → 401, a real token with someone else's id in the body and address
+  deleted only the caller and their 2 photos, the caller's old token afterwards → 401. ⚠️ Not yet run against
+  the real den-dev (you deploy it).
 
 ### Suites and invites
 1. Start one: `name-suite.tsx` → `createSuite()` → RPC `create_suite(name)`. It makes the suite, a random
@@ -454,11 +490,12 @@ treat it as public) and their own normal account. They have no secret key.
 | Realtime as a free relay | Public channels off. One private, **listen-only** channel per suite. |
 | Profile photos | Private bucket: every view is checked against "me or my suite". Own folder only, 3 files max, 1 MB, JPEG, no overwriting (0016). |
 | Location precision and history | Rounded to ~10 m **by the server**. One row per person, no history, pause = wipe. |
+| Deleting accounts | Only the `delete-account` Edge Function can, with the secret key it gets from Supabase. It deletes **only the caller** (id from the verified token, never from the request). Straight SQL on `auth.users` is refused (208–210). |
 | Secrets | Only the URL + publishable key are in the app (`.env.local`, git-ignored). The secret key never leaves the dashboard. `.gitignore` covers every `.env*`. |
 | Device copies | Tagged with the account id, and wiped on sign-out. |
 
 ### The test scripts
-- **`supabase/tests/rls_check.sql`** (207 numbered tests): paste it into the SQL Editor. It plays fake users
+- **`supabase/tests/rls_check.sql`** (210 numbered tests): paste it into the SQL Editor. It plays fake users
   (Alice, Bob, Carol, Casey, Dana) by setting `role` and `request.jwt.claims`, tries every attack, and prints
   PASS/FAIL. It all runs inside a function that **rolls itself back**, so nothing is saved. New features add
   tests *first*, so you see them FAIL, then PASS after the migration.
@@ -470,6 +507,14 @@ treat it as public) and their own normal account. They have no secret key.
 - **`supabase/tests/realtime_check.mjs`**: run `node --env-file=.env.local supabase/tests/realtime_check.mjs`.
   It acts as a signed-out stranger, joins a public and a private channel, and tries to echo a message to
   itself. "Refused / no echo" = PASS.
+- **`supabase/tests/delete_account_check.mjs`** (2026-12-09): run
+  `node --env-file=.env.local supabase/tests/delete_account_check.mjs` after deploying the function. It
+  makes two throwaway logins (already confirmed, so no email is sent), Mallory and Victor, and Mallory
+  tries to delete Victor: no token, the publishable key as a token, a made-up token, her own token edited to
+  say she's Victor, Supabase's admin endpoint, Storage directly, and finally her real token with Victor's id
+  in the body and address (which deletes *her*, so it's also the "delete my own account works, photo
+  included" check). Then her old token again. It asks for the **secret key with hidden typing** each run, so
+  the key is never saved in a file or your terminal history.
 
 ### Red-team findings (`docs/security-review.md`, 2026-12-05)
 | # | Finding | What happened |
@@ -510,6 +555,12 @@ Findings 6, 9 (items only), 10 and 14 above. Plus:
   for someone calling Storage directly. ⚠️ Not tried against the real bucket.
 - The metadata check runs in the app. Someone calling Storage directly with their own code could upload
   a photo that still has its location in it, but only of themselves, and only their suitemates could see it.
+- Deleting your account only needs the phone unlocked and den. open: no fresh sign-in code first. The
+  3-second hold + warning is the safety. Revisit before public release.
+- After deleting, any copy of that person's access token still *looks* valid for up to an hour, but there's
+  nothing left for it to read (rows gone) and the function refuses it (the login is gone).
+- If the photos are deleted but deleting the login then fails, you keep your account without a photo. Trying
+  again finishes the job.
 - Photos are always deleted *after* the new one is saved. If that delete fails, the old file stays in your
   folder until the next "folder full" tidy-up.
 
@@ -532,6 +583,9 @@ These are OK while den. is a few suites of people who know each other. Revisit b
 | **Signed URL** ★ | A link with a secret token that works for a set time, made only if the rules allow it. | Profile photos (1 hour), `src/lib/photoLinks.ts`. |
 | **EXIF / metadata** | Hidden info inside a photo file: camera, time and often GPS location. | Stripped (re-saved) and then checked before upload, `src/lib/jpegMetadata.ts`. |
 | **Cache key** | The name a cached thing is saved under. Choosing it yourself lets a changing link hit the same saved copy. | expo-image `cacheKey` = the photo's path. |
+| **Edge Function** ★ | Our own small piece of server code that Supabase runs for us (in Deno), called over HTTPS. Can hold secrets the app mustn't. | `delete-account`. |
+| **Default secrets** | Environment variables Supabase puts into every Edge Function: the URL and the keys. | `SUPABASE_SECRET_KEYS` → the function's admin client. |
+| **CORS preflight** | The `OPTIONS` request a browser sends before calling another address, asking "may I send these headers?". | `delete-account` answers it (web version only). |
 | **Foreign key** ★ | A column whose value must exist as a row in another table, or be empty. The database refuses anything else (error 23503). | `profiles.avatar_emoji` → `private.avatar_emojis`. |
 | **Race condition** ★ | Two things happen at about the same time and the result depends on which finishes first. | Status saves (`lastSaveId`), late echoes, two people joining as #8. |
 | **Row lock** (`for update`) | Makes others wait for a row until your transaction finishes. | `join_suite` (cap of 8, guess count), list cap. |
@@ -582,6 +636,29 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   security rules are plain SQL we can test in `rls_check.sql`; database functions handle joins and caps;
   migrations live in git.
 - **Revisit if:** we need offline-first sync, or Supabase's free-tier limits stop fitting.
+
+**Deleting your account: an Edge Function** ★ (2026-12-09, your decision)
+- **Context:** the app can't delete a Supabase login with the publishable key, and the secret key must
+  never be in the app.
+- **Options:** (A) an Edge Function that verifies the caller's token and calls `auth.admin.deleteUser` with
+  the secret key Supabase gives it; (B) a `security definer` database function that deletes from
+  `auth.users` itself.
+- **What mattered:** following Supabase's documented way (`deleteUser` "should only be called on a
+  server"); deleting Storage photos properly (Supabase blocks SQL deletes of Storage rows because the files
+  would be left behind); never exposing the secret key.
+- **Choice:** A, the Edge Function. Photos first (via the Storage API), then the login; stop if the photos
+  fail.
+- **Also decided:** list items stay as "Someone"; hold-to-confirm with a warning; Google Play's "web link
+  for account deletion" is on the before-release list (ROADMAP).
+- **Revisit if:** we add more personal files (e.g. more buckets): the function must delete those too.
+
+**Supabase CLI through `npx`, pinned, no install** (2026-12-09)
+- **Context:** deploying a function needs the Supabase CLI.
+- **Options:** Scoop (Supabase's Windows install), `npm install supabase --save-dev`, or `npx supabase@3.5.0`.
+- **Choice:** `npx supabase@3.5.0` (no new package in `package.json`). `--use-api` bundles the function on
+  Supabase's side, so no Docker is needed.
+- **Why:** you only deploy now and then, and the version stays fixed in the command.
+- **Revisit if:** we start running Supabase locally (that needs Docker anyway).
 
 **Session storage: AsyncStorage vs encrypted (LargeSecureStore)**
 - **Context:** the login has to survive closing the app.
@@ -989,6 +1066,11 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Choice:** EAS cloud. **Why:** no Android Studio or Java on your PC, and less setup.
 - **Revisit if:** build queue times or free-build limits get annoying.
 
+**Edge Functions are left out of the app's checks** (2026-12-09)
+- `tsconfig.json` excludes and `eslint.config.js` ignores `supabase/functions/`. **Why:** that code runs in
+  Deno on Supabase (it uses `Deno.serve` and `npm:` imports), which the app's TypeScript and ESLint don't
+  know. Check it with `npx deno check supabase/functions/delete-account/index.ts` instead.
+
 **Eased timing, no springs.** **Why:** the springs wobbled, and you want motion quick and calm (150–300 ms).
 
 **Haptics switch saved on the phone, and kept after sign-out** (2026-12-08)
@@ -1025,19 +1107,6 @@ TypeScript + ESLint are the checks.
 - **What mattered:** effort, review time, the Play Store's data-safety and privacy rules, how roommates install it.
 - **Choice:** undecided (you asked not to decide yet; nothing in Map step 6 locks it in).
 - **Revisit when:** roommates are ready for a week-long trial.
-
-**Deleting your account (Profile phase 2)**
-- **Context:** the app can't delete a Supabase login with the publishable key, and the secret key must never be
-  in the app.
-- **Options to research:** ⚠️ not checked against the docs yet. A server-side function holding the secret key
-  (e.g. a Supabase Edge Function), or a database function. Each needs care about what it can delete.
-- **Already decided:**
-  - list items stay, shown as "Someone" (`added_by` already becomes null when the profile is deleted);
-  - hold-to-confirm with a clear warning;
-  - Google Play's "web link for account deletion" goes on the before-release list.
-- **Choice:** undecided.
-- **New (2026-12-08):** once profile photos exist, deleting an account must also delete the person's photos
-  from Storage.
 
 **How photos are cached on the device** (requirement decided 2026-12-08, method not yet)
 - **Requirement:** cache by file path, so a photo isn't downloaded again every time. Each upload gets a new
@@ -1085,6 +1154,16 @@ TypeScript + ESLint are the checks.
 - **Result:** 14 findings, including an open Realtime relay proven live, list wiping and code guessing. Fixed
   in two migration batches, each with SQL tests that FAILED first and PASSED after. 157 automated tests now
   guard it.
+
+**1b. Deleting an account without putting the master key in the app** ★
+- **Problem:** deleting a login needs Supabase's secret key, which skips every security rule. Anything inside
+  an app can be pulled out, so the key can't go there.
+- **Options:** a database function that deletes the login row itself, or a small server function.
+- **Chose:** an Edge Function. Supabase injects the secret key into it as an environment variable on their
+  servers; it verifies the caller's token, takes the id *only* from that token, deletes their photos through
+  the Storage API, then the login. The database cascades the rest.
+- **Result:** a test script where one user attacks another eight ways (forged token, admin endpoint,
+  victim's id in the body…). The only one that "works" deletes the attacker, not the victim.
 
 **2. The status save race** ★
 - **Problem:** status changes save in the background. Tap two quickly and the first save can finish *last*,

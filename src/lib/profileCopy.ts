@@ -1,3 +1,6 @@
+import type { DeleteProblem } from './account';
+import type { Member } from './members';
+
 // What den. says when saving your profile doesn't work. Short, light, never a raw error.
 // Change any line here to change what the toast says.
 
@@ -41,3 +44,33 @@ export const photoCopy = {
   signedOut: "You've been signed out. Sign back in to change things.",
   unknown: "Couldn't upload that photo. Try again?",
 } as const;
+
+// Settings → Profile → "Delete account" (hold to confirm; src/lib/account.ts).
+// The warning shows while you hold, worked out the moment you press, from the people Home has
+// loaded. The next owner is picked the same way as leaving (see leaveWarning in suiteCopy.ts):
+// the first person in the list who isn't me.
+export function deleteWarning(members: Member[] | null, myId: string, suiteName: string): string {
+  const others = members?.filter((m) => m.id !== myId) ?? null;
+  const meMember = members?.find((m) => m.id === myId);
+
+  if (others !== null && meMember && others.length === 0) return `Gone for good, along with ${suiteName} and its list.`;
+  if (others !== null && meMember?.role === 'owner') {
+    return `Gone for good. ${others[0].name} becomes the owner. Your list items stay, as "Someone".`;
+  }
+  return 'Gone for good: your name, photo and status. Your list items stay, as "Someone".';
+}
+
+export const deleteCopy = {
+  title: 'Delete account',
+  hint: 'hold to confirm',
+  subtitle: 'Your profile, photo and status',
+  // The tap-twice version, used instead when a screen reader is on (holding is awkward there).
+  screenReaderTitle: 'Delete account',
+  confirmTitle: 'Tap again to delete',
+  busyTitle: 'Deleting…',
+  problems: {
+    offline: "Can't reach den. right now. Your account's still here.",
+    signedOut: "You're signed out. Sign in and try again.",
+    unknown: "That didn't work. Your account's still here.",
+  } satisfies Record<DeleteProblem, string>,
+};

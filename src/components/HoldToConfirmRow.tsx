@@ -1,4 +1,5 @@
-// A settings row you have to press and HOLD (~3 s) to confirm. Used for "Leave suite".
+// A settings row you have to press and HOLD (~3 s) to confirm. Used for "Leave suite",
+// "Remove" (roommate page) and "Delete account" (profile page: `danger` + `hint`).
 //
 //   press down   → the warning shows, a fill sweeps across the row (getting redder and
 //                  darker as it goes), haptic ticks start slow and speed up, and the row
@@ -14,7 +15,7 @@
 // (No haptics on web: you'll only feel the ticks on a phone.)
 
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -55,6 +56,8 @@ type Props = {
   onConfirm: () => Promise<string | void>; // a string = it failed, and that's what to show
   screenReaderConfirmTitle: string; // the tap-twice version's "Tap again to leave"
   screenReaderTitle: string; // the tap-twice version's calm title, e.g. "Leave suite"
+  danger?: boolean; // red title even when calm (Delete account)
+  hint?: string; // small muted words on the right while calm, e.g. "hold to confirm"
 };
 
 type Phase = 'calm' | 'holding' | 'busy';
@@ -77,7 +80,7 @@ export function HoldToConfirmRow(props: Props) {
   return <HoldRow {...props} />;
 }
 
-function HoldRow({ icon: Icon, title, busyTitle, subtitle, warning, onConfirm }: Props) {
+function HoldRow({ icon: Icon, title, busyTitle, subtitle, warning, onConfirm, danger, hint }: Props) {
   const [phase, setPhase] = useState<Phase>('calm');
   const [warningLine, setWarningLine] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -206,7 +209,7 @@ function HoldRow({ icon: Icon, title, busyTitle, subtitle, warning, onConfirm }:
               </View>
             )}
             <View style={styles.text}>
-              <SwapText style={[styles.title, red && textStyle]}>{shownTitle}</SwapText>
+              <SwapText style={[styles.title, danger && styles.titleWarn, red && textStyle]}>{shownTitle}</SwapText>
               <SwapText
                 style={[styles.subtitle, red && textStyle, problem !== null && !red && styles.titleWarn]}
                 numberOfLines={2}
@@ -214,6 +217,7 @@ function HoldRow({ icon: Icon, title, busyTitle, subtitle, warning, onConfirm }:
                 {shownSubtitle}
               </SwapText>
             </View>
+            {hint && !red && <Text style={styles.hint}>{hint}</Text>}
           </View>
         </View>
       </Animated.View>
@@ -283,6 +287,11 @@ const styles = StyleSheet.create({
     color: statusColors.hang.tagText,
   },
   subtitle: {
+    fontFamily: fonts.medium,
+    fontSize: 14,
+    color: colors.textMuted,
+  },
+  hint: {
     fontFamily: fonts.medium,
     fontSize: 14,
     color: colors.textMuted,

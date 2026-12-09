@@ -23,6 +23,9 @@
 -- Test 182 is the emoji put back on the list (0015_unblock_emoji.sql). Before 0015 it FAILS.
 -- Tests 183–207 are profile photos in Storage (0016_avatar_photos.sql). Before 0016 most of them
 -- FAIL (no avatars bucket or rules yet, no avatar_path column). After: all PASS.
+-- Tests 208–210 are deleting accounts (Profile phase 2): nobody can delete a login with SQL,
+-- not even their own. They need no new migration: they should PASS straight away. The Edge
+-- Function itself is tested by supabase/tests/delete_account_check.mjs.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -426,7 +429,13 @@ begin
         (204, 'bob',   'points it outside his folder with "../"', 'refused', $q$update public.profiles set avatar_path = {bob}::text || '/../secret.jpg' where id = {bob}$q$),
         (205, 'casey', 'changes Bob''s profile photo',            'none',    $q$update public.profiles set avatar_path = null where id = {bob}$q$),
         (206, 'casey', 'leaves Suite B',                          'ok',      $q$delete from public.suite_members where user_id = {casey}$q$),
-        (207, 'casey', 'once out, can''t see Bob''s photos',      'none',    $q$select count(*) from storage.objects where bucket_id = 'avatars'$q$)
+        (207, 'casey', 'once out, can''t see Bob''s photos',      'none',    $q$select count(*) from storage.objects where bucket_id = 'avatars'$q$),
+
+        -- T. Deleting accounts (Profile phase 2). Only the delete-account Edge Function can,
+        --    with the secret key, and only for whoever called it. Straight SQL can't.
+        (208, 'bob',   'deletes Casey''s login with SQL',         'none',    $q$delete from auth.users where id = {casey}$q$),
+        (209, 'bob',   'deletes his own login with SQL',          'none',    $q$delete from auth.users where id = {bob}$q$),
+        (210, 'anon',  'deletes Bob''s login with SQL',           'none',    $q$delete from auth.users where id = {bob}$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop

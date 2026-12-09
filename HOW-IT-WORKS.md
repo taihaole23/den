@@ -735,6 +735,24 @@ matching `design/Settings — your profile@2x.png`).
 - *Test it:* run `rls_check.sql` first (146, 147, 149, 150 FAIL), then `0012`, then `rls_check.sql`
   again (all PASS). Two browsers, same suite: change your colour on one and watch the other's Home.
 
+### Deleting your account
+At the bottom of **"you."**: **Delete account**, hold for 3 seconds (same shaking row as Leave suite).
+- **Why the app can't just do it:** deleting a login needs the project's **secret key**, which skips every
+  security rule. Anything inside an app can be dug out, so that key must never be in it.
+- **So a tiny server does it:** an **Edge Function** (`supabase/functions/delete-account/index.ts`) is our
+  own code that Supabase runs on *its* servers. Supabase hands it the secret key as an environment variable
+  there. It's never in our code, in git, or in `.env.local`.
+- **What it does:** reads your sign-in token, asks Supabase "whose is this?", deletes your photos, then your
+  login. It never looks at an id sent to it, so it can only ever delete *you*.
+- **The database does the rest:** everything about you is linked to your login with "delete with it", so
+  your profile, status, location and membership go too. If you were the owner, the longest-standing roommate
+  takes over. Your list items stay, shown as "Someone".
+- **Then** the app signs out on this phone and you're back at Welcome.
+- *Deploy it:* `npx supabase@3.5.0 login`, then
+  `npx supabase@3.5.0 functions deploy delete-account --use-api --remote=<project ref>`.
+- *Test it:* `node --env-file=.env.local supabase/tests/delete_account_check.mjs` (asks for the secret key,
+  hidden), and `rls_check.sql` (208–210 should PASS straight away).
+
 ### Profile pictures: photo, emoji or initial
 Pick a **photo**, an **emoji**, or keep your **initial**. A photo beats an emoji, and an emoji beats your initial.
 Built in 4 steps:

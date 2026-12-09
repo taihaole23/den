@@ -15,6 +15,9 @@
 //     the box empty and your old name comes back.
 //   - Email: who you're signed in as.
 //   - Your colour: 7 swatches. Tapping one saves straight away.
+//   - account: "Delete account", hold to confirm (HoldToConfirmRow, like Leave suite). It asks
+//     our delete-account Edge Function to delete me (src/lib/account.ts), then signs out here;
+//     the Redirect below then sends me to Welcome.
 //
 // Saving works like a status change (editProfile in src/state/MyStatus.tsx): the change shows
 // everywhere at once, saves in the background, and if the save fails it's put back, with an
@@ -34,6 +37,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { Camera, ChevronLeft } from 'lucide-react-native';
 
 import { RoommateRow } from '../components/home/RoommateRow';
+import { HoldToConfirmRow } from '../components/HoldToConfirmRow';
 import { ColourSwatches } from '../components/onboarding/ColourSwatches';
 import { ProfileAvatar } from '../components/onboarding/ProfileAvatar';
 import { PressableScale } from '../components/PressableScale';
@@ -42,13 +46,15 @@ import { SaveIndicator } from '../components/profile/SaveIndicator';
 import type { SheetHandle } from '../components/Sheet';
 import type { SaveState } from '../components/profile/SaveIndicator';
 import { Toast, useToast } from '../components/Toast';
+import { deleteMyAccount } from '../lib/account';
 import { deletePhotoFile, newPhotoPath, pickPhoto, preparePhoto, tidyMyPhotos, uploadMyPhoto } from '../lib/avatarPhoto';
 import type { PhotoProblem } from '../lib/avatarPhoto';
 import { primePhoto } from '../lib/photoLinks';
 import type { Profile } from '../lib/profile';
-import { editCopy, photoCopy } from '../lib/profileCopy';
+import { deleteCopy, deleteWarning, editCopy, photoCopy } from '../lib/profileCopy';
 import { useMyStatus } from '../state/MyStatus';
 import { useSession } from '../state/Session';
+import { useSuite } from '../state/Suite';
 import { allAvatarColors, colors, fonts, motion, radius, shadow, space, type } from '../theme';
 import type { AvatarColorKey } from '../theme';
 
@@ -350,6 +356,11 @@ function ProfilePage({ userId }: { userId: string }) {
             <Text style={styles.sectionLabel}>your colour</Text>
             <ColourSwatches options={allAvatarColors} value={me.color} onChange={pickColour} size={swatch} />
           </Animated.View>
+
+          <Animated.View entering={enter(300)} style={[styles.section, styles.accountSection]}>
+            <Text style={styles.sectionLabel}>account</Text>
+            <DeleteAccountRow userId={userId} />
+          </Animated.View>
         </ScrollView>
       </Animated.View>
 
@@ -367,6 +378,28 @@ function ProfilePage({ userId }: { userId: string }) {
 
       <Toast toast={toast.current} bottom={insets.bottom + space.lg} />
     </View>
+  );
+}
+
+// "Delete account", hold to confirm. Worked → signed out, and the page goes away by itself.
+function DeleteAccountRow({ userId }: { userId: string }) {
+  const { suite, members } = useSuite();
+  const remove = async () => {
+    const result = await deleteMyAccount();
+    if (!result.ok) return deleteCopy.problems[result.reason];
+  };
+  return (
+    <HoldToConfirmRow
+      danger
+      title={deleteCopy.title}
+      hint={deleteCopy.hint}
+      subtitle={deleteCopy.subtitle}
+      screenReaderTitle={deleteCopy.screenReaderTitle}
+      screenReaderConfirmTitle={deleteCopy.confirmTitle}
+      busyTitle={deleteCopy.busyTitle}
+      warning={() => deleteWarning(members, userId, suite.name)}
+      onConfirm={remove}
+    />
   );
 }
 
@@ -422,6 +455,9 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: space.md,
+  },
+  accountSection: {
+    marginTop: space.xl, // set apart from the rest, like the design: it's the one you can't undo
   },
   sectionLabel: {
     fontFamily: fonts.semiBold,

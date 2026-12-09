@@ -3,5 +3,16 @@
   "compilerOptions": {
     "strict": true,
     "allowImportingTsExtensions": true
-  }
+  },
+  // Expo's own list, plus supabase/functions: those run on Supabase's servers (Deno),
+  // not in the app, and use things the app's checker doesn't know (Deno.serve, npm: imports).
+  "exclude": [
+    "node_modules",
+    "babel.config.js",
+    "metro.config.js",
+    "jest.config.js",
+    "android",
+    "ios",
+    "supabase/functions"
+  ]
 }
