@@ -5,7 +5,8 @@
 //     listens to Supabase's onAuthStateChange, which tells us about every sign-in,
 //     sign-out and expired session, including the saved one when the app opens
 //     ("INITIAL_SESSION").
-//   - Any screen calls useSession() to read `userId` / `email`, or signOut().
+//   - Any screen calls useSession() to read `userId` / `email`, or signOut() /
+//     signOutEverywhere().
 //   - Until Supabase has read the saved session (a few milliseconds), nothing is drawn,
 //     so no screen ever has to guess "signed in or not?".
 //
@@ -15,6 +16,7 @@
 
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 
 import { clearDeviceCache } from '../lib/deviceCache';
 import { forgetPhotoLinks } from '../lib/photoLinks';
@@ -24,6 +26,7 @@ type SessionState = {
   userId: string | null; // null = signed out
   email: string | null;
   signOut: () => Promise<void>;
+  signOutEverywhere: () => Promise<string | void>;
 };
 
 const SessionContext = createContext<SessionState | null>(null);
@@ -33,6 +36,23 @@ const SessionContext = createContext<SessionState | null>(null);
 // first, so this works even offline.
 async function signOut() {
   await supabase.auth.signOut({ scope: 'local' });
+}
+
+// Signs out on EVERY device: phones, browsers, this one too (Supabase's 'global' scope).
+// The server cancels all my refresh tokens, then supabase-js removes this device's session,
+// which fires SIGNED_OUT, so the clean-up below runs exactly like a normal sign-out.
+//
+// Unlike 'local', this needs the server. Offline, supabase-js returns an error and keeps
+// you signed in here. That's on purpose: we don't fall back to a local sign-out, because the
+// other phones would stay signed in and you couldn't try again from this one.
+// Other phones don't drop out instantly: see "Sign out everywhere" in docs/TECH-NOTES.md.
+// A string = it failed, and that's what to show (ConfirmRow's onConfirm).
+async function signOutEverywhere(): Promise<string | void> {
+  const { error } = await supabase.auth.signOut({ scope: 'global' });
+  if (!error) return;
+  if (isAuthRetryableFetchError(error)) return "Can't reach den. right now. Still signed in everywhere.";
+  if (__DEV__) console.warn('[den] sign out everywhere failed:', error.message);
+  return "That didn't work. Still signed in everywhere.";
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -63,7 +83,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   if (!ready) return null;
 
-  return <SessionContext value={{ userId, email, signOut }}>{children}</SessionContext>;
+  return <SessionContext value={{ userId, email, signOut, signOutEverywhere }}>{children}</SessionContext>;
 }
 
 export function useSession() {

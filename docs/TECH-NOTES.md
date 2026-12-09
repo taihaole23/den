@@ -123,10 +123,54 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 4. `src/state/Session.tsx` listens with `onAuthStateChange`. `src/state/startRoute.ts` decides where you go:
    no profile → Profile, no suite → Find your suite, otherwise → Home.
 5. Sign out = `signOut({ scope: 'local' })`. On `SIGNED_OUT`, `clearDeviceCache()` wipes every `den.*` key.
+   Sign out everywhere = `signOut({ scope: 'global' })` (next section).
 
 - **Key technique:** passwordless one-time codes. Plus routing driven by session state ("listen, don't
   trust a button"), so expired or revoked sessions are handled too.
 - **Limits:** one code per address every 60 s (`RESEND_SECONDS`). 10 auth emails per hour for the whole project.
+
+### Sign out everywhere (built 2026-12-09)
+For a lost or borrowed phone. Settings → Account, under Sign out, tap twice (`ConfirmRow`), hint "Logs out
+your other phones too." Code: `signOutEverywhere()` in `src/state/Session.tsx`.
+1. `supabase.auth.signOut({ scope: 'global' })` sends `POST /auth/v1/logout?scope=global` with my access token.
+2. Supabase Auth deletes **every session** of mine, so every refresh token (phones, browsers, this one) stops working.
+3. supabase-js then removes this device's session and fires `SIGNED_OUT`. `Session.tsx` already listens for
+   that: `clearDeviceCache()` + `forgetPhotoLinks()`, and the tabs swap to Welcome. Same as normal sign-out.
+4. **Offline:** supabase-js returns an error and **keeps the session** (its own docs say so; checked in
+   `node_modules/@supabase/auth-js`, v2.120). We show "Can't reach den. right now. Still signed in everywhere."
+   (`isAuthRetryableFetchError`) and don't fall back to `scope: 'local'`. See the decisions log.
+
+**How quickly other devices actually lose access** ★ (the interview answer)
+- A session is two tokens. The **refresh token** is a random string the server looks up, so cancelling it
+  works instantly. The **access token** is a JWT: a signed note that says "this is user X until time T".
+  Postgres (PostgREST), Storage and Realtime only check the signature and the time. They don't ask Auth
+  whether the session still exists, so a JWT **can't be cancelled**. It works until it expires. supabase-js's
+  docs: "This does not revoke the JWT and it will still be valid until it expires."
+- Access tokens last **1 hour** by default (the project's JWT expiry setting). ⚠️ We haven't checked that
+  den-dev still uses the default: check it in the dashboard (Project Settings → JWT; the exact page name
+  may differ).
+- **The other phone, if den. is open:** supabase-js checks every 30 s and refreshes when the token has
+  under 90 s left. That refresh is refused. But (checked in `GoTrueClient.js`, `_callRefreshToken`) while
+  the access token is still valid, supabase-js **keeps** the session on purpose. Once it has truly expired,
+  the next refusal removes the session and fires `SIGNED_OUT`, so that phone wipes its `den.` data and goes
+  to Welcome. **Worst case: about 1 hour** (if it had just refreshed when you pressed the button). Average:
+  about half that.
+- **If den. is closed or in the background there:** nothing happens until it's opened (we pause token
+  refresh in the background, `src/lib/supabase.ts`). If the token has expired by then, it signs out and
+  wipes straight away. Until then, the `den.*` copies (suite, invite code, roommates) **stay on that
+  phone's storage**: no sign-out can reach a phone that isn't running den.
+- **Realtime:** the open live channel uses the same token. ⚠️ Realtime should close it when the token
+  expires (not tested by us).
+- **Photo links** already made keep working until they expire (1 hour, `LINK_LIFETIME_S`).
+- **Auth's own endpoints** (change email, `delete-account`'s `getUser`): ⚠️ Auth probably refuses the old
+  token straight away, because it looks up the session named inside the token. Not checked.
+- **If faster mattered:** shorten the JWT expiry (e.g. 10 min: more refresh requests, a little more battery
+  and data), or make RLS check that `auth.jwt() ->> 'session_id'` still exists (a lookup on every query; ⚠️
+  not checked whether RLS can read that table). Not done: an hour is fine for a dorm app.
+- **Push notifications (later):** they don't use the access token at all, so they'd keep arriving on the
+  lost phone forever. Global sign-out must delete all my push tokens. See section 8, "Push notifications".
+- **Key techniques:** stateless JWTs vs revocable refresh tokens; reading the library's source to learn
+  what happens offline instead of guessing.
 
 ### Profiles (name and colour)
 1. Onboarding: `onboarding/profile.tsx` → `updateProfile()` → `saveMyProfile()` (`src/lib/profile.ts`).
@@ -401,7 +445,8 @@ white card that puts a hairline between its rows), `Row`.
 6. **feel → Motion:** "Match my phone". Reanimated already skips animations when the phone asks for less
    motion (default `ReduceMotion.System`, checked in `node_modules`). It reads the setting once when the
    app starts, so a change applies the next time den. opens. The row's subtitle shows which you're getting.
-7. **account → Sign out** (tap twice, `ConfirmRow`, now without an icon, like the design).
+7. **account → Sign out** (tap twice, `ConfirmRow`, now without an icon, like the design), then **Sign out
+   everywhere** on its own card below (same row, `scope: 'global'`, see "Sign out everywhere" above).
 8. **developer** (dashed card, `__DEV__` only): Pretend I'm offline, Expire my status in 1 minute, Restart
    onboarding. Restart onboarding used to show in release builds too; now the whole section is dev-only.
 9. **Footer:** `den. <version> · made in Waterloo`, the version from `app.json` (`expo-constants`).
@@ -571,7 +616,10 @@ secure code randomness, and code-only emails (so link-scanners can't use up a si
 
 ### Known limits (accepted for now)
 Findings 6, 9 (items only), 10 and 14 above. Plus:
-- Sign-out is local: an already-copied access token works for up to an hour.
+- Sign-out is local: an already-copied access token works for up to an hour. **Sign out everywhere**
+  (2026-12-09) cancels every refresh token, but access tokens that were already given out still work for
+  up to an hour too (JWTs can't be cancelled). A lost phone that isn't running den. keeps its `den.*`
+  copies until den. is opened there.
 - No CAPTCHA yet.
 - Invite codes don't expire.
 - If the owner is away, nobody else can reset a leaked code.
@@ -847,6 +895,18 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   Tap twice for easy-to-undo ones. Screen readers get tap-twice.
 - **Why:** your call (2026-12-04 for Leave, 2026-12-06 for Remove, "not a modal"). ⚠️ The reason wasn't
   written down.
+
+**Sign out everywhere: tap twice, and no offline fallback** (2026-12-09)
+- **Context:** you asked for "Sign out everywhere" under Sign out, tap twice, hint "Logs out your other
+  phones too." `signOut({ scope: 'global' })` fails offline and keeps you signed in.
+- **Options:** (A) show the error and stay signed in; (B) fall back to `scope: 'local'` so at least this
+  device signs out (what supabase-js's docs suggest for a normal sign-out button).
+- **What mattered:** the button exists for a lost phone. With B, this device signs out but the lost phone
+  stays signed in, and you've lost the device you'd retry from.
+- **Choice:** A. The row turns calm and says "Can't reach den. right now. Still signed in everywhere."
+- **Tap twice (not hold):** your choice in the request. Like Sign out, it's undoable: you sign back in
+  with a code.
+- **Revisit if:** people expect it to work offline (it can't: only the server can cancel other devices).
 
 **Renaming the suite: owner only, checked by the database** (2026-12-08)
 - **Context:** you asked for "suite name (owner can rename)" in Settings. But since 0001, *any* member could
@@ -1176,6 +1236,22 @@ TypeScript + ESLint are the checks.
 - **Options:** stay foreground-only, or share in the background + arrive/leave alerts.
 - **What mattered:** privacy, battery, Google Play's background-location declaration, needing push notifications.
 - **Choice:** undecided (roadmap "later").
+
+**Push notifications** (plan started 2026-12-09; nothing built)
+- **Context:** roadmap "Push notifications (opt-in pings)", and Nudge depends on it. Settings shows the
+  section greyed out until then.
+- **Rule already decided (2026-12-09): signing out everywhere must delete ALL of my push tokens.** A push
+  token is the address a phone gets notifications at. It doesn't expire when you sign out, and sending to it
+  doesn't need the access token, so a lost phone would keep showing "Jordan's asleep" forever otherwise.
+  - Delete them **before** `signOut({ scope: 'global' })`, while this device is still signed in, e.g. a
+    database function that deletes every token row where `user_id = auth.uid()`. The other phones can't do
+    it themselves: by the time they notice they're signed out, they have no session to do it with.
+  - If deleting the tokens fails (offline), stop and don't sign out, same as today's error.
+  - Normal sign-out (`scope: 'local'`) should delete **this phone's** token only. Deleting your account
+    deletes them through the cascade (`on delete cascade` from the user).
+  - The sender should also delete any token the push service reports as no longer registered.
+- **Still undecided:** Expo's push service vs Firebase directly, what pings exist, opt-in per type.
+- **Choice:** undecided, except the rule above.
 
 **When to add Google sign-in**
 - **What mattered:** Google Cloud setup on Android vs email-limit friction.

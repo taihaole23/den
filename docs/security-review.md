@@ -354,7 +354,7 @@ on a shared device can't see them.
 
 **Fix (already planned in docs/backend-plan.md):** the encrypted `LargeSecureStore` before public release.
 Consider turning off Android backup for app data (`android.allowBackup: false`, check the Expo config docs).
-Offer a "sign out everywhere" option (`scope: 'global'`) for a lost phone.
+Offer a "sign out everywhere" option (`scope: 'global'`) for a lost phone. **Done 2026-12-09** (Settings → Account; old access tokens still last up to an hour).
 
 ---
 

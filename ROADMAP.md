@@ -15,13 +15,14 @@ Tick things off as you go (`- [x]`).
 - [x] Leave suite (hold to confirm)
 - [x] Red-team security review + batch 1 and batch 2 fixes
 - [x] Dev tools: network error toggle, expire-status button
+- [x] Sign out everywhere (Settings → Account, tap twice)
 
 ## 🔜 Next (in order)
 - [ ] Profile page (Settings → Profile), in 4 phases: name + colour (built) · delete account (deployed + tests pass) · change email (built: change 2 dashboard settings, then test) · photos (photo / emoji / initial: all 4 steps built; step 4 photos test on the web now, camera + phone cache with the next development build)
 - [ ] Settings rebuilt to the design (built: run `0013_rename_suite.sql`, then test) · help section + push notifications later
 - [ ] Owner buttons: Remove member (roommate screen) and New code (invite screen)
 - [ ] Development build: den. installed as its own app on your phone (new build needed for: expo-image, expo-image-picker, expo-image-manipulator)
-- [ ] Push notifications (opt-in pings, e.g. "Jordan's asleep")
+- [ ] Push notifications (opt-in pings, e.g. "Jordan's asleep") · must: Sign out everywhere deletes all my push tokens (plan: docs/TECH-NOTES.md section 8)
 - [ ] Get your real roommates using it for a week; note what annoys you
 - [ ] README with screenshots / GIF, tech stack, and a security section
 - [ ] 30–60s demo video: two phones, live status change, list item dropping in

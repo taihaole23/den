@@ -7,7 +7,7 @@
 //   - privacy: Location sharing → a stand-in page for now (src/app/location-sharing.tsx).
 //   - feel: Haptics on/off (saved on this phone: src/lib/haptics.ts), and Motion, which follows
 //     the phone's "reduce motion" setting (Reanimated does that by itself).
-//   - account: Sign out (tap twice: ConfirmRow).
+//   - account: Sign out, then Sign out everywhere (both tap twice: ConfirmRow).
 //   - developer: only in development builds (__DEV__), never in a release build.
 //
 // Leaving and signing out don't navigate anywhere themselves: the tabs notice you're in no
@@ -85,7 +85,10 @@ export default function SettingsScreen() {
 
       <Animated.View entering={enter(240)}>
         <SectionLabel>account</SectionLabel>
-        <SignOutRow />
+        <View style={styles.sectionGap}>
+          <SignOutRow />
+          <SignOutEverywhereRow />
+        </View>
       </Animated.View>
 
       {/* __DEV__ is false in a real release build, so this section never ships. */}
@@ -274,6 +277,22 @@ function SignOutRow() {
       subtitle={email ?? 'Signed in'}
       warning={() => "You'll need a new code to get back in."}
       onConfirm={signOut} // the tabs then swap themselves for Welcome
+    />
+  );
+}
+
+// For a lost or borrowed phone: signs out every device, this one included (Session.tsx).
+// If it fails (e.g. no signal), you stay signed in and the row says so.
+function SignOutEverywhereRow() {
+  const { signOutEverywhere } = useSession();
+  return (
+    <ConfirmRow
+      title="Sign out everywhere"
+      confirmTitle="Tap again to sign out everywhere"
+      busyTitle="Signing out everywhere…"
+      subtitle="Logs out your other phones too."
+      warning={() => 'Every phone and browser, this one too.'}
+      onConfirm={signOutEverywhere}
     />
   );
 }

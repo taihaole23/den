@@ -439,6 +439,16 @@ restart Expo with `npx expo start -c`.
   (so a stray tap doesn't cost you a new email code); tap again within 3 seconds. It signs out
   **this device only** (`scope: 'local'`; Supabase's default would sign you out everywhere).
   The tabs notice you're signed out and swap themselves for Welcome.
+- **Sign out everywhere** (Settings → Account, under Sign out): same tap-twice row, hint "Logs out
+  your other phones too." It uses `scope: 'global'`: Supabase's server cancels the sign-in on every
+  phone and browser, then this device signs out like normal (same clean-up below).
+  - **Needs signal.** With no connection it fails, says "Can't reach den. right now…", and leaves
+    you signed in so you can try again. (It doesn't fall back to signing out just this phone: your
+    lost phone would stay signed in, and you'd have no way left to retry.)
+  - **Other phones aren't kicked out the same second.** Each keeps a short "pass" (access token,
+    1 hour by default) that still works until it runs out; then it can't get a new one, signs
+    itself out, and wipes its den. data. So: gone within about an hour. Details in
+    docs/TECH-NOTES.md ("Sign out everywhere").
 - **Clean-up:** whenever the session ends (sign out, or Supabase finding it expired/revoked),
   `Session.tsx` wipes every saved item starting with `den.` (`clearDeviceCache()`), and does the same
   if the app opens signed out. The sign-in session itself is removed by Supabase.
@@ -864,6 +874,8 @@ It scrolls, with room at the bottom so the island never covers the last row.
 - **feel → Motion:** "Match my phone" (see section 8). On Android, tapping it opens the phone's
   accessibility settings (`Linking.sendIntent`), where the reduce-motion switch lives.
 - **account → Sign out:** tap twice, as before. Shows your email.
+- **account → Sign out everywhere:** tap twice, its own card under Sign out. Signs out every phone and
+  browser (see section 12, "Sign out everywhere").
 - **developer** (dashed card, only in development builds): Pretend I'm offline, **Expire my status in
   1 minute** (same status, ending a minute from now: the quick way to see the "ran out" card), and
   Restart onboarding. The whole section is hidden in release builds now (`__DEV__`).
