@@ -48,7 +48,8 @@
           "photosPermission": "den. opens your photos only when you choose a profile photo.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-status-bar"
     ],
     "extra": {
       "router": {
