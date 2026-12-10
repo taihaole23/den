@@ -1250,8 +1250,50 @@ TypeScript + ESLint are the checks.
   - Normal sign-out (`scope: 'local'`) should delete **this phone's** token only. Deleting your account
     deletes them through the cascade (`on delete cascade` from the user).
   - The sender should also delete any token the push service reports as no longer registered.
-- **Still undecided:** Expo's push service vs Firebase directly, what pings exist, opt-in per type.
-- **Choice:** undecided, except the rule above.
+- **Plan approved 2026-12-09** (Part A = native setup + one development build; Part B = everything else,
+  JS/SQL/server only, on that same build):
+  - **Delivery:** Expo's push service (it talks to Firebase Cloud Messaging for us). Firebase project +
+    `google-services.json` (public identifiers, Expo says it can be committed). The FCM V1 **service account
+    key** is secret: uploaded to EAS only, local copy deleted. Expo "Enhanced Security for Push" on; its
+    access token lives only in Supabase Edge Function secrets.
+  - **Updates:** `expo-updates` with `runtimeVersion: { policy: "fingerprint" }`. A build and an update
+    match only when their native fingerprints match, so an update that needs a library the build lacks is
+    never downloaded. Caveat: edits inside our own function-style plugin may not change the fingerprint.
+  - **Sending:** not a webhook (it fires on every change, so a burst = many pings). Instead a trigger on
+    `statuses` writes/overwrites one queue row per person ("send after now + 30 s" = the debounce), and
+    Supabase Cron (`'30 seconds'` schedule, supported on Postgres 15.1.1.61+) calls the `send-pings` Edge
+    Function only when something is due. **Real-world delay: about 30–60 s after the last change** (30 s
+    debounce + up to 30 s until the next cron tick), plus a few seconds for Expo/FCM.
+  - **Cron → function auth:** a dedicated random secret, not Supabase's master key in Vault (Supabase warns
+    the decrypted key passes through pg_net's readable request queue).
+  - **Tokens:** `push_tokens` with no table grants (unreadable from the app), changed only through checked
+    functions (save / forget this / forget all mine). Saving a token takes it away from any other account
+    (shared phone). Dead tokens deleted on `DeviceNotRegistered` (immediate ticket, or receipts checked 15+
+    min later; Expo keeps receipts 24 h).
+  - **Who gets pinged:** never the person who changed; never anyone whose own status is Sleeping; only if
+    "Let the suite know" was on (saved as a new `statuses` column); respecting each person's panel.
+  - **Settings panel (defaults: everything on, hush off, no quiet hours):** which statuses ping me, mute
+    specific roommates, "hush when someone sleeps" (optional, off), quiet hours (in my time zone, read with
+    `expo-localization`, added to the build as insurance because adding it later would need a new build).
+  - **Permission:** asked after joining/creating a suite with a friendly card, never on first launch.
+    Denied → Settings shows "Off in your phone settings" + `Linking.openSettings()`.
+  - **Tap** → that roommate's page (Home if they've left).
+  - **Icon:** black, white "d", Home-green dot `#3DBE6A`; notification accent the same green. No light/dark
+    icon variants: Android 13 themed icons (the monochrome layer) cover "match my phone".
+  - **Splash: light only for now** — `#F2F3F5` + black "den." + green dot; the in-app animated splash (dot
+    cycles the status colours) matches it exactly. **Why not dark too:** `userInterfaceStyle` is `"light"`,
+    and the docs don't say whether the dark native splash still shows then, while React Native most likely
+    reports "light" in that case, so the in-app splash couldn't match. Switching to `"automatic"` could darken
+    Android's own dialogs/keyboard/crop screen. **Revisit:** dark theme + dark splash + `automatic` together
+    in one future build (ROADMAP).
+  - **Alternate app icons: skipped (2026-12-09).** Checked `expo-alternate-app-icons` (v11), `expo-dynamic-app-icon`
+    and `@howincodes/expo-dynamic-app-icon`: none states SDK 58 support; all swap the launcher by disabling
+    `MainActivity` in favour of an `activity-alias`, with open bugs (activity recreated on every dark-mode
+    change; app won't open after first switch; duplicate icons; broken `den://` links). Notification taps and
+    deep links go through that same activity. A dot-colour picker would need its own build later (ROADMAP).
+- **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
+  token first, so offline it's blocked with "Can't reach den. right now" + Try again. **Revisit:** let
+  sign-out work offline and clean up the push token automatically when back online.
 
 **When to add Google sign-in**
 - **What mattered:** Google Cloud setup on Android vs email-limit friction.

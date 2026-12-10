@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "887841456796",
+    "project_id": "den-app-a5906",
+    "storage_bucket": "den-app-a5906.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:887841456796:android:f475fd5c96abbfdcb7e359",
+        "android_client_info": {
+          "package_name": "ca.ericzhong.den"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC89f2uyi3o_M6V3ucjZmmtHeXTupsXOeU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
