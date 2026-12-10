@@ -1,8 +1,12 @@
 // MY status in the Supabase `statuses` table (one row per person, overwritten on each change).
 //
 //   fetchMyStatus()              → my saved status, or null if I've never set one
-//   saveMyStatus(key, endsAt)    → saves it, and hands back the row exactly as the database
-//                                  stored it (including the server's own `updated_at`)
+//   saveMyStatus(key, endsAt, letSuiteKnow?)   (an update, or an insert the first time; never an upsert)
+//                                → saves it, and hands back the row exactly as the database
+//                                  stored it (including the server's own `updated_at`).
+//                                  letSuiteKnow = the sheet's "Let the suite know" toggle: the
+//                                  database queues a ping only if it's on (0018). Left out
+//                                  ("keep going") = the saved value stays as it was.
 //   readCachedStatus(userId)     → the copy kept on this device, so Home shows the right
 //                                  status the instant the app opens
 //   endsAtFor(duration)          → when a picked duration runs out
@@ -70,24 +74,55 @@ export async function fetchMyStatus(): Promise<StatusFetchResult> {
   return { ok: true, status: saved };
 }
 
-export async function saveMyStatus(key: StatusKey, endsAt: string | null): Promise<StatusSaveResult> {
+export async function saveMyStatus(
+  key: StatusKey,
+  endsAt: string | null,
+  letSuiteKnow?: boolean
+): Promise<StatusSaveResult> {
   const id = await myId();
   if (!id) return { ok: false, reason: 'signedOut' };
 
-  // "Upsert": add my row the first time, overwrite it every time after.
   // note: null for now; the line under the status ("until 11:00 pm", "since 8:40 pm")
   // is worked out from the times, so it's right in every roommate's time zone.
-  const { data, error, status } = await supabase
-    .from('statuses')
-    .upsert({ user_id: id, status: key, ends_at: endsAt, note: null })
-    .select('status, ends_at, note, updated_at') // send back what was actually saved
-    .single();
+  const changes = {
+    status: key,
+    ends_at: endsAt,
+    note: null,
+    ...(letSuiteKnow === undefined ? {} : { let_suite_know: letSuiteKnow }),
+  };
 
+  // Overwrite my row, or add it the very first time.
+  // Why not one "upsert": an upsert reads the values it writes back in (Postgres's EXCLUDED),
+  // and that needs permission to READ let_suite_know, which nobody has (0018 keeps it
+  // write-only). A plain update or insert only needs permission to write it.
+  let result = await updateMyRow(id, changes);
+  if (!result.error && !result.data) {
+    result = await insertMyRow(id, changes); // no row yet: my first status ever
+    // Another of my devices added it a moment ago ("duplicate key")? Then it exists: update it.
+    if (result.error?.code === '23505') result = await updateMyRow(id, changes);
+  }
+
+  const { data, error, status } = result;
   if (error) return { ok: false, reason: problemFrom(error, status, 'saveMyStatus') };
+  if (!data) return { ok: false, reason: 'unknown' }; // (only if the row vanished mid-save)
   const saved = fromRow(data);
   await writeCache(CACHE_KEY, id, saved);
   return { ok: true, status: saved };
 }
+
+// Both send back the row as saved (only the columns the app may read). maybeSingle: none = no row.
+type StatusChanges = { status: StatusKey; ends_at: string | null; note: null; let_suite_know?: boolean };
+const SAVED_COLUMNS = 'status, ends_at, note, updated_at';
+
+const updateMyRow = (id: string, changes: StatusChanges) =>
+  supabase.from('statuses').update(changes).eq('user_id', id).select(SAVED_COLUMNS).maybeSingle();
+
+const insertMyRow = (id: string, changes: StatusChanges) =>
+  supabase
+    .from('statuses')
+    .insert({ user_id: id, ...changes })
+    .select(SAVED_COLUMNS)
+    .maybeSingle();
 
 // When a duration runs out, as ISO text for the database. null = no end time.
 //   30 min / 1 hour → that long from now

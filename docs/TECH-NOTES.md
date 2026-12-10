@@ -91,7 +91,9 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | **Supabase database (REST)** | Read and write tables: `from('statuses').upsert(...)`, `.select()`, `.update()` | `src/lib/profile.ts`, `status.ts`, `members.ts`, `list.ts`, `suite.ts`, `locations.ts` | API, through the supabase-js SDK |
 | **Supabase RPC** (database functions) | `create_suite`, `join_suite`, `remove_member`, `reset_suite_code`, `set_suite_home` | `src/lib/suite.ts` (`supabase.rpc(...)`) | API, through the SDK |
 | **Supabase Auth** | Email code sign-in (`signInWithOtp`, `verifyOtp`), changing your email (`updateUser({ email })` + `verifyOtp` type `email_change`), session refresh, sign-out | `src/lib/auth.ts`, `src/state/Session.tsx`, `src/lib/supabase.ts` | API, through the SDK |
-| **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts` | Our own server code (Deno), called through the SDK |
+| **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers. `send-pings` (B3b): sends the due status pings through Expo | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts`; `send-pings` is called by Supabase Cron only (`supabase/functions/send-pings/`) | Our own server code (Deno) |
+| **Supabase Cron + pg_net + Vault** (B3b) | Cron (`pg_cron`) runs `private.kick_send_pings()` every 30 s; it calls `send-pings` over the web with `pg_net` only when a ping is due. Vault keeps `project_url` and `send_pings_secret` encrypted in the database | `supabase/migrations/0020_send_pings_cron.sql` | Database extensions |
+| **Expo Push Service** (B3b) | Takes our pings and hands them to Firebase: `POST https://exp.host/--/api/v2/push/send`, ≤ 100 per request | `supabase/functions/send-pings/index.ts` (and `scripts/push-test.ps1` by hand) | API (plain `fetch`) |
 | **Supabase Realtime** | Live updates over one WebSocket: Postgres Changes on a private channel | `src/lib/realtime.ts`, `src/state/LiveUpdates.tsx` | API (WebSocket), through the SDK |
 | **Resend (SMTP)** | Sends the sign-in and change-email code emails from `codes@den.ericzhong.ca`. **Supabase** talks to Resend, not the app. | Supabase dashboard → SMTP settings. Templates in `supabase/email-templates/` | Email service |
 | **OpenFreeMap** | Map tiles, map label fonts ("glyphs") and icon sprites | `src/components/map/den-map-style.json` (`tiles.openfreemap.org`) | Public tile API, no key |
@@ -354,7 +356,8 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
    Custom / Until I change).
 2. `updateMyStatus()` (`src/state/MyStatus.tsx`) puts the new status on screen at once as `pending`
    (optimistic).
-3. `saveMyStatus()` (`src/lib/status.ts`) upserts my `statuses` row and gets the saved row back, including
+3. `saveMyStatus()` (`src/lib/status.ts`) updates my `statuses` row (or inserts it the first time; not an
+   upsert since 0018, see section 8 "Step B3a") and gets the saved row back, including
    the **server's** `updated_at`.
 4. Each save gets a number (`lastSaveId`). Only the newest save is allowed to change the screen, so two
    quick changes can't finish in the wrong order.
@@ -482,10 +485,12 @@ white card that puts a hairline between its rows), `Row`.
 | `profiles` | person | `id` (= login id), `name` (1–30), `color` (7 keys), `updated_at` (0012), `avatar_emoji` (0014, null = initial), `avatar_path` (0016, null = no photo; must be in your own folder) |
 | `suites` | suite | `name` (1–40), `code` (6 chars, unique), `created_by`, `members_changed_at` (0009), `home_lat/home_lng` (0011) |
 | `suite_members` | person in a suite | `suite_id`, `user_id` (**unique** = one suite each), `role` (owner/member), `joined_at` |
-| `statuses` | person | `status`, `ends_at`, `note`, `updated_at` (current status only, no history) |
+| `statuses` | person | `status`, `ends_at`, `note`, `updated_at` (current status only, no history), `let_suite_know` (0018, default true; write-only: nobody can read it back) |
 | `shopping_items` | list item | `suite_id`, `name` (1–80), `added_by` (set to null if that account is deleted), `done`, `done_at`, `deleted_at` (0003) |
 | `suite_removals` | removed person | `user_id`, `suite_id` (no foreign key, so the note outlives the suite), `suite_name`, `removed_at` |
 | `locations` | person | `lat`, `lng` (both or neither), `updated_at` (latest only) |
+| `push_tokens` | phone | `token` (primary key, Expo format), `user_id`, `created_at`, `updated_at` (0017; no grants, only 3 functions) |
+| `ping_queue` | person | `status` + `ends_at` (waiting to be announced), `send_after` (null = nothing waiting), `sent_status` + `sent_ends_at` (last actually pinged), `updated_at` (0018; app: no grants; `service_role`: read + mark sent, though `send-pings` only uses 0019's `claim_due_pings`) |
 | `private.join_attempts` | wrong code guess | `user_id`, `attempted_at` (unreachable from the app) |
 | `private.avatar_emojis` | allowed avatar emoji | `emoji` (primary key; 1,109 rows; unreachable from the app) |
 | `storage.objects` (Supabase's) | stored file | `bucket_id`, `name` (= path). Our rules on it are in 0016. Bucket `avatars`: private, 1 MB, JPEG. |
@@ -510,6 +515,10 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0014 | Emoji avatars: `private.avatar_emojis` (the allowed list) + `profiles.avatar_emoji` (a foreign key to it) + permission to change your own. |
 | 0015 | Puts 🖕 🍆 💦 back on the emoji list: den. doesn't censor emoji. |
 | 0016 | Profile photos: private `avatars` bucket (1 MB, JPEG), upload/view/delete rules on `storage.objects`, `private.my_avatar_file_count()`, `profiles.avatar_path` + permission to change your own. |
+| 0017 | Push tokens: `push_tokens` (no grants) + `save_push_token` / `forget_push_token` / `forget_all_my_push_tokens`. |
+| 0018 | Ping queue: `statuses.let_suite_know` (write-only: `select` on `statuses` becomes column-level), `ping_queue` (no app grants; `service_role` may read + update only the 3 "sent" columns), trigger `statuses_queue_ping`. Nothing sends yet. |
+| 0019 | Sending, part 1: `claim_due_pings(max_rows)` + `forget_dead_push_tokens(dead, checked_before)`, `service_role` only. |
+| 0020 | Sending, part 2: `pg_cron` + `pg_net` on, `send_pings_secret` made in Vault (needs `project_url` added first), `private.kick_send_pings()`, cron jobs `send-pings` (30 s) and `send-pings-history-cleanup` (daily). |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -539,6 +548,9 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `public.set_suite_home(lat, lng)` | Owner only. Rounds to ~10 m. `null, null` clears it. Bad input → `bad_spot`. |
 | `public.rename_suite(name)` | Owner only (0013). Trims spaces, 1–40 letters, else `bad_name`. Returns the name as saved. |
 | `private.my_avatar_file_count()` | How many files are in *my* `avatars` folder (0016). Used by the "fewer than 3" upload rule. `security definer`, only ever counts the asker's folder. |
+| `public.claim_due_pings(max_rows)` | `service_role` only (0019). Locks due `ping_queue` rows (`for update skip locked`), marks them handled, skips `no_suite` / `ran_out` / `stale`, returns name + status + recipients' tokens. |
+| `public.forget_dead_push_tokens(dead, checked_before)` | `service_role` only (0019). Deletes tokens Expo called `DeviceNotRegistered`, unless re-saved after `checked_before`. |
+| `private.kick_send_pings()` | Run by Cron every 30 s (0020). Nothing due → nothing. Else `net.http_post` to `send-pings` with the `x-den-secret` header. |
 
 ### Triggers (code the database runs by itself when a row changes)
 | Trigger | When | Does |
@@ -550,6 +562,7 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `suite_members_forget_location` | after a leave | deletes that person's `locations` row |
 | `shopping_items_limit_size` | before each new item | permanently deletes items hidden over a day ago, refuses item 501 |
 | `locations_prepare` | before a spot is saved | rounds to 4 decimals, stamps `updated_at` |
+| `statuses_queue_ping` → `private.queue_status_ping` | after a status is saved | queues / re-times / cancels that person's ping in `ping_queue` (0018, see section 8 "Step B3a") |
 
 **Realtime publication** (`supabase_realtime`): `statuses`, `shopping_items` (0004), `suite_removals`
 (0008), `suites` (0009), `locations` (0010), `profiles` (0012).
@@ -697,6 +710,11 @@ These are OK while den. is a few suites of people who know each other. Revisit b
 | **Publication** | A named list of tables whose changes Postgres shares from its change log. | `supabase_realtime`. |
 | **Postgres Changes** | Realtime's feature that sends table changes, checked against RLS. | All of den.'s live updates. |
 | **Polling vs push** | Asking "anything new?" over and over, vs being told. | Push (Realtime) + a fetch on reconnect / pull-to-refresh. |
+| **Cron job** | Code the server runs on a timer, by itself. | `send-pings` every 30 s (`pg_cron`, 0020). |
+| **Vault** | Encrypted storage for secrets inside the database. | `project_url`, `send_pings_secret` (0020). |
+| **`for update skip locked`** ★ | "Lock these rows for me; skip any someone else already locked." The standard way to let several workers share one queue without doing a job twice. | `claim_due_pings` (0019). |
+| **At most once / at least once** ★ | Delivery promises: never twice (but maybe lost), or never lost (but maybe twice). | Pings are at most once: a late ping is worse than none. |
+| **Push ticket / receipt** | Expo's two answers: the ticket (right away: "accepted") and the receipt (later: "delivered to Google/Apple, or why not"). | Tickets checked in `send-pings`; receipts are a TODO. |
 | **Stale-while-revalidate** ★ | Show the saved copy at once, then fetch the fresh one. | `deviceCache.ts`: profile, suite, members, status, list. |
 | **Cache tagging** | Save the owner's id with each copy, and ignore copies that aren't yours. | `readCache(key, userId)`. |
 | **Rate limiting** ★ | Capping how often something can happen. | 10 wrong codes/hour, 10 emails/hour, one code per 60 s. |
@@ -1218,6 +1236,13 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   Deno on Supabase (it uses `Deno.serve` and `npm:` imports), which the app's TypeScript and ESLint don't
   know. Check it with `npx deno check supabase/functions/delete-account/index.ts` instead.
 
+**Node scripts are linted as Node** (2026-12-10)
+- `eslint.config.js` has a block for `scripts/**/*.js`: CommonJS, with Node's built-in names (`require`,
+  `module`, `__dirname`, `__filename`, `process`). **Why:** `scripts/icons/make.js` failed the full lint
+  on `__dirname`. Telling ESLint where it runs keeps it checked; ignoring it (like `supabase/functions/`)
+  would hide real mistakes. The names are listed by hand rather than using the `globals` package,
+  because that's only installed as a dependency of ESLint itself, not ours, and could vanish in an update.
+
 **Eased timing, no springs.** **Why:** the springs wobbled, and you want motion quick and calm (150–300 ms).
 
 **Haptics switch saved on the phone, and kept after sign-out** (2026-12-08)
@@ -1531,6 +1556,158 @@ TypeScript + ESLint are the checks.
   - **What covers this gap instead:** the next sign-in on that phone moves the token to the new person
     (`save_push_token`), and B3's sender will delete tokens Expo reports as `DeviceNotRegistered` and skip
     people who aren't in a suite. ⚠️ Revisit if it shows up in B7.
+- **Step B3a (2026-12-10): the ping queue. Nothing sends yet** (B3b = cron + `send-pings`).
+  - **Migration `0018_ping_queue.sql`:** `statuses.let_suite_know` (default true; the app may write it),
+    table `ping_queue` (one row per person, `on delete cascade` from `profiles`), trigger
+    `statuses_queue_ping`. Tests 231–273 in `rls_check.sql`, with a new `sender` actor
+    (`service_role`) and Carol added as an actor. The ping tests use Bob and Dana (Dana moves into
+    Suite B first): Alice, Carol and Casey are already deleted by then (tests 80, 83, 229). `n` in
+    the results is now the test number (it used to be the row number).
+  - **How "ran out" is stored: it isn't.** A status only has `ends_at`; the phones grey it out once that
+    has passed (`describeStatus`). No row changes, so no trigger fires. The saves that *look* like expiry
+    ("keep going", dev "Expire my status in 1 minute") keep the **same status** with a new end time, and the
+    trigger ignores those.
+  - **The trigger queues only when:** `auth.uid()` = the row's owner (the person did it, not an admin
+    edit in the dashboard), the status key changed (or it's their first status), and `let_suite_know`
+    is true. Each queued change sets `send_after = now() + 30 s` (the debounce: 3 quick changes = 1 row).
+  - **Skipping repeats (my design):** the row also remembers `sent_status` + `sent_ends_at`, written by
+    the sender once a ping really went out. If a new loud status equals `sent_status` **and that pinged
+    status hasn't run out**, the waiting ping is cancelled (`send_after = null`). Studying → Home →
+    Studying within 30 s = nothing sent. **Why the end-time check:** "Studying until 3 pm" pinged, ran out,
+    then at 8 pm Home → Studying: the suite last saw "ran out", so "studying" is news again.
+  - **Quiet change (toggle off):** cancels any waiting ping **and forgets `sent_status`**. Why cancel:
+    Home (loud) → Sleeping (quiet) would otherwise still announce "home" 30 s later, which is now wrong.
+    Why forget: the suite now sees something other than the last ping, so a later loud change back to
+    it is news. Cost: Studying (pinged) → Home (quiet) → Studying (loud) within 30 s sends "studying" again.
+  - **Grants:** Supabase stopped giving new `public` tables any automatic grants (new projects
+    2026-05-30, all projects 2026-10-30; [changelog](https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically)),
+    `service_role` included. So: `anon`/`authenticated` nothing; `service_role` `select` + `update
+    (sent_status, sent_ends_at, send_after)`. No insert or delete: the sender can't invent pings or
+    change what one says. `service_role` skips RLS, so these grants are its whole fence.
+  - **Why `public`, not `private`:** same as `push_tokens`: the Edge Function reads it through the API,
+    which only sees exposed schemas. No grants = still invisible to the app.
+  - **App:** `saveMyStatus(key, endsAt, letSuiteKnow?)` sends `let_suite_know` with each change from the
+    sheet; "keep going" leaves it out (the saved value stays). The toggle still starts **on** each time
+    den. opens (remembered only for the session, as before). Not read back from the database.
+  - **For B3b to get right:**
+    - Mark a ping sent with a guard, e.g. `update … where user_id = $1 and send_after = <the value it
+      read>`, so a change that arrived while sending isn't overwritten (it re-timed `send_after`).
+    - Skip people with no suite, and pings whose status has already run out by send time.
+    - Two cron runs must not send the same row twice (claim rows atomically).
+  - **`let_suite_know` is write-only (decided 2026-12-10).** Otherwise suitemates could tell which
+    changes were made quietly. The app never reads it back (the toggle starts on each launch), so 0018
+    swaps 0001's whole-table `select` on `statuses` for `select (user_id, status, ends_at, note,
+    updated_at)`. Tests 268–271: a roommate can't read it, you can't read your own (not even through
+    `returning`), and the app's real save + read-back still works.
+    - **Why it's safe for the app:** every read of `statuses` names its columns (`members.ts`,
+      `status.ts`), and PostgREST only reads back the columns in `?select=`. `select *` would now fail.
+    - **Realtime:** its row check compares each column against what the listener may read
+      (`has_column_privilege`), so hidden columns should be left out of the payload. ⚠️ Not stated
+      in Supabase's docs; confirmed only by the two-device live test after running 0018.
+    - **Side effect:** any column added to `statuses` later is unreadable until it's added to the grant.
+    - **Gotcha found by the first test run (2026-12-10): no more upsert for statuses.** The app saved
+      with `upsert` (`insert … on conflict do update set let_suite_know = excluded.let_suite_know`).
+      Reading `EXCLUDED.let_suite_know` counts as reading the column, so with no `select` on it the
+      save failed with "permission denied for table statuses" (Postgres says "table" even for one
+      column). `saveMyStatus` now does **update, then insert if there was no row** (then update
+      again on a `23505` duplicate if another device inserted first): the same pattern as the profile
+      save. Test 272 pins the upsert refusal, 273 shows the older app's upsert (no `let_suite_know`)
+      still works, so phones on the old version keep saving. ⚠️ The "EXCLUDED needs SELECT" reason is
+      inferred from the error; test 272 is what confirms it.
+  - ⚠️ **Not covered:** "keep going" doesn't refresh `sent_ends_at`, so after extending a pinged status
+    past its first end time, a quick bounce away and back can repeat the ping. Rare; left simple.
+- **Step B3b (2026-12-10): pings really send.** Cron → `send-pings` → Expo. Docs checked 2026-12-10:
+  Supabase "Scheduling Edge Functions", "Cron" + quickstart, "pg_net", "Vault", "Function configuration",
+  "Secrets", "Securing Edge Functions"; Expo "Send notifications with the Expo Push Service"; the
+  `functions deploy` / `secrets set` flags from `npx supabase@3.5.0 … --help`.
+  - **The chain:** status saved → 0018's trigger queues it (30 s debounce) → **Cron** (`pg_cron`, job
+    `send-pings`, schedule `'30 seconds'`) runs `private.kick_send_pings()` → nothing due = stop (no web
+    request; that's almost every tick) → else **pg_net** `net.http_post` to `/functions/v1/send-pings`
+    with header `x-den-secret` → the function claims, sends, cleans up.
+  - **Cron → function auth (as planned):** our own 64-character random secret, made **inside the
+    database** (`extensions.gen_random_bytes(32)` → hex, Vault name `send_pings_secret`), so nobody types
+    it and it never passes through chat or a file. You copy it once from Vault into the Edge Function
+    secret `SEND_PINGS_SECRET`. The function compares it in constant time (SHA-256 both, compare every
+    byte). **Why not Supabase's secret key, as their docs do:** pg_net keeps requests (headers included)
+    in `net.http_request_queue` until sent, and Supabase's own page warns "any role that can log in to your
+    database can read the secret key while the request waits". This secret can only ask send-pings to
+    send what's due anyway. The project address is in Vault too (`project_url`, not secret), so the same
+    migration works on the future production project.
+  - **JWT check off for this function** (`--no-verify-jwt` at deploy, confirmed in the CLI's own help):
+    Supabase's gateway would otherwise demand a sign-in token, and cron has none. Our secret is the lock
+    instead. Supabase's "Securing Edge Functions" page recommends the same for cron/pg_net callers.
+    (`delete-account` keeps it on.)
+  - **Claiming (`claim_due_pings`, 0019) ★:** one SQL statement locks up to 50 due rows with
+    `for update skip locked` (a row another run holds is skipped, not waited for), sets `send_after =
+    null`, writes `sent_status` / `sent_ends_at`, and returns name + status + recipients' tokens. So two
+    overlapping runs can never get the same row. A status change landing mid-claim waits for the row
+    lock, then sees the new `sent_status`: a bounce back to what's being sent is skipped as a repeat,
+    anything else re-queues. The function reads status from the **locked** row (the newest version),
+    not from the start-of-statement snapshot.
+  - **At most once (decided by me 2026-12-10, ⚠️ not yet confirmed by you):** a ping is marked handled
+    when it's claimed, before Expo answers. If Expo is down (after 2 retries: 1 s, 2 s, on 429/5xx), that
+    ping is lost, not retried next tick. **Why:** a late "Jordan's home." is worse than none (same idea as
+    quiet hours, "skipped, not delayed"), and a crash halfway can never double-send. Cost: after a lost
+    ping, `sent_status` still says it went out, so a quick bounce back to it would be skipped.
+  - **Skips** (sent to nobody, "last pinged" memory **forgotten** so a later real change isn't mistaken
+    for a repeat): `no_suite` (left since changing), `ran_out` (`ends_at` passed before sending) and
+    `stale` (due for over 5 min: cron or the function was down, or rows left over from B3a testing,
+    which would otherwise all go out the moment send-pings first ran).
+  - **Recipients:** same suite, not the sender, has a saved phone, and **"Sleep time"**: not anyone whose
+    own status is Sleeping **and still current**. A Sleeping that ran out counts as awake (the app greys
+    it out too). Built in as always-on; B4 makes it a per-person setting. A ping with no recipients is
+    still marked sent (the suite can see it in the app anyway).
+  - **The message** (`supabase/functions/send-pings/copy.ts`, one table for all 6 statuses; the wheel
+    and the database have exactly these 6, the design mock's "at the gym" was never built): title
+    `"<name>'s asleep."`, body `"Tiptoe mode."`, `channelId: "status"`, `data: { type: "status", userId }`,
+    `priority: "high"` (Expo: "may wake sleeping devices"; normal "may be delayed"), `ttl: 1800` (Expo's
+    default is 4 weeks: a phone that was off all day would wake to stale pings). One message per phone,
+    batches of ≤ 100 (Expo's limit). ⚠️ Lines awaiting your approval.
+  - **Expo access token:** if the Edge Function secret `EXPO_ACCESS_TOKEN` exists, it's sent as
+    `Authorization: Bearer …`. So B6 = set that secret, then flip Enhanced Security on at expo.dev
+    (secrets are read immediately, no redeploy). With the switch on and no secret, Expo answers 401
+    `UNAUTHORIZED`: logged as a failed batch.
+  - **Dead phones:** a ticket with `details.error === "DeviceNotRegistered"` → `forget_dead_push_tokens(
+    dead, checked_before)`. `checked_before` = the time before claiming, so a phone that signed in again
+    a moment ago (its `updated_at` is newer) is kept.
+  - **Logs:** one line of counts per run (`claimed`, `skipped`, `messages`, `accepted`, `rejected`,
+    `failedBatches`, `deadTokensDeleted`). Never tokens, names or statuses; database errors log only
+    their code, Expo errors only theirs.
+  - **Grants:** the sender calls the two 0019 functions (`service_role` only, `security definer`), so it
+    still has **no** grants on `push_tokens`. 0018's direct `select` / `update` on `ping_queue` for
+    `service_role` is now unused; left in place for now. ⚠️ Revoke it in B7.
+  - **Housekeeping:** `cron.job_run_details` isn't cleaned by Supabase (their docs say so) and a 30 s
+    job adds ~2,900 rows a day, so job `send-pings-history-cleanup` deletes these jobs' history older
+    than 2 days, nightly at 04:10 UTC. pg_net keeps responses 6 h by itself.
+  - **Real-world delay:** 30 s debounce + 0–30 s until the next tick + a few seconds for Expo/FCM.
+  - **TODO: receipts.** A ticket "ok" only means Expo accepted it. The real outcome comes later as a
+    **receipt** (`POST /--/api/v2/push/getReceipts`, ≤ 1000 ids, check ~15 min later, kept 24 h). It can
+    also say `DeviceNotRegistered`, or `MismatchSenderId` / `InvalidCredentials` (FCM setup problems).
+    Plan: keep ticket ids + token in a small table, a second cron job checks them after 15 min, deletes
+    dead tokens, logs counts of other errors. Not built: the ticket check already catches most dead
+    phones, and the 10-phone cap (0017) bounds the rest.
+  - **Tested:** Deno type check; the function ran locally under Deno against a fake Supabase + fake Expo
+    (no / wrong secret → 401 with no database call; 151 messages → batches of 100 + 51; a 503 retried; a
+    `DeviceNotRegistered` token deleted; Expo 401 not retried; logs had no names/tokens/statuses). SQL
+    parsed with Postgres's own parser (`libpg-query`). `rls_check.sql` tests 274–317 (needs 0019 + 0020).
+  - **Manual test plan (what SQL can't test):**
+    1. **The door:** in PowerShell, `Invoke-RestMethod -Method Post` to the function URL with no header
+       → 401 `not_allowed`; with a wrong `x-den-secret` → 401. (The right secret: never by hand.)
+    2. **The real path:** phone signed in as you, den. **fully closed** (swiped away). A second account on
+       the web in the same suite changes status with "Let the suite know" on → ping in the shade within
+       ~30–60 s, saying the right name and line. Tapping it opens den. (B5 makes it open the roommate).
+    3. **Debounce:** second account changes 3 times quickly → one ping, for the last one.
+    4. **Repeat skip:** Studying → (ping) → Home → Studying within 30 s → no second ping.
+    5. **Quiet:** toggle off → no ping. **Sleep time:** set *your* status to Sleeping → no ping.
+    6. **Never yourself:** change your own status on the phone → no ping on it.
+    7. **Logs:** Dashboard → Edge Functions → send-pings → Logs: only count lines.
+    8. **Cron:** `select status, return_message, start_time from cron.job_run_details where jobid =
+       (select jobid from cron.job where jobname = 'send-pings') order by start_time desc limit 10;`
+       → `succeeded`. And `select status_code, timed_out from net._http_response order by created desc
+       limit 5;` → 200 after a ping.
+    9. **Dead phone (later, optional):** uninstall den. on a spare device that had a token, trigger a ping
+       → that token disappears from `push_tokens` (may take a few pings: FCM doesn't always know at once).
+    10. **Overlap (not testable by hand):** covered by `for update skip locked` + test 284.
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
   token first (since B1), so offline it's blocked with "Can't reach den. right now. Still signed in."
   (only on a phone that saved a token). **Revisit:** let

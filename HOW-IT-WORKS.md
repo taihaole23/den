@@ -530,8 +530,10 @@ restart Expo with `npx expo start -c`.
   so turning it on doesn't sign you out.
 
 **Changing your status for real (Step 8).**
-- `src/lib/status.ts` has `fetchMyStatus()` and `saveMyStatus(status, endsAt)`. There's one row per
-  person in `statuses`, and saving overwrites it (an "upsert": add the row the first time, replace it after).
+- `src/lib/status.ts` has `fetchMyStatus()` and `saveMyStatus(status, endsAt, letSuiteKnow?)`. There's one
+  row per person in `statuses`, and saving overwrites it: update my row, or add it the very first time.
+  (It used to be one "upsert" call; since 0018 that's refused, because an upsert has to *read* "Let the
+  suite know" and nobody may.)
 - **When it runs out** (`endsAtFor`): 30 min / 1 hour → that long from now. Tonight → the next 9:00 am.
   Custom → the time you picked. Until I change → no end time (see "Until I change" below).
 - **"since 8:40 pm" is the server's time.** The database stamps `updated_at` itself (a trigger, and the
@@ -938,6 +940,49 @@ Nothing real sends pings yet. This stage just proves a ping can reach the phone.
 - **Motion:** the gap opens and the card fades up into it; the pretend ping drops in just after.
 - **Testing:** Settings → developer → **Reset pings card** forgets every "Not now", and Home re-checks
   straight away. It can't switch notifications off for you; do that in the phone's settings.
+
+### Push notifications, step B3a: the waiting room for pings
+Nothing is sent yet. This step only decides *what would be sent, and when*. (Sending is step B3b.)
+- **"Let the suite know"** on the Change status sheet is now saved with your status
+  (`statuses.let_suite_know`, migration `0018_ping_queue.sql`). It's *write-only*: nobody can read it
+  back, not even you, so roommates can't tell which changes you made quietly.
+- **The waiting room is the table `ping_queue`:** one row per person, holding the status
+  waiting to be announced and when it may go out (`send_after`). The app can't see or touch it.
+  The future sender may read it and mark pings as sent, nothing more.
+- **A database trigger fills it** every time a status is saved, but only if: *you* changed it (not an
+  admin in the dashboard), it's a different status from before, and the toggle was on. Each change
+  restarts a 30-second wait, so tapping Studying → Guests → Sleeping quickly = one ping, for Sleeping.
+- **Repeats are skipped:** the row remembers the last status the suite was actually pinged about. Go
+  Studying → Home → Studying within 30 s and you've ended where you started: nothing to send.
+- **Toggle off** cancels anything still waiting, so a quiet change never lets an older ping slip out.
+- **A status running out never pings:** running out isn't saved anywhere (each phone just notices the
+  end time has passed), and "keep going" keeps the same status, which doesn't count as news.
+- *Test it:* run `0018`, then `rls_check.sql` (231–273 PASS). Then change your status in the app and look
+  at Table Editor → `ping_queue`.
+
+### Push notifications, step B3b: pings really send
+Change your status, and about 30–60 seconds later your roommates' phones buzz: **"Jordan's asleep. /
+Tiptoe mode."**, even with den. closed.
+- **A timer on the server (Supabase Cron)** wakes up every 30 seconds and asks one question: "is any ping
+  due?" Almost always the answer is no, and it goes back to sleep. If yes, it calls our Edge Function
+  `send-pings` over the web (`0020_send_pings_cron.sql`).
+- **A password only the two of them know.** The call carries a long random secret, made by the database
+  itself and kept in Supabase's **Vault**. The function refuses any call without it, so nobody on the
+  internet can make it run. (Not Supabase's master key: that would be too powerful to send around.)
+- **`send-pings`** (`supabase/functions/send-pings/index.ts`) asks the database for the due pings with one
+  call, `claim_due_pings()` (`0019_send_pings.sql`). That call also marks them as taken, all in one step,
+  so if two runs ever overlap they can't both send the same ping.
+- **Who gets it:** everyone else in your suite who has den. on a phone with notifications allowed. Not you.
+  Not someone whose own status is Sleeping right now ("Sleep time"; B4 turns it into a setting).
+- **Skipped:** if your status already ran out before it could be sent, you left the suite meanwhile, or it's
+  over 5 minutes late (the server was down): old news isn't worth a buzz.
+- **The words** are all in one small table, `supabase/functions/send-pings/copy.ts`. Change a line there and
+  redeploy the function: no app update needed.
+- **Expo** delivers them (up to 100 per request). If Expo says a phone doesn't exist any more (den. was
+  uninstalled), that phone's address is deleted from `push_tokens`.
+- **Never twice, maybe never:** if Expo is down, that ping is dropped instead of arriving late.
+- *Test it:* run `0019`, then `0020` (step 0 at its top first), then `rls_check.sql` (274–317 PASS). The
+  full step-by-step is in docs/TECH-NOTES.md, step B3b, "Manual test plan".
 
 ---
 

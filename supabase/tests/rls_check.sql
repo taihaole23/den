@@ -28,12 +28,23 @@
 -- Function itself is tested by supabase/tests/delete_account_check.mjs.
 -- Tests 211–230 are push tokens (0017_push_tokens.sql). Run 0017 BEFORE this script: it needs
 -- the push_tokens table (or it stops with an error).
+-- Tests 231–273 are the ping queue (0018_ping_queue.sql): the app can't see or touch it, the
+-- sender (service_role, actor 'sender') can only read it and mark pings sent, quick changes
+-- become one ping, repeats are skipped, quiet changes and "ran out" queue nothing, and nobody
+-- can read "Let the suite know" back (269–273). Run 0018 BEFORE this script: it needs the
+-- ping_queue table (or it stops with an error).
+-- Tests 274–317 are sending pings (0019_send_pings.sql + 0020_send_pings_cron.sql): only the
+-- sender can claim pings or delete dead phones, nothing is sent early or twice, the sender's own
+-- phone and sleeping roommates are left out, pings that ran out, went stale or whose sender left
+-- are skipped, the cron kick only calls the function when something is due, and deleting an
+-- account deletes its queue row. Run 0019 AND 0020 first (306–312 need 0020's cron job and Vault secrets).
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
 -- DELETEs on fake data. It's safe: click "Run this query".
 --
--- You get ONE table back: one line per attempt, with PASS or FAIL.
+-- You get ONE table back: one line per attempt, with PASS or FAIL. `n` is the test's number
+-- (blank on the last two lines).
 -- Everything must say PASS. The last two lines are the summary and the
 -- proof that nothing was left behind.
 --
@@ -53,6 +64,7 @@
 --   Casey  has a profile but no suite yet (for the join tests)
 --   Dana   has a profile but no suite (guesses invite codes); gets her own
 --          Suite C in test 98, to check notes don't leak to other suites
+--   sender the send-pings Edge Function (role service_role, nobody signed in)
 --
 -- "Acting as" someone = two settings, just for this transaction:
 --   role                 → authenticated (signed in) or anon (signed out)
@@ -460,20 +472,148 @@ begin
         (227, 'bob',   'signs out everywhere (forgets all his phones)', 'ok', $q$select public.forget_all_my_push_tokens()$q$),
         (228, 'admin', 'Bob has no phones left, Casey keeps hers', 'count:1', $q$select count(*) from public.push_tokens where user_id in ({bob}, {casey})$q$),
         (229, 'admin', 'Casey''s account is deleted (setup)',     'ok',      $q$delete from auth.users where id = {casey}$q$),
-        (230, 'admin', 'her phone went with it',                  'count:0', $q$select count(*) from public.push_tokens where token = 'ExponentPushToken[test-bob-1]'$q$)
+        (230, 'admin', 'her phone went with it',                  'count:0', $q$select count(*) from public.push_tokens where token = 'ExponentPushToken[test-bob-1]'$q$),
+
+        -- V. The ping queue (0018_ping_queue.sql). Alice, Carol and Casey were deleted earlier
+        --    (tests 80, 83, 229): only Bob (alone in Suite B) and Dana (Suite C) are left, so Dana
+        --    moves into Suite B first. This whole script is ONE transaction, so now() is the same
+        --    moment in every test ("due 30 s from now" is exact).
+        --    The app saves a status as a plain update (or an insert, the first time), never an
+        --    upsert: see test 272 for why.
+        (231, 'bob',   'reads the ping queue (even his own row)', 'none',    $q$select count(*) from public.ping_queue$q$),
+        (232, 'anon',  'reads the ping queue',                    'none',    $q$select count(*) from public.ping_queue$q$),
+        (233, 'bob',   'queues a fake ping as Dana, straight into the table', 'none', $q$insert into public.ping_queue (user_id, status, send_after) values ({dana}, 'home', now())$q$),
+        (234, 'bob',   'cancels his own pings directly',          'none',    $q$update public.ping_queue set send_after = null where user_id = {bob}$q$),
+        (235, 'bob',   'empties the ping queue',                  'none',    $q$delete from public.ping_queue$q$),
+        (236, 'admin', 'Dana leaves Suite C (setup)',             'ok',      $q$delete from public.suite_members where user_id = {dana}$q$),
+        (237, 'admin', 'Dana joins Bob''s Suite B (setup)',       'ok',      $q$insert into public.suite_members (suite_id, user_id, role) values ({suite_b}, {dana}, 'member')$q$),
+        (238, 'dana',  'sets her first status the app''s way (insert, "Let the suite know" on)', 'ok', $q$insert into public.statuses (user_id, status, ends_at, note, let_suite_know) values ({dana}, 'hang', null, null, true) returning status, ends_at, note, updated_at$q$),
+        (239, 'admin', 'Dana''s "down to hang" waits 30 s to be sent', 'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and status = 'hang' and send_after = now() + interval '30 seconds'$q$),
+
+        --    Debounce: three quick changes = one row, for the last one.
+        (240, 'dana',  'changes to studying (the app''s way: update + read back)', 'ok', $q$update public.statuses set status = 'studying', ends_at = null, note = null, let_suite_know = true where user_id = {dana} returning status, ends_at, note, updated_at$q$),
+        (241, 'dana',  '...then guests over',                     'ok',      $q$update public.statuses set status = 'guests' where user_id = {dana}$q$),
+        (242, 'dana',  '...then sleeping',                        'ok',      $q$update public.statuses set status = 'sleeping' where user_id = {dana}$q$),
+        (243, 'admin', 'Dana has ONE queued ping, not three',     'count:1', $q$select count(*) from public.ping_queue where user_id = {dana}$q$),
+        (244, 'admin', '...for sleeping, due 30 s from now',      'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and status = 'sleeping' and send_after = now() + interval '30 seconds'$q$),
+
+        --    The sender: read, and mark sent. Nothing else.
+        (245, 'sender', 'reads Dana''s waiting ping',             'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and send_after is not null$q$),
+        (246, 'sender', 'marks it sent',                          'ok',      $q$update public.ping_queue set sent_status = status, sent_ends_at = ends_at, send_after = null where user_id = {dana}$q$),
+        (247, 'sender', 'rewrites what Dana''s ping says',        'refused', $q$update public.ping_queue set status = 'out' where user_id = {dana}$q$),
+        (248, 'sender', 'adds a ping of its own',                 'none',    $q$insert into public.ping_queue (user_id, status, send_after) values ({bob}, 'home', now())$q$),
+        (249, 'sender', 'deletes Dana''s row',                    'none',    $q$delete from public.ping_queue where user_id = {dana}$q$),
+
+        --    Repeats: Dana was last pinged "sleeping" (no end time).
+        (250, 'dana',  'changes to home',                         'ok',      $q$update public.statuses set status = 'home' where user_id = {dana}$q$),
+        (251, 'admin', 'a "home" ping is waiting',                'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and status = 'home' and send_after is not null$q$),
+        (252, 'dana',  '...and back to sleeping within 30 s',     'ok',      $q$update public.statuses set status = 'sleeping' where user_id = {dana}$q$),
+        (253, 'admin', 'nothing to send: the suite already heard "sleeping"', 'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and status = 'sleeping' and send_after is null$q$),
+        (254, 'admin', 'pretend her last ping was "studying, until an hour ago" (setup)', 'ok', $q$update public.ping_queue set sent_status = 'studying', sent_ends_at = now() - interval '1 hour' where user_id = {dana}$q$),
+        (255, 'dana',  'changes to studying again',               'ok',      $q$update public.statuses set status = 'studying' where user_id = {dana}$q$),
+        (256, 'admin', 'queued: that old "studying" had run out, so it''s news', 'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and status = 'studying' and send_after is not null$q$),
+
+        --    "Let the suite know" off.
+        (257, 'dana',  'goes out quietly, while "studying" is still waiting', 'ok', $q$update public.statuses set status = 'out', let_suite_know = false where user_id = {dana}$q$),
+        (258, 'admin', 'the waiting "studying" ping is cancelled', 'count:0', $q$select count(*) from public.ping_queue where user_id = {dana} and send_after is not null$q$),
+        (259, 'bob',   'changes to home quietly',                 'ok',      $q$update public.statuses set status = 'home', let_suite_know = false where user_id = {bob}$q$),
+        (260, 'admin', 'nothing queued for Bob',                  'count:0', $q$select count(*) from public.ping_queue where user_id = {bob}$q$),
+        (261, 'admin', 'Bob''s status saved "quiet"',             'count:1', $q$select count(*) from public.statuses where user_id = {bob} and let_suite_know = false$q$),
+
+        --    Same status / ran out / admin edits: never a ping.
+        (262, 'bob',   'turns "Let the suite know" back on, same status', 'ok', $q$update public.statuses set let_suite_know = true where user_id = {bob}$q$),
+        (263, 'bob',   'his status runs out (end time in the past)', 'ok',   $q$update public.statuses set ends_at = now() - interval '1 minute' where user_id = {bob}$q$),
+        (264, 'bob',   'keeps going for an hour (same status)',   'ok',      $q$update public.statuses set ends_at = now() + interval '1 hour' where user_id = {bob}$q$),
+        (265, 'admin', 'changes Bob''s status from the dashboard', 'ok',     $q$update public.statuses set status = 'out' where user_id = {bob}$q$),
+        (266, 'admin', 'still nothing queued for Bob',            'count:0', $q$select count(*) from public.ping_queue where user_id = {bob}$q$),
+        (267, 'bob',   'a real change: studying, out loud',       'ok',      $q$update public.statuses set status = 'studying' where user_id = {bob}$q$),
+        (268, 'admin', 'NOW Bob has a ping waiting (so 266 wasn''t luck)', 'count:1', $q$select count(*) from public.ping_queue where user_id = {bob} and status = 'studying' and send_after is not null$q$),
+
+        --    "Let the suite know" is write-only: nobody can tell who changed quietly.
+        (269, 'dana',  'reads suitemate Bob''s "Let the suite know"', 'none', $q$select count(*) from public.statuses where user_id = {bob} and let_suite_know = false$q$),
+        (270, 'dana',  'still reads every column the app uses (hers + Bob''s)', 'count:2', $q$select count(*) from (select user_id, status, ends_at, note, updated_at from public.statuses) s$q$),
+        (271, 'dana',  'can''t get her own "Let the suite know" back either', 'none', $q$update public.statuses set status = 'home' where user_id = {dana} returning let_suite_know$q$),
+        (272, 'dana',  'an UPSERT that sets it is refused (it reads it back via EXCLUDED: why the app doesn''t upsert)', 'refused', $q$insert into public.statuses (user_id, status, let_suite_know) values ({dana}, 'home', true) on conflict (user_id) do update set status = excluded.status, let_suite_know = excluded.let_suite_know$q$),
+        (273, 'dana',  'the older app''s upsert (without it) still works', 'ok', $q$insert into public.statuses (user_id, status, ends_at, note) values ({dana}, 'home', null, null) on conflict (user_id) do update set status = excluded.status, ends_at = excluded.ends_at, note = excluded.note returning status, ends_at, note, updated_at$q$),
+
+        -- W. Sending pings (0019_send_pings.sql + 0020_send_pings_cron.sql). Still Bob and Dana,
+        --    both in Suite B. Bob's "studying" (267) is waiting; Dana's last change was quiet.
+        --    "(setup)" lines make a ping due by moving its send_after into the past: in one
+        --    transaction now() never moves, so nothing ever becomes due by itself.
+        --    Nothing here really sends: pg_net only sends after a commit, and this rolls back.
+        (274, 'bob',   'claims the due pings himself',            'none',    $q$select count(*) from public.claim_due_pings()$q$),
+        (275, 'anon',  'claims the due pings',                    'none',    $q$select count(*) from public.claim_due_pings()$q$),
+        (276, 'dana',  'deletes phones as if Expo said they''re dead', 'none', $q$select public.forget_dead_push_tokens(array['ExponentPushToken[test-bob-1]'], now())$q$),
+        (277, 'bob',   'wakes up the sender himself',             'none',    $q$select private.kick_send_pings()$q$),
+        (278, 'dana',  'saves her phone',                         'ok',      $q$select public.save_push_token('ExponentPushToken[test-dana-1]')$q$),
+        (279, 'bob',   'saves his phone',                         'ok',      $q$select public.save_push_token('ExponentPushToken[test-bob-2]')$q$),
+        (280, 'sender', 'finds nothing before its 30 s are up',   'count:0', $q$select count(*) from public.claim_due_pings()$q$),
+        (281, 'admin', 'Bob''s ping is now due (setup)',          'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {bob}$q$),
+        (282, 'sender', 'claims it: "Bob, studying", for Dana''s phone only (never Bob''s own)', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {bob} and c.name = 'Bob' and c.status = 'studying' and c.skip_reason is null and c.tokens = array['ExponentPushToken[test-dana-1]']$q$),
+        (283, 'admin', 'it''s marked sent, and "studying" remembered', 'count:1', $q$select count(*) from public.ping_queue where user_id = {bob} and send_after is null and sent_status = 'studying'$q$),
+        (284, 'sender', 'a second run finds nothing (no double send)', 'count:0', $q$select count(*) from public.claim_due_pings()$q$),
+        (285, 'sender', 'reads the push token table directly',    'none',    $q$select count(*) from public.push_tokens$q$),
+
+        --    Sleep time: no pings to someone whose own status is Sleeping.
+        (286, 'dana',  'goes to sleep, quietly',                  'ok',      $q$update public.statuses set status = 'sleeping', ends_at = null, let_suite_know = false where user_id = {dana}$q$),
+        (287, 'bob',   'changes to home, out loud',               'ok',      $q$update public.statuses set status = 'home' where user_id = {bob}$q$),
+        (288, 'admin', 'Bob''s ping is due (setup)',              'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {bob}$q$),
+        (289, 'sender', 'Dana''s asleep: Bob''s ping goes to nobody', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {bob} and c.skip_reason is null and c.tokens = '{}'$q$),
+        (290, 'dana',  'her sleep runs out (end time in the past)', 'ok',    $q$update public.statuses set ends_at = now() - interval '1 minute' where user_id = {dana}$q$),
+        (291, 'bob',   'goes out, out loud',                      'ok',      $q$update public.statuses set status = 'out' where user_id = {bob}$q$),
+        (292, 'admin', 'Bob''s ping is due (setup)',              'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {bob}$q$),
+        (293, 'sender', 'a Sleeping that ran out counts as awake: Dana gets it', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {bob} and c.tokens = array['ExponentPushToken[test-dana-1]']$q$),
+
+        --    Skipped, and the "last pinged" memory forgotten.
+        (294, 'bob',   '"down to hang", already over by send time', 'ok',    $q$update public.statuses set status = 'hang', ends_at = now() - interval '1 second' where user_id = {bob}$q$),
+        (295, 'admin', 'Bob''s ping is due (setup)',              'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {bob}$q$),
+        (296, 'sender', 'skips it: ran out, sent to nobody',      'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {bob} and c.skip_reason = 'ran_out' and c.tokens = '{}'$q$),
+        (297, 'admin', 'not waiting any more, and nothing remembered as sent', 'count:1', $q$select count(*) from public.ping_queue where user_id = {bob} and send_after is null and sent_status is null$q$),
+        (298, 'bob',   'changes to home, out loud',               'ok',      $q$update public.statuses set status = 'home', ends_at = null where user_id = {bob}$q$),
+        (299, 'admin', 'Bob''s ping is due (setup)',              'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {bob}$q$),
+        (300, 'admin', 'Bob leaves Suite B before it''s sent (setup)', 'ok', $q$delete from public.suite_members where user_id = {bob}$q$),
+        (301, 'sender', 'skips it: Bob has no suite any more',    'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {bob} and c.skip_reason = 'no_suite' and c.tokens = '{}'$q$),
+
+        --    Dead phones.
+        (302, 'sender', 'Expo says Dana''s phone is dead, but she re-saved it since: kept', 'count:1', $q$select count(*) from public.forget_dead_push_tokens(array['ExponentPushToken[test-dana-1]'], now() - interval '1 minute') as f(n) where n = 0$q$),
+        (303, 'admin', 'Dana''s phone is still saved',            'count:1', $q$select count(*) from public.push_tokens where token = 'ExponentPushToken[test-dana-1]'$q$),
+        (304, 'sender', 'Expo says it''s dead, not re-saved since: deleted', 'count:1', $q$select count(*) from public.forget_dead_push_tokens(array['ExponentPushToken[test-dana-1]'], now()) as f(n) where n = 1$q$),
+        (305, 'admin', 'Dana''s phone is gone',                   'count:0', $q$select count(*) from public.push_tokens where token = 'ExponentPushToken[test-dana-1]'$q$),
+
+        --    Cron: every 30 s, and a web request only when something is due.
+        (306, 'admin', 'the send-pings job runs every 30 seconds', 'count:1', $q$select count(*) from cron.job where jobname = 'send-pings' and schedule = '30 seconds' and active$q$),
+        (307, 'admin', 'the kick runs with nothing due (setup)',  'ok',      $q$select private.kick_send_pings()$q$),
+        (308, 'admin', '...and makes no web request',             'count:0', $q$select count(*) from net.http_request_queue where url like '%/functions/v1/send-pings'$q$),
+        (309, 'dana',  'changes to home, out loud',               'ok',      $q$update public.statuses set status = 'home', ends_at = null, let_suite_know = true where user_id = {dana}$q$),
+        (310, 'admin', 'Dana''s ping is due (setup)',             'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {dana}$q$),
+        (311, 'admin', 'the kick runs with a ping due (setup)',   'ok',      $q$select private.kick_send_pings()$q$),
+        (312, 'admin', '...and calls send-pings with our secret header', 'count:1', $q$select count(*) from net.http_request_queue where url like '%/functions/v1/send-pings' and headers ? 'x-den-secret'$q$),
+
+        --    Stale: due for over 5 minutes (cron was down, or leftovers from testing) = old news.
+        (313, 'admin', 'Dana''s ping has been due for 10 minutes (setup)', 'ok', $q$update public.ping_queue set send_after = now() - interval '10 minutes' where user_id = {dana}$q$),
+        (314, 'sender', 'skips it as stale, sent to nobody',      'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {dana} and c.skip_reason = 'stale' and c.tokens = '{}'$q$),
+
+        --    Deleting an account takes its queue row with it.
+        (315, 'admin', 'Dana has a queue row (setup check)',      'count:1', $q$select count(*) from public.ping_queue where user_id = {dana}$q$),
+        (316, 'admin', 'Dana''s account is deleted (setup)',      'ok',      $q$delete from auth.users where id = {dana}$q$),
+        (317, 'admin', 'her queue row went with it (cascade)',    'count:0', $q$select count(*) from public.ping_queue where user_id = {dana}$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
       -- 1. Become the actor.
-      if t.actor in ('alice', 'bob', 'casey', 'dana') then
+      if t.actor in ('alice', 'bob', 'carol', 'casey', 'dana') then
         execute 'set local role authenticated';
         perform set_config('request.jwt.claims',
           json_build_object('sub', case t.actor when 'alice' then alice when 'bob' then bob
+                                                when 'carol' then carol
                                                 when 'casey' then casey else dana end,
                             'role', 'authenticated')::text, true);
       elsif t.actor = 'anon' then
         execute 'set local role anon';
         perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+      elsif t.actor = 'sender' then  -- the send-pings Edge Function (B3b)
+        execute 'set local role service_role';
+        perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
       else  -- admin
         execute 'reset role';
         perform set_config('request.jwt.claims', '', true);
@@ -538,6 +678,7 @@ begin
       end if;
 
       report := report || jsonb_build_object(
+        'n', t.nr,
         'verdict', case when ok then 'PASS' else 'FAIL' end,
         'who', t.actor, 'attempt', t.label, 'details', why);
     end loop;
@@ -563,6 +704,7 @@ begin
        + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item, bob_hidden_item))
        + (select count(*) from public.locations where user_id in (alice, bob, carol, casey, dana))
        + (select count(*) from public.push_tokens where token like 'ExponentPushToken[test-%')
+       + (select count(*) from public.ping_queue where user_id in (alice, bob, carol, casey, dana))
        + (select count(*) from storage.objects where bucket_id = 'avatars'
              and (storage.foldername(name))[1] in (alice::text, bob::text, carol::text, casey::text, dana::text))
     into leftovers;
@@ -573,7 +715,7 @@ begin
     'details', leftovers || ' leftover row(s)');
 
   return query
-    select e.i::int, e.v->>'verdict', e.v->>'who', e.v->>'attempt', e.v->>'details'
+    select (e.v->>'n')::int, e.v->>'verdict', e.v->>'who', e.v->>'attempt', e.v->>'details'
       from jsonb_array_elements(report) with ordinality as e(v, i)
      order by e.i;
 end;

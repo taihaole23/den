@@ -41,6 +41,9 @@
 //                      src/app/(tabs)/_layout.tsx, since the status sheet has closed by then)
 //   - extendMyStatus() is the "keep going for…" on the ran-out card: same status, new end time,
 //     saved the same way.
+//   - "Let the suite know" is saved with each change (statuses.let_suite_know). The database
+//     decides whether that change pings the suite (supabase/migrations/0018_ping_queue.sql):
+//     only a NEW status with the toggle on does; "keep going" never does, so it doesn't send it.
 //   - Change it twice quickly and the saves race. Each save gets a number, and only the
 //     newest one decides what's on screen.
 //   - Live updates (src/state/LiveUpdates.tsx): applyLiveStatus() takes my row when it changes
@@ -184,8 +187,8 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
 
   const updateMyStatus = ({ status, duration, until, letSuiteKnow }: StatusUpdate) => {
     setDuration(duration);
-    setLetSuiteKnow(letSuiteKnow); // does nothing yet: pings come later
-    saveStatus(status, until ? until.toISOString() : endsAtFor(duration));
+    setLetSuiteKnow(letSuiteKnow); // so the sheet opens on what I picked last time (this session)
+    saveStatus(status, until ? until.toISOString() : endsAtFor(duration), letSuiteKnow);
   };
 
   // "keep going for 1 hour": the same status, ending at `until` (null = until I change, which
@@ -196,7 +199,7 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
     saveStatus(myStatus.key, until ? until.toISOString() : null);
   };
 
-  const saveStatus = async (key: StatusKey, endsAt: string | null) => {
+  const saveStatus = async (key: StatusKey, endsAt: string | null, letSuiteKnow?: boolean) => {
     if (!userId) return;
     const forUser = userId;
     const kept = describeStatus(saved, new Date()); // what goes back on screen if this fails
@@ -207,7 +210,7 @@ export function MyStatusProvider({ children }: { children: ReactNode }) {
     setPending({ userId: forUser, saveId, status: { key, endsAt, note: null, updatedAt: new Date().toISOString() } });
 
     // 2. Save in the background.
-    const result = await saveMyStatus(key, endsAt);
+    const result = await saveMyStatus(key, endsAt, letSuiteKnow);
 
     // 3. Worked? Remember the server's copy, unless an even newer one has already arrived.
     if (result.ok) {
