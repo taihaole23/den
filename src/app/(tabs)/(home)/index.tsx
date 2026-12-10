@@ -25,6 +25,7 @@ import { Bell, Calendar, ShoppingBag, UserPlus } from 'lucide-react-native';
 
 import { DustAway } from '../../../components/home/DustAway';
 import { MyStatusCard } from '../../../components/home/MyStatusCard';
+import { PingsCard } from '../../../components/home/PingsCard';
 import { PlusButton } from '../../../components/home/PlusButton';
 import { PlusMenu } from '../../../components/home/PlusMenu';
 import type { Anchor, PlusMenuItem } from '../../../components/home/PlusMenu';
@@ -50,6 +51,7 @@ const SCREEN_PADDING = 20;
 const ROW_STAGGER = 50; // ms between each roommate row appearing
 const ROWS_START = 200; // rows begin once the top of the screen has mostly arrived
 const SHIMMER_ROWS = 3;
+const SECTION_GAP = space.lg + 2; // space between the sections of the screen
 
 // Sort order: current statuses, then "no status yet", then run-out ones.
 // (sort() keeps people in the same group in joining order.)
@@ -267,6 +269,9 @@ export default function HomeScreen() {
 
         <Animated.View entering={enter(120)}>
           <MyStatusCard me={me} view={myView} checkIn={myCheckIn} onChange={openStatus} onExtend={extendMyStatus} />
+          {/* "know who's home." (asks to turn on pings). Draws nothing unless it's needed. It brings
+              its own gap, so the space opens up with it instead of jumping. */}
+          <PingsCard gapAbove={SECTION_GAP} previewName={rows.find((row) => !row.leaving)?.person.name} />
         </Animated.View>
 
         {/* Roommates heading + headcount */}
@@ -295,7 +300,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: SCREEN_PADDING,
-    gap: space.lg + 2,
+    gap: SECTION_GAP,
   },
   header: {
     flexDirection: 'row',

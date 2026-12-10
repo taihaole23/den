@@ -9,6 +9,8 @@
 //     the phone's "reduce motion" setting (Reanimated does that by itself).
 //   - account: Sign out, then Sign out everywhere (both tap twice: ConfirmRow).
 //   - developer: only in development builds (__DEV__), never in a release build.
+//     Pretend I'm offline, Expire my status in 1 minute, Reset pings card (phone only),
+//     Restart onboarding.
 //
 // Leaving and signing out don't navigate anywhere themselves: the tabs notice you're in no
 // suite (→ Find your suite) or signed out (→ Welcome) and go there (src/app/(tabs)/_layout.tsx).
@@ -16,6 +18,7 @@
 // Like every tab, this one is built when the app opens (lazy: false), so its entrance plays
 // then, not each time you switch to it.
 
+import { useState } from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,6 +35,7 @@ import { SuiteNameRow } from '../../components/settings/SuiteNameRow';
 import { Toggle } from '../../components/Toggle';
 import { setFakeOffline, useFakeOffline } from '../../lib/devNetwork';
 import * as Haptics from '../../lib/haptics';
+import { resetPingsCard } from '../../lib/pingsCardSnooze';
 import { setHapticsEnabled, useHapticsEnabled } from '../../lib/haptics';
 import type { Member } from '../../lib/members';
 import { leaveCopy, leaveWarning } from '../../lib/suiteCopy';
@@ -319,10 +323,28 @@ function DeveloperSection({ onRestartOnboarding }: { onRestartOnboarding: () => 
           onPress={myStatus ? () => extendMyStatus(new Date(Date.now() + 60_000)) : undefined}
           chevron={!!myStatus}
         />
+        {/* Forgets every "Not now" on the pings card (src/lib/pingsCardSnooze.ts). Phone only. */}
+        {Platform.OS !== 'web' && <ResetPingsCardRow />}
         {/* Replace (not push): onboarding takes over the whole app, like it will for a new user. */}
         <Row title="Restart onboarding" subtitle="See the welcome screens again" onPress={onRestartOnboarding} />
       </Group>
     </View>
+  );
+}
+
+// It can't switch notifications back off: no app can take back its own permission. So if pings are
+// already allowed, the card stays hidden even after a reset (turn them off in the phone's settings).
+function ResetPingsCardRow() {
+  const [done, setDone] = useState(false);
+  return (
+    <Row
+      title="Reset pings card"
+      subtitle={done ? "Cleared. It's back on Home if pings are off." : 'Forget every "Not now"'}
+      onPress={() => {
+        resetPingsCard();
+        setDone(true);
+      }}
+    />
   );
 }
 

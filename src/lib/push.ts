@@ -4,8 +4,11 @@
 //     notification channel, says "show pings even while den. is open", and listens for taps.
 //   - getExpoPushToken({ ask }): gets this phone's push address ("ExponentPushToken[…]"),
 //     asking permission first only if `ask` is true.
+//   - checkPushPermission() / askPushPermission(): for the "know who's home." card on Home
+//     (src/components/home/PingsCard.tsx). Only askPushPermission() ever shows Android's prompt.
 //   - savePushToken(): "this phone is mine" → the database (0017_push_tokens.sql). Runs every
-//     time a signed-in person opens den. (src/state/Session.tsx). Never asks permission.
+//     time a signed-in person opens den. (src/state/Session.tsx), and right after the card gets a
+//     yes. Never asks permission.
 //   - forgetThisPhonesPushToken() / forgetAllMyPushTokens(): run BEFORE signing out, so a
 //     signed-out phone stops getting pings.
 //
@@ -81,7 +84,7 @@ export type PushTokenResult =
   | { ok: false; reason: 'web' | 'denied' | 'no-project' | 'failed' };
 
 // ask: false = only if notifications are already allowed; never shows the phone's prompt.
-// (The friendly "want pings?" card that asks for real comes in step B2.)
+// (The card on Home asks with askPushPermission() instead, then calls savePushToken().)
 export async function getExpoPushToken({ ask }: { ask: boolean }): Promise<PushTokenResult> {
   if (!isPhone) return { ok: false, reason: 'web' };
   try {
@@ -103,6 +106,44 @@ export async function getExpoPushToken({ ask }: { ask: boolean }): Promise<PushT
     // e.g. no internet: getting a token talks to Expo's servers.
     console.warn('[push] could not get a push token', e);
     return { ok: false, reason: 'failed' };
+  }
+}
+
+// ─── permission, for the "know who's home." card (step B2) ────────────────────
+
+// What the card needs to know about this phone:
+//   granted     → pings are allowed
+//   ask         → not allowed yet, and Android will still show its "Allow notifications?" prompt
+//   blocked     → not allowed, and Android won't ask again (said no twice, or turned off in settings):
+//                 only the phone's settings can turn them on now
+//   unavailable → web, or the check itself failed: show nothing
+export type PushPermission = 'granted' | 'ask' | 'blocked' | 'unavailable';
+
+function toPermission({ granted, canAskAgain }: Notifications.NotificationPermissionsStatus): PushPermission {
+  if (granted) return 'granted';
+  return canAskAgain ? 'ask' : 'blocked';
+}
+
+// Just looks. Never shows anything (the docs: "There is no user-facing effect of calling this").
+export async function checkPushPermission(): Promise<PushPermission> {
+  if (!isPhone) return 'unavailable';
+  try {
+    return toPermission(await Notifications.getPermissionsAsync());
+  } catch {
+    return 'unavailable';
+  }
+}
+
+// Shows Android's "Allow den. to send you notifications?" prompt (if Android still allows asking),
+// and says what the person chose. The channel must exist first, or Android 13+ shows no prompt.
+export async function askPushPermission(): Promise<PushPermission> {
+  if (!isPhone) return 'unavailable';
+  try {
+    await ensureChannels();
+    return toPermission(await Notifications.requestPermissionsAsync());
+  } catch (e) {
+    console.warn('[push] could not ask for permission', e);
+    return 'unavailable';
   }
 }
 

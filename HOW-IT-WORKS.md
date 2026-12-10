@@ -905,7 +905,7 @@ Nothing real sends pings yet. This stage just proves a ping can reach the phone.
 - **Every time den. opens with someone signed in** (and right after signing in), `Session.tsx` calls
   `savePushToken()` (`src/lib/push.ts`): get this phone's token, *without* asking permission, and send it
   to the database with `save_push_token`. If notifications aren't allowed yet, or there's no signal, it
-  quietly does nothing and tries again next time. (The friendly "want pings?" card comes in step B2.)
+  quietly does nothing and tries again next time. (The card that asks is step B2, below.)
 - **The table `push_tokens`** (migration `0017_push_tokens.sql`): one row per phone, "this token belongs
   to this person". The app can't read or write it at all. It can only call three functions: save this
   phone's token, forget this phone's token, forget all my tokens. A token that belonged to someone else
@@ -921,6 +921,23 @@ Nothing real sends pings yet. This stage just proves a ping can reach the phone.
 - On the web all of this does nothing: push only exists on the phone.
 - **On Samsung phones** the channel list is hidden until you turn on Settings → Notifications → Advanced
   settings → "Manage notification categories for each app".
+
+### Push notifications, step B2: the "know who's home." card
+- **`src/components/home/PingsCard.tsx`**, on Home between your status card and Roommates. It only shows on
+  the phone, only if notifications aren't allowed yet, and not while "Not now" is in effect.
+- **Ask:** a little pretend ping ("Sam's home. Go say hi.", with a real roommate's name) + **Turn on** /
+  **Not now**. Turn on shows Android's "Allow notifications?" question (`askPushPermission()` in
+  `src/lib/push.ts`). Yes → the token is saved straight away and the card turns green: "You're on. Quiet
+  while you sleep.", then folds away after 2 seconds.
+- **Blocked:** if Android won't ask any more (you said no twice), the card says "pings are off." and
+  **Open settings** opens den.'s page in the phone's settings.
+- **Coming back to den.** (from settings, or anywhere): it checks again. Turned on in the meantime? Token
+  saved, "You're on."
+- **Not now** is remembered on the phone (`src/lib/pingsCardSnooze.ts`, key `device.pingsCard`): hidden for
+  7 days, and after the 3rd "Not now" it never comes back. Signing out doesn't reset it.
+- **Motion:** the gap opens and the card fades up into it; the pretend ping drops in just after.
+- **Testing:** Settings → developer → **Reset pings card** forgets every "Not now", and Home re-checks
+  straight away. It can't switch notifications off for you; do that in the phone's settings.
 
 ---
 

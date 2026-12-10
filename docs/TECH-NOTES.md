@@ -105,13 +105,14 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | Haptics | Light buzz on main actions, error buzz on rollback | `expo-haptics`, always through `src/lib/haptics.ts` (an on/off switch, Settings → feel), used in about 29 files (e.g. `PressableScale.tsx`, `Toast.tsx`, `HoldToConfirmRow.tsx`) | Library over a device API |
 | Clipboard | Copy the invite code/link | `src/components/invite/CopyButton.tsx`, `InvitePanel.tsx` | Library |
 | Share sheet | "Share invite" opens the phone's share menu | `Share.share()` from React Native, in `InvitePanel.tsx` | Built into React Native |
-| Storage | Sign-in session, device copies (`den.*` keys, wiped on sign-out) and phone settings (`device.*` keys, kept) | `src/lib/supabase.ts`, `src/lib/deviceCache.ts`, `src/lib/haptics.ts` | Library (AsyncStorage) |
+| Storage | Sign-in session, device copies (`den.*` keys, wiped on sign-out) and phone settings (`device.*` keys, kept) | `src/lib/supabase.ts`, `src/lib/deviceCache.ts`, `src/lib/haptics.ts`, `src/lib/pingsCardSnooze.ts` (`device.pingsCard`) | Library (AsyncStorage) |
 | Reduce motion | Animations follow the phone's accessibility setting | Reanimated's default (`ReduceMotion.System`) + `useReducedMotion()` in a few files | Library over a device API |
+| App settings page | "Open settings" on the pings card, when Android won't ask again | `Linking.openSettings()` from `expo-linking`, in `src/components/home/PingsCard.tsx` | Library |
 | Android settings intent | Settings → Motion opens the phone's accessibility settings | `Linking.sendIntent('android.settings.ACCESSIBILITY_SETTINGS')` in `settings.tsx` (Android only) | Built into React Native |
 | Crypto | Random ids for new list items | `expo-crypto` in `src/lib/list.ts` | Library |
 | Camera / photo picker | Taking or choosing a profile photo | `expo-image-picker` in `src/lib/avatarPhoto.ts` | Library over a device API |
 | Location | Your spot on the Map, foreground only | `expo-location` in `src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts` | Library over a device API |
-| AppState | Knows when den. goes to the background: pauses token refresh, restarts the live channel, stops location | `src/lib/supabase.ts`, `src/lib/realtime.ts`, `src/state/MyLocation.tsx` | Built into React Native |
+| AppState | Knows when den. goes to the background: pauses token refresh, restarts the live channel, stops location; re-checks notification permission on return | `src/lib/supabase.ts`, `src/lib/realtime.ts`, `src/state/MyLocation.tsx`, `src/components/home/PingsCard.tsx` | Built into React Native |
 | Screen reader check | Hold-to-confirm swaps to tap-twice for screen readers (phones only) | `HoldToConfirmRow.tsx` / `ConfirmRow.tsx` | Built into React Native |
 
 ---
@@ -1299,11 +1300,12 @@ TypeScript + ESLint are the checks.
     functions (save / forget this / forget all mine). Saving a token takes it away from any other account
     (shared phone). Dead tokens deleted on `DeviceNotRegistered` (immediate ticket, or receipts checked 15+
     min later; Expo keeps receipts 24 h).
-  - **Who gets pinged:** never the person who changed; never anyone whose own status is Sleeping; only if
+  - **Who gets pinged:** never the person who changed; ~~never anyone whose own status is Sleeping~~
+    (replaced 2026-12-10 by the "Sleep time" setting, see "Notification settings" below); only if
     "Let the suite know" was on (saved as a new `statuses` column); respecting each person's panel.
-  - **Settings panel (defaults: everything on, hush off, no quiet hours):** which statuses ping me, mute
-    specific roommates, "hush when someone sleeps" (optional, off), quiet hours (in my time zone, read with
-    `expo-localization`, added to the build as insurance because adding it later would need a new build).
+  - **Settings panel:** ~~defaults: everything on, hush off, no quiet hours; "hush when someone sleeps"~~
+    (replaced 2026-12-10, see "Notification settings" below). Quiet hours use the phone's time zone, read
+    with `expo-localization` (added to the build as insurance: adding it later would need a new build).
   - **Permission:** asked after joining/creating a suite with a friendly card, never on first launch.
     Denied → Settings shows "Off in your phone settings" + `Linking.openSettings()`.
   - **Tap** → that roommate's page (Home if they've left).
@@ -1455,6 +1457,80 @@ TypeScript + ESLint are the checks.
     sender should also skip people who are no longer in a suite.
   - **Removed:** the temporary Push test row (and its `expo-clipboard` use in Settings; the library stays,
     Invite uses it).
+- **Part B plan additions (2026-12-10):**
+  - **B6: turn on Expo "Enhanced Security for Push".** With it on, Expo refuses any send that doesn't
+    carry our Expo access token, so a leaked push token alone can't be used to ping someone. The access
+    token lives **only** in Supabase Edge Function secrets (pasted there by the user, never in chat, git
+    or the app). `scripts/push-test.ps1` then needs `$env:EXPO_ACCESS_TOKEN` set in that window only.
+  - **B7: push red-team test.** Try to break it the way `docs/security-review.md` did for the database:
+    read or steal tokens, send pings as someone else, ping people outside my suite, flood the queue, etc.
+- **Pings are text only (decided 2026-12-10). No sender photo.** Reasons: Expo can only attach a big
+  expandable picture (`richContent.image`), not a small round avatar like chat apps show; avatars live in a
+  **private** bucket, so the ping would need a signed link that expires (1 h) and a ping read later would
+  show a broken image; and people who picked an emoji or initial have no photo to show anyway.
+- **Notification settings (decided 2026-12-10; designed in the canvas: `design/Settings — notifications`,
+  `Settings — quiet hours`, `Notis extended`; built in B4):**
+  - **Every ping type is ON by default**, including Sleeping and the shopping list (and Plans, later).
+  - **"Sleep time"** (default on): no pings to me while **my** status is Sleeping. This replaces the old
+    hard rule ("never ping anyone who's Sleeping"), so it's now a setting you can turn off.
+  - **"Hush when someone sleeps" is dropped.**
+  - **"Quiet hours"** has its own page: on/off (default **off**), from / until, which nights, and uses the
+    phone's time zone. Pings during quiet hours are **skipped, not delayed** (no pile of stale pings at
+    7 am saying who was home at 2 am).
+  - **Per-roommate mute stays.**
+- **Step B2 (2026-12-10): the "know who's home." card on Home** (`src/components/home/PingsCard.tsx`).
+  ⚠️ Built from the written spec; the canvas board's screenshots weren't available, so the look still
+  needs a pass against "Pings permission card (Home)".
+  - **Where / when:** on Home, under my status card, above Roommates. Only on the phone (never web), only
+    when permission isn't granted and "Not now" isn't in effect. Home only renders once signed in + in a
+    suite (the tabs redirect to onboarding otherwise), so it can't appear during onboarding.
+  - **States:** Ask (`canAskAgain` true: "know who's home." + a pretend ping using a real roommate's name +
+    Turn on / Not now), Blocked (`canAskAgain` false: "pings are off." + Open settings → `Linking.openSettings()`
+    + Not now), On (green "You're on. Quiet while you sleep.", success buzz, fades after 2 s).
+  - **APIs (checked against the SDK 58 docs + installed types):** `getPermissionsAsync()` (no user-facing
+    effect) and `requestPermissionsAsync()`, both returning `granted` + `canAskAgain`; the channel is
+    created first because Android 13+ shows no prompt without one; `openSettings()` from `expo-linking`.
+    New helpers in `push.ts`: `checkPushPermission()` / `askPushPermission()` → `granted | ask | blocked |
+    unavailable`.
+  - **Turn on → granted:** `savePushToken()` right away (not next launch). Android lets an app ask twice:
+    the first "Don't allow" keeps the Ask state; the second makes `canAskAgain` false → Blocked.
+  - **Back to the front (`AppState` → `active`):** re-checks. Not granted → granted (e.g. via Open settings)
+    → saves the token, and shows On if the card was up. While Android's prompt is up, den. briefly goes to
+    the background and back; an `asking` flag stops that from double-handling the answer.
+  - **Not now:** saved on the phone as `device.pingsCard` = `{ count, until }`. Each tap hides it 7 days;
+    the 3rd tap hides it for good. A `device.*` key (like `device.haptics`), so signing out keeps it: it's
+    about the phone. (Side effect: someone new signing in on a shared phone inherits the snooze.) **Why on the phone,
+    not in the database:** permission itself is per phone, so a second phone should still ask.
+  - **Motion:** the space opens (height 0 → card, 300 ms eased, no spring), card fades + slides up 12 px,
+    the pretend ping drops in 150 ms later; Ask → On glides the height and turns the card green. The box
+    clips while animating, so it's 20 px bigger on every side (pulled back with negative margins) to keep
+    the shadow. Buttons shrink + light buzz (`PressableScale`).
+  - **Dev-only "Reset pings card" row** (Settings → developer, phone only): `resetPingsCard()` deletes
+    `device.pingsCard`, then tells the card (`onPingsCardReset` listener) to re-check at once, because Home
+    is already built in the background and wouldn't otherwise notice. It can't undo a granted permission
+    (no app can revoke its own), so with pings on the card stays hidden; turn them off in the phone's
+    settings first.
+  - **Lint gotcha:** `react-hooks/set-state-in-effect` flagged calling the check at the top of the effect.
+    Fixed by running it as `checkPushPermission().then(decide)` (state changes in a callback), not by
+    disabling the rule.
+- **Sign-out follow-up checked (2026-12-10): `unregisterForNotificationsAsync()` is NOT used.** The idea:
+  in the normal sign-out fallback (online, but deleting the token failed, so we sign out anyway), also
+  tell the phone to stop receiving pings. What I found:
+  - The SDK 58 docs give it no description at all (only "Android, iOS", returns `Promise<void>`).
+  - The source (`PushTokenModule.kt`, expo-notifications 58.1.11): on Android it calls Firebase's
+    `FirebaseMessaging.deleteToken()`. That does kill the phone's current Firebase address.
+  - **But it doesn't last.** After `getExpoPushTokenAsync()` has run once, the library turns on
+    "auto server registration" (`DevicePushTokenAutoRegistration.fx.ts`). Every time the app starts, it
+    calls `getDevicePushTokenAsync()` (which makes Firebase create a **new** address) and sends it to
+    Expo's `push/updateDeviceToken` for the same device id. So the old Expo token still saved in our table
+    would most likely start working again the next time den. is opened, even signed out.
+  - The only way to stop that is `setAutoServerRegistrationEnabledAsync(false)`, which the source marks
+    `@hidden` ("the purpose of the function needs to be reevaluated"). Not a documented API, so not used.
+  - **So it wouldn't really stop pings; it would only pause them until the next launch.** The next sign-in
+    would re-register fine (`getExpoPushTokenAsync` fetches a fresh address), but that's not enough.
+  - **What covers this gap instead:** the next sign-in on that phone moves the token to the new person
+    (`save_push_token`), and B3's sender will delete tokens Expo reports as `DeviceNotRegistered` and skip
+    people who aren't in a suite. ⚠️ Revisit if it shows up in B7.
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
   token first (since B1), so offline it's blocked with "Can't reach den. right now. Still signed in."
   (only on a phone that saved a token). **Revisit:** let
