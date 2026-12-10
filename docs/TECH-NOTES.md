@@ -1292,6 +1292,27 @@ TypeScript + ESLint are the checks.
     `MainActivity` in favour of an `activity-alias`, with open bugs (activity recreated on every dark-mode
     change; app won't open after first switch; duplicate icons; broken `den://` links). Notification taps and
     deep links go through that same activity. A dot-colour picker would need its own build later (ROADMAP).
+- **Step A3 done (2026-12-09): native libraries + config, no app code yet.**
+  - Installed with `npx expo install`: `expo-notifications` (receives pings), `expo-updates` (JS-only
+    changes reach the phone without a new build), `expo-splash-screen` (launch screen), `expo-localization`
+    (time zone for quiet hours). All four have native code, so they must be in the one build.
+  - `app.json`: `android.googleServicesFile`, `runtimeVersion: { policy: "fingerprint" }`, splash plugin
+    (`#F2F3F5`, image width 200, no `dark` block), notifications plugin (`icon`
+    `./assets/notification-icon.png`, `color` `#3DBE6A`, `defaultChannel` `"status"`), and
+    `expo-localization` with default options.
+  - **Notification channels:** `"status"` (status-change pings) is the default. Nudge gets its own
+    `"nudges"` channel later, so people can mute or tune nudges in Android settings without losing status
+    pings. Android won't let an app change a channel's importance or sound after creating it, so each one
+    needs to be right from the start. Channels are made in JS, so adding `"nudges"` later needs no new build.
+  - **Gotchas to remember:**
+    - `notification-icon.png` doesn't exist until step A4. The docs say it must be a 96×96 PNG, all white
+      on transparent, or Android shows a grey square.
+    - Part B must create the `"status"` channel (`setNotificationChannelAsync`) **before** asking
+      permission or getting a token; on Android 13+ the permission prompt won't appear otherwise.
+    - The docs say neither dev builds nor Expo Go show the real splash. Check it on a preview build.
+  - `eas.json`: new `preview` (installable APK, channel `preview`) and `production` (channel `production`)
+    profiles. A **channel** is the label a build listens on: `eas update --channel preview` reaches only
+    preview builds. The development build loads JS from my computer, so it gets no channel.
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
   token first, so offline it's blocked with "Can't reach den. right now" + Try again. **Revisit:** let
   sign-out work offline and clean up the push token automatically when back online.

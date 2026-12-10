@@ -7,11 +7,16 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {}
     },
     "android": {
       "package": "ca.ericzhong.den",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -49,7 +54,24 @@
           "microphonePermission": false
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F2F3F5",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#3DBE6A",
+          "defaultChannel": "status"
+        }
+      ],
+      "expo-localization"
     ],
     "extra": {
       "router": {
@@ -60,6 +82,9 @@
       "eas": {
         "projectId": "b3882bef-94a2-4bf5-8d69-07dbb77e5c4f"
       }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/b3882bef-94a2-4bf5-8d69-07dbb77e5c4f"
     }
   }
 }
