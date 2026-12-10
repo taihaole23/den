@@ -22,7 +22,13 @@ import { RoommateSpotsProvider } from '../state/RoommateSpots';
 import { SessionProvider } from '../state/Session';
 import { ShoppingListProvider } from '../state/ShoppingList';
 import { SuiteProvider } from '../state/Suite';
+import { startPush } from '../lib/push';
 import { colors } from '../theme';
+
+// Once, as den. opens (outside the component, so it doesn't wait for fonts or sign-in):
+// creates the Android "status" channel, shows pings while the app is open, and listens for taps.
+// Does nothing on web.
+startPush();
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({

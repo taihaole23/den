@@ -878,11 +878,26 @@ It scrolls, with room at the bottom so the island never covers the last row.
   browser (see section 12, "Sign out everywhere").
 - **developer** (dashed card, only in development builds): Pretend I'm offline, **Expire my status in
   1 minute** (same status, ending a minute from now: the quick way to see the "ran out" card), and
-  Restart onboarding. The whole section is hidden in release builds now (`__DEV__`).
+  Restart onboarding, and a **temporary Push test** row (gets this phone's push token and copies it;
+  removed in Part B). The whole section is hidden in release builds now (`__DEV__`).
 - **Footer:** "den. 1.0.0 · made in Waterloo". The version comes from `app.json`.
 - *Test it:* run `rls_check.sql` (158–169 FAIL), then `0013`, then `rls_check.sql` again (all PASS).
   Two browsers, same suite: the owner renames, and the other's Home and Settings change by themselves.
   The other one sees no Rename button.
+
+### Push notifications (test stage, Part A5)
+Nothing real sends pings yet. This stage just proves a ping can reach the phone.
+- **`src/lib/push.ts`** does three things the moment den. opens (called from `src/app/_layout.tsx`):
+  makes the Android **channel** "Roommate statuses" (a channel is a bucket Android files notifications
+  under; people can mute it in the phone's settings), tells den. to show pings even while it's open, and
+  listens for taps (for now it only prints the ping's `data` in the Metro terminal).
+- **Why the channel is made right away:** a ping aimed at a channel the phone doesn't have is dropped, and
+  Android 13+ won't even show the "allow notifications?" question until a channel exists.
+- **The push token** is this phone's address for pings ("ExponentPushToken[…]"). Settings → developer →
+  **Push test** asks permission, gets the token, shows it, copies it and prints it in the Metro terminal.
+- **`scripts/push-test.ps1`** (you run it on your PC) sends one ping, "Jordan's asleep. / Tiptoe mode.", to
+  that token through Expo's push service, which hands it to Google's (Firebase), which delivers it.
+- On the web all of this does nothing: push only exists on the phone.
 
 ---
 

@@ -71,6 +71,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `design/map-style/make_den_style.py` | ours | Builds the "den. muted" map style from OpenFreeMap's Positron. |
 | `scripts/make-avatar-emoji.mjs` | ours | Builds the avatar emoji list from Unicode's `emoji-test.txt` (downloaded by hand from unicode.org): the app's copy, plus SQL rows for a migration. |
 | `scripts/test-photo-metadata.mts` | ours | Tests the "no location in photos" check (14 tests), or checks one real file: `node scripts/test-photo-metadata.mts photo.jpg`. Node runs TypeScript directly, so `tsconfig.json` now has `allowImportingTsExtensions` (lets it import `jpegMetadata.ts` by its real name). |
+| `scripts/push-test.ps1` | ours | **Temporary (Part A5).** Sends ONE test ping ("Jordan's asleep." / "Tiptoe mode.", channel `status`, data `{ userId: "test" }`, optional `-Image` as `richContent.image`) to one Expo push token, then prints Expo's ticket. Run it yourself: `.\scripts\push-test.ps1 -To "ExponentPushToken[...]"`. Reads the Expo access token only from `$env:EXPO_ACCESS_TOKEN` (never a file, never printed); without it, it warns and sends anyway, which works only while Enhanced Security for Push is off. Kept plain ASCII because Windows PowerShell 5.1 reads BOM-less files as ANSI. |
 
 ### Supporting packages (installed, but our code doesn't import them)
 These are in `package.json` because Expo or expo-router needs them. I checked expo-router's `peerDependencies`.
@@ -465,6 +466,9 @@ white card that puts a hairline between its rows), `Row`.
    couldn't find the "expire-status button" `ROADMAP.md` mentions: this is it now.)
 3. `[den] …` console warnings on failed calls, also `__DEV__` only.
 4. `supabase/tests/rls_check.sql` and `realtime_check.mjs` (section 5).
+5. **Push test** (Settings → developer, **temporary, remove in Part B**): gets this phone's Expo push token
+   (`getExpoPushToken()` in `src/lib/push.ts`), shows it, copies it (`expo-clipboard`) and logs
+   `[push] token: …` in the Metro terminal, for `scripts/push-test.ps1`. On web it says push only works on the phone.
 
 ---
 
@@ -1238,7 +1242,7 @@ TypeScript + ESLint are the checks.
 - **What mattered:** privacy, battery, Google Play's background-location declaration, needing push notifications.
 - **Choice:** undecided (roadmap "later").
 
-**Push notifications** (plan started 2026-12-09; nothing built)
+**Push notifications** (plan started 2026-12-09; A5 test code built 2026-12-09)
 - **Context:** roadmap "Push notifications (opt-in pings)", and Nudge depends on it. Settings shows the
   section greyed out until then.
 - **Rule already decided (2026-12-09): signing out everywhere must delete ALL of my push tokens.** A push
@@ -1351,6 +1355,42 @@ TypeScript + ESLint are the checks.
   - `app.json`: adaptive icon `backgroundColor` changed from Expo's default blue to `#111114`.
   - **Interview angle:** an Android *adaptive icon* is two layers (background + foreground) so each phone
     maker can apply its own shape and parallax; that is why the artwork needs a "safe zone".
+- **Step A5 code (2026-12-09): test pings on the development build. Nothing saved yet.**
+  - **`src/lib/push.ts`**, checked against the SDK 58 docs and the installed types (expo-notifications 58.1.11):
+    - `startPush()` runs once at the top of `src/app/_layout.tsx` (outside the component, so it doesn't wait
+      for fonts or sign-in). It creates the Android channel `"status"` with `setNotificationChannelAsync`:
+      name "Roommate statuses", `AndroidImportance.DEFAULT` (sound + shows in the shade, no pop-up banner),
+      `lightColor` `#3DBE6A`. **Why at launch, not with the permission card:** a push sent to a channel the
+      phone doesn't have yet is **not shown** (Expo's push docs), and on Android 13+ the permission prompt
+      doesn't even appear until a channel exists.
+    - **Foreground handler** (`setNotificationHandler`): SDK 58 uses `shouldShowBanner` + `shouldShowList`
+      (+ `shouldPlaySound`, `shouldSetBadge`); the old `shouldShowAlert` is deprecated. All on, badge off,
+      so a ping shows even while den. is open. On Android the channel's importance still decides whether
+      it pops up (DEFAULT = no pop-up).
+    - **Taps:** `addNotificationResponseReceivedListener` logs `response.notification.request.content.data`.
+      `getLastNotificationResponse()` (the non-deprecated, non-async one) also catches a tap that opened
+      den. from fully closed, which can happen before the listener exists. Part B swaps the log for "open
+      that roommate's page".
+    - `getExpoPushToken()`: `getPermissionsAsync` → `requestPermissionsAsync` only if `canAskAgain` →
+      `getExpoPushTokenAsync({ projectId })`, with `projectId` read the docs' way
+      (`Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId`). Returns
+      `{ ok, token }` or a reason (`web`, `denied`, `no-project`, `failed`). It talks to Expo's servers, so it
+      can fail offline. **Not saved anywhere yet** (Part B).
+    - **Web:** every function returns early. The library only supports Android and iOS for these calls, and
+      you test in the browser a lot.
+    - **Lint gotcha:** ESLint's `import/namespace` rule reports `Notifications.AndroidImportance` as missing
+      (a false alarm: TypeScript and the runtime both find it), so the enum is imported by name.
+  - **Temporary "Push test" row** in Settings → developer (`__DEV__` only, marked `TODO(Part B)`).
+  - **`scripts/push-test.ps1`**: sends one message to `https://exp.host/--/api/v2/push/send` (format checked
+    against Expo's "Send notifications with the Expo Push Service" page). The response is a **ticket**:
+    `status: "ok"` + an id means Expo accepted it, not that the phone got it. `DeviceNotRegistered` = dead
+    token. Images: `richContent: { image }` shows on Android by itself (iOS would need a Notification Service
+    Extension).
+  - **Expo access token while testing:** the plan keeps it for Part B (straight into Supabase secrets). The
+    script works without it as long as Enhanced Security for Push is **off**; if you turn it on first, set
+    `$env:EXPO_ACCESS_TOKEN` in that PowerShell window only.
+  - **Known Expo issue (from the docs):** on Android *development* builds, the splash screen may not show
+    when den. is opened by tapping a notification. Debug builds only.
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
   token first, so offline it's blocked with "Can't reach den. right now" + Try again. **Revisit:** let
   sign-out work offline and clean up the push token automatically when back online.
