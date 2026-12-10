@@ -29,7 +29,7 @@ Tick things off as you go (`- [x]`).
 
 ## 🎨 Polish (when you feel like it)
 - [ ] Fewer nested boxes / more confident layouts (the email lesson, applied to the app)
-- [ ] Wordmark idea: status dot that cycles colours on the splash screen; icon = white "d" + coloured dot on black (planned for the push-notifications build: green dot, light splash only)
+- [ ] Wordmark idea: status dot that cycles colours on the splash screen; icon = white "d" + coloured dot on black (icon + static light splash images made 2026-12-09, concept "the full stop"; the animated in-app splash is still to do)
 - [ ] Choose your icon's dot colour (alternate app icons). Needs its own build. Skipped 2026-12-09: no plugin states Expo SDK 58 support, and they all switch off MainActivity, with open bugs (reloads on dark-mode change, deep links)
 - [ ] Dark mode: dark theme + dark splash + switch `userInterfaceStyle` to `automatic`, all together in one future build
 - [ ] Shopping list item details: "I'll grab it", notes, quantity (tap row = details, tap circle = check)

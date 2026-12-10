@@ -1313,6 +1313,44 @@ TypeScript + ESLint are the checks.
   - `eas.json`: new `preview` (installable APK, channel `preview`) and `production` (channel `production`)
     profiles. A **channel** is the label a build listens on: `eas update --channel preview` reaches only
     preview builds. The development build loads JS from my computer, so it gets no channel.
+- **Step A4 done (2026-12-09): icon + splash images.**
+  - **Icon concept chosen: "1 · the full stop"** (from `design/App icon — three concepts`): white "d" plus
+    the green period from "den." on black. Picked over "lights on" (dot inside the d) and "status badge"
+    (dot on the corner) because it matches the logo exactly and still reads at notification size.
+  - Made with **`scripts/icons/make.js`** (how to run it is in the comment at its top). It needs two tools
+    that are deliberately **not in `package.json`**: `opentype.js` reads the real Figtree ExtraBold font file
+    to get the letter shapes, `@resvg/resvg-js` turns the drawn SVG into PNGs. Install them just for the run
+    with `npm install --no-save ...` (leaves `package.json` and the lockfile untouched). **Why not dev
+    dependencies:** the icons change maybe once a year, and the app shouldn't carry tools it never uses.
+    The script also writes a check sheet, `scripts/icons/preview.png`, which is git-ignored and never goes into
+    `assets/`. Its second row shows the circle-masked icon at `MARK_SCALE` 1 / 0.93 / 0.86 at real
+    home-screen size (48dp = 144px on a 3× phone) on a dark wallpaper, between plain placeholder "apps".
+    `--preview-only` redraws just the check sheet, for trying sizes without touching `assets/`.
+  - Proportions measured from the mockup: dot = about 1/5 of the "d" height, sitting on the baseline, gap
+    0.075 × the d's height. Overall mark size is one knob, `MARK_SCALE` (1 = mockup size).
+  - **Mark size: kept at the mockup's size (`MARK_SCALE` = 1), 2026-12-09.** The design chat had decided on
+    ~14% smaller (0.86) together with concept 1, and it was applied briefly. After comparing 1 / 0.93 /
+    0.86 side by side at real home-screen size (preview.png row 2), the user preferred the original 1.0.
+    `MARK_SCALE` applies to the launcher icons (plain, adaptive foreground, monochrome) and stacks with the
+    ⅔ adaptive shrink: the "d." is 46% of `icon.png`'s width and 0.46 × ⅔ ≈ 31% of the adaptive layer, so
+    it looks the same size in both. The notification icon, favicon and splash fit their own canvas and
+    don't use it.
+  - **Noticed, not acted on:** on a dark wallpaper the black circle's edge almost disappears, so the "d."
+    seems to float. Possible fix if it ever bothers: a slightly lighter black (e.g. `#1A1B1F`) for the adaptive
+    background only (needs a new build).
+  - **Notification icon has a wider gap (0.12).** Tested at a real 24×24 px: with the normal gap only one
+    faint pixel separated the dot from the "d" (it nearly merged); 0.12 is the smallest gap that leaves two
+    clean empty pixels. Only the notification icon changes; the launcher icons keep the mockup's gap.
+  - Files in `assets/`: `icon.png` (1024, full black square; the phone rounds the corners itself),
+    `android-icon-background.png` (plain black), `android-icon-foreground.png` (the "d." shrunk to 2/3, because
+    Android's launcher shows only the middle 72 of the layer's 108 dp and crops the rest into
+    circles/squircles), `android-icon-monochrome.png` (all-white "d." for Android 13 themed icons; the phone
+    recolours it), `notification-icon.png` (96×96 white on transparent), `favicon.png` (web),
+    `splash-icon.png` (black "den." + green dot on transparent, same spacing as `Wordmark.tsx`, kept inside
+    the centre circle because Android 12+ may crop the splash image to a circle).
+  - `app.json`: adaptive icon `backgroundColor` changed from Expo's default blue to `#111114`.
+  - **Interview angle:** an Android *adaptive icon* is two layers (background + foreground) so each phone
+    maker can apply its own shape and parallax; that is why the artwork needs a "safe zone".
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
   token first, so offline it's blocked with "Can't reach den. right now" + Try again. **Revisit:** let
   sign-out work offline and clean up the push token automatically when back online.
