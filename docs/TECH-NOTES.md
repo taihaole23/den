@@ -94,7 +94,8 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | **Supabase Realtime** | Live updates over one WebSocket: Postgres Changes on a private channel | `src/lib/realtime.ts`, `src/state/LiveUpdates.tsx` | API (WebSocket), through the SDK |
 | **Resend (SMTP)** | Sends the sign-in and change-email code emails from `codes@den.ericzhong.ca`. **Supabase** talks to Resend, not the app. | Supabase dashboard → SMTP settings. Templates in `supabase/email-templates/` | Email service |
 | **OpenFreeMap** | Map tiles, map label fonts ("glyphs") and icon sprites | `src/components/map/den-map-style.json` (`tiles.openfreemap.org`) | Public tile API, no key |
-| **EAS (Expo Application Services)** | Builds the Android development app in the cloud | `eas.json`, `npx eas build` | Cloud service |
+| **EAS (Expo Application Services)** | Builds the Android development app in the cloud. Also holds the FCM V1 service account key (expo.dev → Credentials → Android → `ca.ericzhong.den`), so Expo's push service can hand pings to Firebase | `eas.json`, `npx eas build` | Cloud service |
+| **Firebase Cloud Messaging** (set up 2026-12-09, nothing sent yet) | The road Android push notifications travel. Project `den-app` (ID `den-app-a5906`, Analytics off). `google-services.json` in the repo root (public identifiers; committed so the cloud build gets it). The secret service account key lives **only** in EAS; the downloaded copy was deleted. Expo's GitHub integration was skipped on purpose. | Not called by our code: Expo's push service talks to it | Push service |
 | **Google Fonts** | ⚠️ **Not called at runtime.** `@expo-google-fonts/figtree` ships the `.ttf` files inside the npm package, so the app loads them from its own bundle. Google Fonts is only where the files came from. | `src/app/_layout.tsx` | Library (font files) |
 
 ### Device APIs
