@@ -312,7 +312,8 @@ Things that work well:
 - Map tab, step 5a: the suite's home spot in the database (owner only), with tests
 - Map tab, step 5b: the owner pins the home spot on the map (drag the map under the pin, or jump to me)
 - Settings rebuilt to the design: profile card, suite name (owner renames), roommates, invite, leave,
-  haptics on/off, motion, sign out, developer tools; notifications greyed out "coming soon" (see section 12)
+  haptics on/off, motion, sign out, developer tools (see section 12)
+- Notification settings: which pings reach you, per-roommate mute, Sleep time, quiet hours (section 12, step B4)
 
 **Not yet:**
 - Map step 6: phones
@@ -872,7 +873,8 @@ It scrolls, with room at the bottom so the island never covers the last row.
   checks you're the owner, trims spaces and refuses an empty name or one over 40 letters. It also takes
   away the old "any member can rename it directly" permission (security finding 9). Roommates get the new
   name live, because a rename changes the suite's row and the app already listens for that.
-- **notifications:** faded to 45% and untouchable, labelled "coming soon", until push notifications exist.
+- **notifications:** one row that opens the Notifications page. It says **On** / **Off** (your "Status pings"
+  switch) or **Off in phone settings** (this phone isn't allowing den.'s notifications). See step B4 below.
 - **privacy → Location sharing:** shows On/Off (the Map's switch) and opens a stand-in page.
 - **feel → Haptics:** on/off, saved on this phone (not your account). It's stored as `device.haptics`,
   NOT a `den.` key, so signing out (which wipes `den.` keys) leaves it alone.
@@ -953,7 +955,7 @@ Nothing is sent yet. This step only decides *what would be sent, and when*. (Sen
   admin in the dashboard), it's a different status from before, and the toggle was on. Each change
   restarts a 30-second wait, so tapping Studying → Guests → Sleeping quickly = one ping, for Sleeping.
 - **Repeats are skipped:** the row remembers the last status the suite was actually pinged about. Go
-  Studying → Home → Studying within 30 s and you've ended where you started: nothing to send.
+  Studying → Home → Studying within 10 s and you've ended where you started: nothing to send.
 - **Toggle off** cancels anything still waiting, so a quiet change never lets an older ping slip out.
 - **A status running out never pings:** running out isn't saved anywhere (each phone just notices the
   end time has passed), and "keep going" keeps the same status, which doesn't count as news.
@@ -961,9 +963,9 @@ Nothing is sent yet. This step only decides *what would be sent, and when*. (Sen
   at Table Editor → `ping_queue`.
 
 ### Push notifications, step B3b: pings really send
-Change your status, and about 30–60 seconds later your roommates' phones buzz: **"Jordan's asleep. /
+Change your status, and about 10–15 seconds later your roommates' phones buzz: **"Jordan's asleep. /
 Tiptoe mode."**, even with den. closed.
-- **A timer on the server (Supabase Cron)** wakes up every 30 seconds and asks one question: "is any ping
+- **A timer on the server (Supabase Cron)** wakes up every 5 seconds and asks one question: "is any ping
   due?" Almost always the answer is no, and it goes back to sleep. If yes, it calls our Edge Function
   `send-pings` over the web (`0020_send_pings_cron.sql`).
 - **A password only the two of them know.** The call carries a long random secret, made by the database
@@ -973,7 +975,7 @@ Tiptoe mode."**, even with den. closed.
   call, `claim_due_pings()` (`0019_send_pings.sql`). That call also marks them as taken, all in one step,
   so if two runs ever overlap they can't both send the same ping.
 - **Who gets it:** everyone else in your suite who has den. on a phone with notifications allowed. Not you.
-  Not someone whose own status is Sleeping right now ("Sleep time"; B4 turns it into a setting).
+  And only if their own settings say yes (step B4, next).
 - **Skipped:** if your status already ran out before it could be sent, you left the suite meanwhile, or it's
   over 5 minutes late (the server was down): old news isn't worth a buzz.
 - **The words** are all in one small table, `supabase/functions/send-pings/copy.ts`. Change a line there and
@@ -981,8 +983,35 @@ Tiptoe mode."**, even with den. closed.
 - **Expo** delivers them (up to 100 per request). If Expo says a phone doesn't exist any more (den. was
   uninstalled), that phone's address is deleted from `push_tokens`.
 - **Never twice, maybe never:** if Expo is down, that ping is dropped instead of arriving late.
+- **How fast:** the server waits 10 seconds after your *last* change (so tapping Home then Studying sends
+  one ping, for Studying), and the timer checks every 5 seconds. Both numbers live in one place, the
+  one-row table `private.ping_timing` (`0022_faster_pings.sql`); change them there with one `update`.
 - *Test it:* run `0019`, then `0020` (step 0 at its top first), then `rls_check.sql` (274–317 PASS). The
   full step-by-step is in docs/TECH-NOTES.md, step B3b, "Manual test plan".
+
+### Push notifications, step B4: your notification settings
+Settings → **Notifications** lets each person choose which pings reach them. The settings belong to your
+**account**, not your phone: change them on the web and your phone follows.
+- **The page** (`src/app/notifications.tsx`): a master **Status pings** switch (off fades out everything
+  under it), one switch per status ("ping me when someone is… Home, Sleeping…", each with its colour dot),
+  one switch per **roommate** (off = muted: their avatar fades and it says "Muted"), **Sleep time** (no pings
+  while *your* status is Sleeping) and **Quiet hours** (its own page). If your phone isn't allowing den.'s
+  notifications, a card at the top says so, with a button to fix it, and the rest is faded.
+- **Quiet hours** (`src/app/quiet-hours.tsx`): on/off, From / Until (tap one: hour, minutes and am/pm
+  buttons open under it), and which nights. A night is the day it *starts*: Tuesday 11 pm → Wednesday 8 am
+  counts as Tuesday. Pings in quiet hours are **skipped**, not saved for the morning.
+- **Your phone's time zone** is saved with your settings (`expo-localization`), so "11 pm" means 11 pm where
+  *you* are, not on the server (which runs on UTC).
+- **Where it's stored** (`0021_notification_settings.sql`): `notification_prefs`, one row per person, which
+  only you can read or change. Nobody has a row until they change something, and **no row = everything
+  on**, so people who never open the page keep getting every ping. Mutes are in `ping_mutes`: only the
+  person who muted can ever see that row, so the muted roommate can't find out.
+- **The sender** (`claim_due_pings`, same name as before) now checks each roommate's settings before adding
+  their phone: master switch, that status's switch, mutes, Sleep time and quiet hours, worked out in *their*
+  time zone. The send-pings function itself didn't change.
+- **Saving:** a switch flips at once and saves in the background (`src/state/NotificationPrefs.tsx`). If it
+  can't save (no signal), it flips back, buzzes, and a toast says so. Times save once you stop tapping.
+- *Test it:* run `0021` and `0022`, then `rls_check.sql` (318–418 PASS). Phone test plan: docs/TECH-NOTES.md, step B4.
 
 ---
 

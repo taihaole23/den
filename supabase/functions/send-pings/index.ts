@@ -2,7 +2,7 @@
 // den. — supabase/functions/send-pings/index.ts   (Push notifications, step B3b)
 //
 // Sends the status pings that are due ("Jordan's asleep." / "Tiptoe mode.").
-// Nobody in the app calls this. Supabase Cron does, every 30 s, but only when
+// Nobody in the app calls this. Supabase Cron does, every 5 s (0022), but only when
 // ping_queue has something due (0020_send_pings_cron.sql).
 //
 // What it does, in order:
@@ -39,7 +39,7 @@ import { isStatusKey, pingLines } from './copy.ts';
 const EXPO_SEND_URL = 'https://exp.host/--/api/v2/push/send';
 const EXPO_BATCH = 100; // Expo: "an array of up to 100 message objects"
 const CLAIM_SIZE = 50; // rows per claim; a tick normally has 0–3
-const MAX_ROUNDS = 5; // claim at most 5 × 50 rows per run; the rest waits 30 s
+const MAX_ROUNDS = 5; // claim at most 5 × 50 rows per run; the rest waits for the next tick
 const PING_TTL_S = 30 * 60; // a status ping older than 30 min is stale: let it expire
 
 type Claimed = {

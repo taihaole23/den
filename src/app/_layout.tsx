@@ -18,6 +18,7 @@ import { FakeOfflineBadge } from '../components/FakeOfflineBadge';
 import { LiveUpdates } from '../state/LiveUpdates';
 import { MyLocationProvider } from '../state/MyLocation';
 import { MyStatusProvider } from '../state/MyStatus';
+import { NotificationPrefsProvider } from '../state/NotificationPrefs';
 import { RoommateSpotsProvider } from '../state/RoommateSpots';
 import { SessionProvider } from '../state/Session';
 import { ShoppingListProvider } from '../state/ShoppingList';
@@ -54,6 +55,8 @@ export default function RootLayout() {
               {/* Suitemates' spots on the Map (from the database, kept up to date live). */}
               <RoommateSpotsProvider>
                 <ShoppingListProvider>
+                  {/* My notification switches and mutes (Settings → Notifications). */}
+                  <NotificationPrefsProvider>
                   {/* Draws nothing: keeps all of the above in step with roommates' changes (Realtime). */}
                   <LiveUpdates />
                   <Stack
@@ -104,6 +107,24 @@ export default function RootLayout() {
                         contentStyle: { backgroundColor: 'transparent' },
                       }}
                     />
+                    {/* Settings → Notifications, and its Quiet hours page on top. See-through
+                    like profile: each fades its own background in, so the page underneath stays put. */}
+                    <Stack.Screen
+                      name="notifications"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                    />
+                    <Stack.Screen
+                      name="quiet-hours"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                    />
                     {/* Same as status: a see-through screen that draws its own sheet. */}
                     <Stack.Screen
                       name="invite"
@@ -114,6 +135,7 @@ export default function RootLayout() {
                       }}
                     />
                   </Stack>
+                  </NotificationPrefsProvider>
                 </ShoppingListProvider>
               </RoommateSpotsProvider>
             </MyLocationProvider>

@@ -3,7 +3,9 @@
 //   - Profile card: me, as roommates see me. Opens Settings → Profile ("you.", src/app/profile.tsx).
 //   - your suite: its name (the owner can rename it: SuiteNameRow), everyone in it, Invite
 //     (opens the same Invite sheet as Home's + menu), and "Hold to leave" (HoldToConfirmRow).
-//   - notifications: greyed out, "coming soon", until push notifications exist.
+//   - notifications: one row → Settings → Notifications (src/app/notifications.tsx). Its value
+//     says On / Off (the "Status pings" switch), or "Off in phone settings" when this phone
+//     isn't allowing den.'s notifications.
 //   - privacy: Location sharing → a stand-in page for now (src/app/location-sharing.tsx).
 //   - feel: Haptics on/off (saved on this phone: src/lib/haptics.ts), and Motion, which follows
 //     the phone's "reduce motion" setting (Reanimated does that by itself).
@@ -38,9 +40,12 @@ import * as Haptics from '../../lib/haptics';
 import { resetPingsCard } from '../../lib/pingsCardSnooze';
 import { setHapticsEnabled, useHapticsEnabled } from '../../lib/haptics';
 import type { Member } from '../../lib/members';
+import { notificationsCopy } from '../../lib/notificationCopy';
 import { leaveCopy, leaveWarning } from '../../lib/suiteCopy';
+import { usePushPermission } from '../../lib/usePushPermission';
 import { useMyLocation } from '../../state/MyLocation';
 import { useMyProfile, useMyStatus } from '../../state/MyStatus';
+import { useNotificationPrefs } from '../../state/NotificationPrefs';
 import { useSession } from '../../state/Session';
 import { useSuite } from '../../state/Suite';
 import { colors, fonts, motion, radius, space, shadow, type } from '../../theme';
@@ -76,7 +81,7 @@ export default function SettingsScreen() {
       </Animated.View>
 
       <Animated.View entering={enter(120)}>
-        <NotificationsSection />
+        <NotificationsSection onOpen={() => router.push('/notifications')} />
       </Animated.View>
 
       <Animated.View entering={enter(160)}>
@@ -184,27 +189,23 @@ function RoommateRow({ member, isMe }: { member: Member; isMe: boolean }) {
   );
 }
 
-// ─── notifications (coming soon) ──────────────────────────────────────────────
-// Faded and untouchable until push notifications exist. The switches show "off", which is
-// the truth: den. doesn't send any yet.
-function NotificationsSection() {
+// ─── notifications ────────────────────────────────────────────────────────────
+// One row; everything else lives on its own page. On web there's no phone permission to check
+// (unavailable), so it just follows the "Status pings" switch.
+function NotificationsSection({ onOpen }: { onOpen: () => void }) {
+  const { prefs } = useNotificationPrefs();
+  const { permission } = usePushPermission();
   return (
-    <View accessibilityState={{ disabled: true }}>
-      <SectionLabel note="coming soon">notifications</SectionLabel>
-      <View style={styles.comingSoon} pointerEvents="none">
-        <Group>
-          <Row
-            title="Down to hang"
-            subtitle="When a roommate's free"
-            right={<Toggle value={false} onChange={() => {}} label="Down to hang notifications" disabled />}
-          />
-          <Row
-            title="The list"
-            subtitle="When something's added"
-            right={<Toggle value={false} onChange={() => {}} label="List notifications" disabled />}
-          />
-        </Group>
-      </View>
+    <View>
+      <SectionLabel>notifications</SectionLabel>
+      <Group>
+        <Row
+          title={notificationsCopy.rowTitle}
+          subtitle={notificationsCopy.rowSubtitle}
+          value={notificationsCopy.rowValue(prefs.pingsOn, permission)}
+          onPress={onOpen}
+        />
+      </Group>
     </View>
   );
 }
@@ -383,9 +384,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 14,
     color: colors.textMuted,
-  },
-  comingSoon: {
-    opacity: 0.45,
   },
   footer: {
     fontFamily: fonts.semiBold,

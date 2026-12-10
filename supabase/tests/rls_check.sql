@@ -38,6 +38,16 @@
 -- phone and sleeping roommates are left out, pings that ran out, went stale or whose sender left
 -- are skipped, the cron kick only calls the function when something is due, and deleting an
 -- account deletes its queue row. Run 0019 AND 0020 first (306–312 need 0020's cron job and Vault secrets).
+-- Tests 318–406 are notification settings (0021_notification_settings.sql): only I can read or
+-- change my switches, a muted person can't see or touch the mute in any way, quiet hours work in
+-- the person's own time zone (including past midnight: "the night it starts"), and the sender
+-- leaves out anyone whose master switch / status switch / mute / Sleep time / quiet hours says no,
+-- while someone with no settings row at all still gets every ping. Run 0021 BEFORE this script
+-- (it needs the new tables, or it stops with an error).
+-- Tests 407–418 are ping timing (0022_faster_pings.sql): the 10 s debounce and 5 s cron ticks
+-- live in private.ping_timing, which only the admin can see or change; changing the tick
+-- re-times the cron job, changing the debounce changes the wait. 239, 244 and 306 also expect
+-- 10 s / 5 s since 0022. Run 0022 BEFORE this script.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -64,6 +74,9 @@
 --   Casey  has a profile but no suite yet (for the join tests)
 --   Dana   has a profile but no suite (guesses invite codes); gets her own
 --          Suite C in test 98, to check notes don't leak to other suites
+--   Erin   owner of Suite D (made in test 318): the one changing status in the settings tests
+--   Finn   in Suite D: tries every notification setting
+--   Gus    in Suite D: never touches his settings (no row = defaults)
 --   sender the send-pings Edge Function (role service_role, nobody signed in)
 --
 -- "Acting as" someone = two settings, just for this transaction:
@@ -83,8 +96,12 @@ declare
   carol   constant uuid := 'ca201000-0000-4000-8000-000000000003';
   casey   constant uuid := 'ca5e1000-0000-4000-8000-000000000004';
   dana    constant uuid := 'da0a0000-0000-4000-8000-000000000005';
+  erin    constant uuid := 'e1100000-0000-4000-8000-000000000006';
+  finn    constant uuid := 'f1100000-0000-4000-8000-000000000007';
+  gus     constant uuid := '90500000-0000-4000-8000-000000000008';
   suite_a constant uuid := '5a1e0000-0000-4000-8000-00000000000a';
   suite_b constant uuid := '5a1e0000-0000-4000-8000-00000000000b';
+  suite_d constant uuid := '5a1e0000-0000-4000-8000-00000000000d';
   alice_item constant uuid := '17e10000-0000-4000-8000-0000000000a1';
   bob_item   constant uuid := '17e10000-0000-4000-8000-0000000000b1';
   bob_hidden_item constant uuid := '17e10000-0000-4000-8000-0000000000b2';  -- already hidden (0003)
@@ -102,8 +119,8 @@ declare
 begin
 
   -- Refuse to run if a real suite happens to use our test codes.
-  if exists (select 1 from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTXX')) then
-    raise exception 'A real suite already uses code TESTAA, TESTBB, TESTCC or TESTXX. Change the codes in this script.';
+  if exists (select 1 from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTXX')) then
+    raise exception 'A real suite already uses code TESTAA, TESTBB, TESTCC, TESTDD or TESTXX. Change the codes in this script.';
   end if;
 
   begin  -- ===== everything from here to "undo" gets rolled back =====
@@ -477,7 +494,7 @@ begin
         -- V. The ping queue (0018_ping_queue.sql). Alice, Carol and Casey were deleted earlier
         --    (tests 80, 83, 229): only Bob (alone in Suite B) and Dana (Suite C) are left, so Dana
         --    moves into Suite B first. This whole script is ONE transaction, so now() is the same
-        --    moment in every test ("due 30 s from now" is exact).
+        --    moment in every test ("due 10 s from now" is exact).
         --    The app saves a status as a plain update (or an insert, the first time), never an
         --    upsert: see test 272 for why.
         (231, 'bob',   'reads the ping queue (even his own row)', 'none',    $q$select count(*) from public.ping_queue$q$),
@@ -488,14 +505,14 @@ begin
         (236, 'admin', 'Dana leaves Suite C (setup)',             'ok',      $q$delete from public.suite_members where user_id = {dana}$q$),
         (237, 'admin', 'Dana joins Bob''s Suite B (setup)',       'ok',      $q$insert into public.suite_members (suite_id, user_id, role) values ({suite_b}, {dana}, 'member')$q$),
         (238, 'dana',  'sets her first status the app''s way (insert, "Let the suite know" on)', 'ok', $q$insert into public.statuses (user_id, status, ends_at, note, let_suite_know) values ({dana}, 'hang', null, null, true) returning status, ends_at, note, updated_at$q$),
-        (239, 'admin', 'Dana''s "down to hang" waits 30 s to be sent', 'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and status = 'hang' and send_after = now() + interval '30 seconds'$q$),
+        (239, 'admin', 'Dana''s "down to hang" waits 10 s to be sent (0022)', 'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and status = 'hang' and send_after = now() + interval '10 seconds'$q$),
 
         --    Debounce: three quick changes = one row, for the last one.
         (240, 'dana',  'changes to studying (the app''s way: update + read back)', 'ok', $q$update public.statuses set status = 'studying', ends_at = null, note = null, let_suite_know = true where user_id = {dana} returning status, ends_at, note, updated_at$q$),
         (241, 'dana',  '...then guests over',                     'ok',      $q$update public.statuses set status = 'guests' where user_id = {dana}$q$),
         (242, 'dana',  '...then sleeping',                        'ok',      $q$update public.statuses set status = 'sleeping' where user_id = {dana}$q$),
         (243, 'admin', 'Dana has ONE queued ping, not three',     'count:1', $q$select count(*) from public.ping_queue where user_id = {dana}$q$),
-        (244, 'admin', '...for sleeping, due 30 s from now',      'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and status = 'sleeping' and send_after = now() + interval '30 seconds'$q$),
+        (244, 'admin', '...for sleeping, due 10 s from now',      'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and status = 'sleeping' and send_after = now() + interval '10 seconds'$q$),
 
         --    The sender: read, and mark sent. Nothing else.
         (245, 'sender', 'reads Dana''s waiting ping',             'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and send_after is not null$q$),
@@ -507,7 +524,7 @@ begin
         --    Repeats: Dana was last pinged "sleeping" (no end time).
         (250, 'dana',  'changes to home',                         'ok',      $q$update public.statuses set status = 'home' where user_id = {dana}$q$),
         (251, 'admin', 'a "home" ping is waiting',                'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and status = 'home' and send_after is not null$q$),
-        (252, 'dana',  '...and back to sleeping within 30 s',     'ok',      $q$update public.statuses set status = 'sleeping' where user_id = {dana}$q$),
+        (252, 'dana',  '...and back to sleeping within 10 s',     'ok',      $q$update public.statuses set status = 'sleeping' where user_id = {dana}$q$),
         (253, 'admin', 'nothing to send: the suite already heard "sleeping"', 'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and status = 'sleeping' and send_after is null$q$),
         (254, 'admin', 'pretend her last ping was "studying, until an hour ago" (setup)', 'ok', $q$update public.ping_queue set sent_status = 'studying', sent_ends_at = now() - interval '1 hour' where user_id = {dana}$q$),
         (255, 'dana',  'changes to studying again',               'ok',      $q$update public.statuses set status = 'studying' where user_id = {dana}$q$),
@@ -547,7 +564,7 @@ begin
         (277, 'bob',   'wakes up the sender himself',             'none',    $q$select private.kick_send_pings()$q$),
         (278, 'dana',  'saves her phone',                         'ok',      $q$select public.save_push_token('ExponentPushToken[test-dana-1]')$q$),
         (279, 'bob',   'saves his phone',                         'ok',      $q$select public.save_push_token('ExponentPushToken[test-bob-2]')$q$),
-        (280, 'sender', 'finds nothing before its 30 s are up',   'count:0', $q$select count(*) from public.claim_due_pings()$q$),
+        (280, 'sender', 'finds nothing before its 10 s are up',   'count:0', $q$select count(*) from public.claim_due_pings()$q$),
         (281, 'admin', 'Bob''s ping is now due (setup)',          'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {bob}$q$),
         (282, 'sender', 'claims it: "Bob, studying", for Dana''s phone only (never Bob''s own)', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {bob} and c.name = 'Bob' and c.status = 'studying' and c.skip_reason is null and c.tokens = array['ExponentPushToken[test-dana-1]']$q$),
         (283, 'admin', 'it''s marked sent, and "studying" remembered', 'count:1', $q$select count(*) from public.ping_queue where user_id = {bob} and send_after is null and sent_status = 'studying'$q$),
@@ -580,8 +597,8 @@ begin
         (304, 'sender', 'Expo says it''s dead, not re-saved since: deleted', 'count:1', $q$select count(*) from public.forget_dead_push_tokens(array['ExponentPushToken[test-dana-1]'], now()) as f(n) where n = 1$q$),
         (305, 'admin', 'Dana''s phone is gone',                   'count:0', $q$select count(*) from public.push_tokens where token = 'ExponentPushToken[test-dana-1]'$q$),
 
-        --    Cron: every 30 s, and a web request only when something is due.
-        (306, 'admin', 'the send-pings job runs every 30 seconds', 'count:1', $q$select count(*) from cron.job where jobname = 'send-pings' and schedule = '30 seconds' and active$q$),
+        --    Cron: every 5 s (0022), and a web request only when something is due.
+        (306, 'admin', 'the send-pings job runs every 5 seconds', 'count:1', $q$select count(*) from cron.job where jobname = 'send-pings' and schedule = '5 seconds' and active$q$),
         (307, 'admin', 'the kick runs with nothing due (setup)',  'ok',      $q$select private.kick_send_pings()$q$),
         (308, 'admin', '...and makes no web request',             'count:0', $q$select count(*) from net.http_request_queue where url like '%/functions/v1/send-pings'$q$),
         (309, 'dana',  'changes to home, out loud',               'ok',      $q$update public.statuses set status = 'home', ends_at = null, let_suite_know = true where user_id = {dana}$q$),
@@ -596,17 +613,138 @@ begin
         --    Deleting an account takes its queue row with it.
         (315, 'admin', 'Dana has a queue row (setup check)',      'count:1', $q$select count(*) from public.ping_queue where user_id = {dana}$q$),
         (316, 'admin', 'Dana''s account is deleted (setup)',      'ok',      $q$delete from auth.users where id = {dana}$q$),
-        (317, 'admin', 'her queue row went with it (cascade)',    'count:0', $q$select count(*) from public.ping_queue where user_id = {dana}$q$)
+        (317, 'admin', 'her queue row went with it (cascade)',    'count:0', $q$select count(*) from public.ping_queue where user_id = {dana}$q$),
+
+        -- X. Notification settings (0021_notification_settings.sql).
+        --    X1. "Is it quiet hours?" on its own, at fixed moments. 2026-12-08 is a Tuesday;
+        --        Toronto is UTC-5 in December. Nights: 0 = Sunday … 6 = Saturday.
+        (318, 'admin', 'quiet: Tue 11:30 pm, 11 pm–8 am, Tuesdays → quiet', 'count:1', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-08 23:30-05', 'America/Toronto', '23:00', '08:00', '{2}')$q$),
+        (319, 'admin', 'quiet: Wed 2 am still counts as TUESDAY night (the night it starts)', 'count:1', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-09 02:00-05', 'America/Toronto', '23:00', '08:00', '{2}')$q$),
+        (320, 'admin', 'quiet: Wed 2 am with only Wednesdays picked → not quiet', 'count:0', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-09 02:00-05', 'America/Toronto', '23:00', '08:00', '{3}')$q$),
+        (321, 'admin', 'quiet: Wed 11:30 pm with only Tuesdays picked → not quiet', 'count:0', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-09 23:30-05', 'America/Toronto', '23:00', '08:00', '{2}')$q$),
+        (322, 'admin', 'quiet: 7:59 am, every night → quiet', 'count:1', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-09 07:59-05', 'America/Toronto', '23:00', '08:00', '{0,1,2,3,4,5,6}')$q$),
+        (323, 'admin', 'quiet: 8:00 am exactly → over (the end isn''t included)', 'count:0', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-09 08:00-05', 'America/Toronto', '23:00', '08:00', '{0,1,2,3,4,5,6}')$q$),
+        (324, 'admin', 'quiet: 10:59 pm, every night → not yet', 'count:0', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-08 22:59-05', 'America/Toronto', '23:00', '08:00', '{0,1,2,3,4,5,6}')$q$),
+        (325, 'admin', 'quiet: Sun 3 am counts as SATURDAY night (the week wraps too)', 'count:1', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-13 03:00-05', 'America/Toronto', '23:00', '08:00', '{6}')$q$),
+        (326, 'admin', 'quiet: Sun 3 am with only Sundays picked → not quiet', 'count:0', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-13 03:00-05', 'America/Toronto', '23:00', '08:00', '{0}')$q$),
+        (327, 'admin', 'quiet: same-day hours, 1–5 pm, Tue 2 pm → quiet', 'count:1', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-08 14:00-05', 'America/Toronto', '13:00', '17:00', '{2}')$q$),
+        (328, 'admin', 'quiet: same-day hours, 1–5 pm, Tue 6 pm → not quiet', 'count:0', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-08 18:00-05', 'America/Toronto', '13:00', '17:00', '{2}')$q$),
+        (329, 'admin', 'quiet: uses THEIR zone: 04:30 UTC = Tue 11:30 pm in Toronto → quiet', 'count:1', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-09 04:30+00', 'America/Toronto', '23:00', '08:00', '{0,1,2,3,4,5,6}')$q$),
+        (330, 'admin', '...the same moment is Wed 1:30 pm in Tokyo → not quiet', 'count:0', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-09 04:30+00', 'Asia/Tokyo', '23:00', '08:00', '{0,1,2,3,4,5,6}')$q$),
+        (331, 'admin', 'quiet: unknown zone → never quiet (no crash)', 'count:0', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-08 23:30-05', 'Mars/Olympus', '23:00', '08:00', '{0,1,2,3,4,5,6}')$q$),
+        (332, 'admin', 'quiet: no zone saved → never quiet', 'count:0', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-08 23:30-05', null, '23:00', '08:00', '{0,1,2,3,4,5,6}')$q$),
+        (333, 'admin', 'quiet: no nights picked → never quiet', 'count:0', $q$select count(*) from (select 1) x where private.in_quiet_hours('2026-12-08 23:30-05', 'America/Toronto', '23:00', '08:00', '{}')$q$),
+
+        --    X2. Setup: Suite D with Erin (owner), Finn and Gus, each with a phone.
+        (334, 'admin', 'Erin, Finn and Gus sign up (setup)',      'ok',      $q$insert into auth.users (id, email, aud, role) values ({erin}, 'erin@den.test', 'authenticated', 'authenticated'), ({finn}, 'finn@den.test', 'authenticated', 'authenticated'), ({gus}, 'gus@den.test', 'authenticated', 'authenticated')$q$),
+        (335, 'admin', '...make their profiles (setup)',          'ok',      $q$insert into public.profiles (id, name, color) values ({erin}, 'Erin', 'mint'), ({finn}, 'Finn', 'sky'), ({gus}, 'Gus', 'peach')$q$),
+        (336, 'admin', '...Suite D (setup)',                      'ok',      $q$insert into public.suites (id, name, code, created_by) values ({suite_d}, 'Suite D (test)', 'TESTDD', {erin})$q$),
+        (337, 'admin', '...and all three move in (setup)',        'ok',      $q$insert into public.suite_members (suite_id, user_id, role) values ({suite_d}, {erin}, 'owner'), ({suite_d}, {finn}, 'member'), ({suite_d}, {gus}, 'member')$q$),
+        (338, 'finn',  'saves his phone',                         'ok',      $q$select public.save_push_token('ExponentPushToken[test-finn-1]')$q$),
+        (339, 'gus',   'saves his phone',                         'ok',      $q$select public.save_push_token('ExponentPushToken[test-gus-1]')$q$),
+
+        --    X3. My switches: only mine, and only sensible values.
+        (340, 'finn',  'has no settings row yet (= all defaults)', 'count:0', $q$select count(*) from public.notification_prefs$q$),
+        (341, 'finn',  'saves his first switch the app''s way (insert)', 'ok', $q$insert into public.notification_prefs (user_id, ping_home, time_zone) values ({finn}, false, 'America/Toronto') returning *$q$),
+        (342, 'finn',  'flips another one (update)',              'ok',      $q$update public.notification_prefs set ping_out = false where user_id = {finn} returning *$q$),
+        (343, 'finn',  'sees his own row, defaults filled in',    'count:1', $q$select count(*) from public.notification_prefs where user_id = {finn} and pings_on and sleep_time and not quiet_on and quiet_from = '23:00' and quiet_until = '08:00' and quiet_nights = '{0,1,2,3,4,5,6}' and not ping_home$q$),
+        (344, 'erin',  'reads Finn''s switches',                  'none',    $q$select count(*) from public.notification_prefs where user_id = {finn}$q$),
+        (345, 'erin',  'changes Finn''s switches',                'none',    $q$update public.notification_prefs set pings_on = false where user_id = {finn}$q$),
+        (346, 'erin',  'makes a settings row for Gus',            'refused', $q$insert into public.notification_prefs (user_id, pings_on) values ({gus}, false)$q$),
+        (347, 'finn',  'hands his row to Gus',                    'refused', $q$update public.notification_prefs set user_id = {gus} where user_id = {finn}$q$),
+        (348, 'finn',  'deletes his row',                         'none',    $q$delete from public.notification_prefs where user_id = {finn}$q$),
+        (349, 'anon',  'reads anyone''s switches',                'none',    $q$select count(*) from public.notification_prefs$q$),
+        (350, 'sender', 'reads the switches table directly',      'none',    $q$select count(*) from public.notification_prefs$q$),
+        (351, 'finn',  'saves a made-up time zone',               'refused', $q$update public.notification_prefs set time_zone = 'Mars/Olympus' where user_id = {finn}$q$),
+        (352, 'finn',  'quiet hours that start and end at the same time', 'refused', $q$update public.notification_prefs set quiet_from = '23:00', quiet_until = '23:00' where user_id = {finn}$q$),
+        (353, 'finn',  'a night numbered 7',                      'refused', $q$update public.notification_prefs set quiet_nights = '{1,7}' where user_id = {finn}$q$),
+        (354, 'finn',  'a time zone 5,000 letters long',          'refused', $q$update public.notification_prefs set time_zone = repeat('A', 5000) where user_id = {finn}$q$),
+
+        --    X4. Mutes: only the muter ever knows.
+        (355, 'finn',  'mutes Erin',                              'ok',      $q$insert into public.ping_mutes (user_id, muted_id) values ({finn}, {erin})$q$),
+        (356, 'finn',  'sees his mute',                           'count:1', $q$select count(*) from public.ping_mutes where muted_id = {erin}$q$),
+        (357, 'erin',  'reads the mutes table',                   'none',    $q$select count(*) from public.ping_mutes$q$),
+        (358, 'erin',  'looks for mutes of herself, by name',     'none',    $q$select count(*) from public.ping_mutes where muted_id = {erin}$q$),
+        (359, 'erin',  'deletes the mute (Finn''s)',              'none',    $q$delete from public.ping_mutes where muted_id = {erin}$q$),
+        (360, 'erin',  'makes a mute in Finn''s name',            'refused', $q$insert into public.ping_mutes (user_id, muted_id) values ({finn}, {gus})$q$),
+        (361, 'erin',  'probes by re-making Finn''s exact mute',  'refused', $q$insert into public.ping_mutes (user_id, muted_id) values ({finn}, {erin})$q$),
+        (362, 'erin',  'changes the mute to point elsewhere',     'none',    $q$update public.ping_mutes set muted_id = {gus} where muted_id = {erin}$q$),
+        (363, 'gus',   'a roommate reads the mutes table',        'none',    $q$select count(*) from public.ping_mutes$q$),
+        (364, 'anon',  'reads the mutes table',                   'none',    $q$select count(*) from public.ping_mutes$q$),
+        (365, 'sender', 'reads the mutes table directly',         'none',    $q$select count(*) from public.ping_mutes$q$),
+        (366, 'finn',  'mutes Bob (not in his suite)',            'refused', $q$insert into public.ping_mutes (user_id, muted_id) values ({finn}, {bob})$q$),
+        (367, 'finn',  'mutes himself',                           'refused', $q$insert into public.ping_mutes (user_id, muted_id) values ({finn}, {finn})$q$),
+
+        --    X5. The sender, with settings. Erin changes status out loud each time; "(setup)" lines
+        --        make her ping due. Finn: Home and Out switched off (341, 342), Erin muted (355).
+        --        Gus: no settings row at all. Tokens come back sorted: finn before gus.
+        (368, 'erin',  'sets her first status: studying, out loud', 'ok',    $q$insert into public.statuses (user_id, status, ends_at, note, let_suite_know) values ({erin}, 'studying', null, null, true) returning status, ends_at, note, updated_at$q$),
+        (369, 'admin', 'Erin''s ping is due (setup)',             'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {erin}$q$),
+        (370, 'sender', 'MUTE: Finn muted Erin → only Gus''s phone', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin} and c.skip_reason is null and c.tokens = array['ExponentPushToken[test-gus-1]']$q$),
+        (371, 'finn',  'unmutes Erin',                            'ok',      $q$delete from public.ping_mutes where user_id = {finn} and muted_id = {erin}$q$),
+        (372, 'erin',  'changes to guests over',                  'ok',      $q$update public.statuses set status = 'guests' where user_id = {erin}$q$),
+        (373, 'admin', 'Erin''s ping is due (setup)',             'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {erin}$q$),
+        (374, 'sender', 'unmuted: both phones get "guests over"', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin} and c.tokens = array['ExponentPushToken[test-finn-1]', 'ExponentPushToken[test-gus-1]']$q$),
+        (375, 'admin', 'NO ROW: Gus still has no settings row (so 370 + 374 were the defaults)', 'count:0', $q$select count(*) from public.notification_prefs where user_id = {gus}$q$),
+        (376, 'erin',  'changes to home',                         'ok',      $q$update public.statuses set status = 'home' where user_id = {erin}$q$),
+        (377, 'admin', 'Erin''s ping is due (setup)',             'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {erin}$q$),
+        (378, 'sender', 'STATUS SWITCH: Finn''s "Home" is off → only Gus', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin} and c.tokens = array['ExponentPushToken[test-gus-1]']$q$),
+        (379, 'finn',  'turns "Home" back on, and "Status pings" (master) off', 'ok', $q$update public.notification_prefs set ping_home = true, pings_on = false where user_id = {finn}$q$),
+        (380, 'erin',  'changes to studying',                     'ok',      $q$update public.statuses set status = 'studying' where user_id = {erin}$q$),
+        (381, 'admin', 'Erin''s ping is due (setup)',             'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {erin}$q$),
+        (382, 'sender', 'MASTER: Finn''s pings are off → only Gus', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin} and c.tokens = array['ExponentPushToken[test-gus-1]']$q$),
+        (383, 'finn',  'turns "Status pings" back on',            'ok',      $q$update public.notification_prefs set pings_on = true where user_id = {finn}$q$),
+        (384, 'finn',  '...(his first status: sleeping, no end time, quiet)', 'ok', $q$insert into public.statuses (user_id, status, ends_at, note, let_suite_know) values ({finn}, 'sleeping', null, null, false)$q$),
+        (385, 'erin',  'changes to down to hang',                 'ok',      $q$update public.statuses set status = 'hang' where user_id = {erin}$q$),
+        (386, 'admin', 'Erin''s ping is due (setup)',             'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {erin}$q$),
+        (387, 'sender', 'SLEEP TIME (on): Finn''s asleep → only Gus', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin} and c.tokens = array['ExponentPushToken[test-gus-1]']$q$),
+        (388, 'finn',  'turns Sleep time off (still sleeping)',   'ok',      $q$update public.notification_prefs set sleep_time = false where user_id = {finn}$q$),
+        (389, 'erin',  'changes to guests over',                  'ok',      $q$update public.statuses set status = 'guests' where user_id = {erin}$q$),
+        (390, 'admin', 'Erin''s ping is due (setup)',             'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {erin}$q$),
+        (391, 'sender', 'SLEEP TIME (off): asleep, but Finn asked → both phones', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin} and c.tokens = array['ExponentPushToken[test-finn-1]', 'ExponentPushToken[test-gus-1]']$q$),
+        (392, 'finn',  'turns quiet hours on: from an hour ago to an hour from now, every night, in his zone', 'ok', $q$update public.notification_prefs set quiet_on = true, quiet_from = ((now() at time zone time_zone) - interval '1 hour')::time(0), quiet_until = ((now() at time zone time_zone) + interval '1 hour')::time(0), quiet_nights = '{0,1,2,3,4,5,6}' where user_id = {finn}$q$),
+        (393, 'erin',  'changes to home',                         'ok',      $q$update public.statuses set status = 'home' where user_id = {erin}$q$),
+        (394, 'admin', 'Erin''s ping is due (setup)',             'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {erin}$q$),
+        (395, 'sender', 'QUIET HOURS (inside): → only Gus',       'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin} and c.tokens = array['ExponentPushToken[test-gus-1]']$q$),
+        (396, 'finn',  'moves quiet hours to 1–2 hours from now', 'ok',      $q$update public.notification_prefs set quiet_from = ((now() at time zone time_zone) + interval '1 hour')::time(0), quiet_until = ((now() at time zone time_zone) + interval '2 hours')::time(0) where user_id = {finn}$q$),
+        (397, 'erin',  'changes to studying',                     'ok',      $q$update public.statuses set status = 'studying' where user_id = {erin}$q$),
+        (398, 'admin', 'Erin''s ping is due (setup)',             'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {erin}$q$),
+        (399, 'sender', 'QUIET HOURS (outside): both phones',     'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin} and c.tokens = array['ExponentPushToken[test-finn-1]', 'ExponentPushToken[test-gus-1]']$q$),
+
+        --    X6. Still the sender's alone; leaving and deleting tidy up.
+        (400, 'erin',  'claims the due pings herself',            'none',    $q$select count(*) from public.claim_due_pings()$q$),
+        (401, 'admin', 'signed-in and signed-out people still can''t run claim_due_pings', 'count:0', $q$select count(*) from (values ('anon'), ('authenticated')) r(role) where has_function_privilege(r.role, 'public.claim_due_pings(integer)', 'execute')$q$),
+        (402, 'finn',  'mutes Gus (setup)',                       'ok',      $q$insert into public.ping_mutes (user_id, muted_id) values ({finn}, {gus})$q$),
+        (403, 'admin', 'Gus leaves Suite D (setup)',              'ok',      $q$delete from public.suite_members where user_id = {gus}$q$),
+        (404, 'admin', 'Finn''s mute of Gus went with him',       'count:0', $q$select count(*) from public.ping_mutes where muted_id = {gus}$q$),
+        (405, 'admin', 'Finn''s account is deleted (setup)',      'ok',      $q$delete from auth.users where id = {finn}$q$),
+        (406, 'admin', 'his settings row went with it (cascade)', 'count:0', $q$select count(*) from public.notification_prefs where user_id = {finn}$q$),
+
+        -- Y. Ping timing (0022_faster_pings.sql): the two numbers, in one place.
+        (407, 'admin', 'the timing row: 10 s debounce, 5 s ticks', 'count:1', $q$select count(*) from private.ping_timing where debounce_seconds = 10 and tick_seconds = 5$q$),
+        (408, 'bob',   'reads the ping timing',                   'none',    $q$select count(*) from private.ping_timing$q$),
+        (409, 'bob',   'makes pings wait 5 minutes for everyone', 'none',    $q$update private.ping_timing set debounce_seconds = 300$q$),
+        (410, 'sender', 'reads the ping timing',                  'none',    $q$select count(*) from private.ping_timing$q$),
+        (411, 'admin', 'ticks too slow for Cron''s seconds syntax (60)', 'refused', $q$update private.ping_timing set tick_seconds = 60$q$),
+        (412, 'admin', 'no debounce at all (0)',                  'refused', $q$update private.ping_timing set debounce_seconds = 0$q$),
+        (413, 'admin', 'a second timing row',                     'refused', $q$insert into private.ping_timing (id, debounce_seconds, tick_seconds) values (false, 10, 5)$q$),
+        (414, 'admin', 'ticks every 7 s (setup)',                 'ok',      $q$update private.ping_timing set tick_seconds = 7$q$),
+        (415, 'admin', '...re-times the cron job by itself',      'count:1', $q$select count(*) from cron.job where jobname = 'send-pings' and schedule = '7 seconds'$q$),
+        (416, 'admin', 'debounce 20 s (setup)',                   'ok',      $q$update private.ping_timing set debounce_seconds = 20$q$),
+        (417, 'erin',  'changes to home, out loud',               'ok',      $q$update public.statuses set status = 'home' where user_id = {erin}$q$),
+        (418, 'admin', '...and her ping waits the new 20 s',      'count:1', $q$select count(*) from public.ping_queue where user_id = {erin} and status = 'home' and send_after = now() + interval '20 seconds'$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
       -- 1. Become the actor.
-      if t.actor in ('alice', 'bob', 'carol', 'casey', 'dana') then
+      if t.actor in ('alice', 'bob', 'carol', 'casey', 'dana', 'erin', 'finn', 'gus') then
         execute 'set local role authenticated';
         perform set_config('request.jwt.claims',
           json_build_object('sub', case t.actor when 'alice' then alice when 'bob' then bob
                                                 when 'carol' then carol
-                                                when 'casey' then casey else dana end,
+                                                when 'casey' then casey
+                                                when 'erin' then erin when 'finn' then finn
+                                                when 'gus' then gus else dana end,
                             'role', 'authenticated')::text, true);
       elsif t.actor = 'anon' then
         execute 'set local role anon';
@@ -626,6 +764,10 @@ begin
       q := replace(q, '{carol}',      quote_literal(carol)      || '::uuid');
       q := replace(q, '{casey}',      quote_literal(casey)      || '::uuid');
       q := replace(q, '{dana}',       quote_literal(dana)       || '::uuid');
+      q := replace(q, '{erin}',       quote_literal(erin)       || '::uuid');
+      q := replace(q, '{finn}',       quote_literal(finn)       || '::uuid');
+      q := replace(q, '{gus}',        quote_literal(gus)        || '::uuid');
+      q := replace(q, '{suite_d}',    quote_literal(suite_d)    || '::uuid');
       q := replace(q, '{suite_a}',    quote_literal(suite_a)    || '::uuid');
       q := replace(q, '{suite_b}',    quote_literal(suite_b)    || '::uuid');
       q := replace(q, '{alice_item}', quote_literal(alice_item) || '::uuid');
@@ -699,12 +841,15 @@ begin
                     else fails || ' FAILED: read the FAIL lines above' end);
 
   -- Proof nothing was left behind.
-  select (select count(*) from auth.users where id in (alice, bob, carol, casey, dana))
-       + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTFK') or id in (suite_a, suite_b))
+  select (select count(*) from auth.users where id in (alice, bob, carol, casey, dana, erin, finn, gus))
+       + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTFK') or id in (suite_a, suite_b, suite_d))
        + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item, bob_hidden_item))
        + (select count(*) from public.locations where user_id in (alice, bob, carol, casey, dana))
        + (select count(*) from public.push_tokens where token like 'ExponentPushToken[test-%')
-       + (select count(*) from public.ping_queue where user_id in (alice, bob, carol, casey, dana))
+       + (select count(*) from public.ping_queue where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
+       + (select count(*) from public.notification_prefs where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
+       + (select count(*) from public.ping_mutes where user_id in (alice, bob, carol, casey, dana, erin, finn, gus)
+                                                   or muted_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from storage.objects where bucket_id = 'avatars'
              and (storage.foldername(name))[1] in (alice::text, bob::text, carol::text, casey::text, dana::text))
     into leftovers;

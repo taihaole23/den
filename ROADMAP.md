@@ -19,10 +19,10 @@ Tick things off as you go (`- [x]`).
 
 ## 🔜 Next (in order)
 - [ ] Profile page (Settings → Profile), in 4 phases: name + colour (built) · delete account (deployed + tests pass) · change email (built: change 2 dashboard settings, then test) · photos (photo / emoji / initial: all 4 steps built; step 4 photos test on the web now, camera + phone cache with the next development build)
-- [ ] Settings rebuilt to the design (built: run `0013_rename_suite.sql`, then test) · help section + push notifications later
+- [ ] Settings rebuilt to the design (built: run `0013_rename_suite.sql`, then test) · help section later (notifications row: done in push B4)
 - [ ] Owner buttons: Remove member (roommate screen) and New code (invite screen)
 - [ ] Development build: den. installed as its own app on your phone (new build needed for: expo-image, expo-image-picker, expo-image-manipulator)
-- [ ] Push notifications (opt-in pings, e.g. "Jordan's asleep") · must: Sign out everywhere deletes all my push tokens (plan: docs/TECH-NOTES.md section 8)
+- [ ] Push notifications (opt-in pings, e.g. "Jordan's asleep") · must: Sign out everywhere deletes all my push tokens (plan: docs/TECH-NOTES.md section 8) · B1–B3 built · B4 notification settings built (run `0021`, then test) · next: B5 tap → roommate page, B6 Enhanced Security, B7 red-team
 - [ ] Get your real roommates using it for a week; note what annoys you
 - [ ] README with screenshots / GIF, tech stack, and a security section
 - [ ] 30–60s demo video: two phones, live status change, list item dropping in
@@ -39,6 +39,7 @@ Tick things off as you go (`- [x]`).
 
 ## 🧩 Features for later
 - [ ] Plans / events (dinner night, movie night) — the + menu's "New plan"
+- [ ] Pings for the shopping list and plans: bring back the design's "also ping me about" switches (left out of B4 until these send pings)
 - [ ] Real roommate schedules (currently fake)
 - [ ] Map tab v1: opt-in live location while den. is open (off by default), latest point only (no history),
       pulsing ring if < 5 min old, "12m ago" after, idle after 24h (faded + yellow dot), non-sharers only in

@@ -59,6 +59,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `expo-location` | ~58.0.24 | Asks for location permission and follows you while den. is open (`src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts`). | Foreground only for now (section 7). |
 | `expo-image-picker` | ~58.0.10 | Opens the camera or the photo picker for a profile photo, with Android's square crop screen (`src/lib/avatarPhoto.ts`). Its `app.json` plugin sets the camera question's text and blocks the microphone permission (we never record). | Expo's standard picker. On the web it opens a file picker. Native code: needs a new development build. |
 | `expo-image-manipulator` | ~58.0.16 | Crops, shrinks and re-saves a photo as a new JPEG (`ImageManipulator.manipulate(...).renderAsync()` → `saveAsync`). Re-saving is what drops the location data. | Expo's standard one; works on the web too (draws on a `<canvas>`). Native code. |
+| `expo-localization` | ~58.0.5 | `getCalendars()[0].timeZone`: this phone's time zone ("America/Toronto"), saved with my notification settings so quiet hours are worked out in MY zone (`phoneTimeZone()` in `src/lib/notificationPrefs.ts`, B4). | Installed in step A3 as insurance (native code: in the one build). On web it can be null in older versions, so we fall back to `Intl`. |
 | `expo-image` | ~58.0.19 | Shows photos (`Avatar.tsx`, `ProfileAvatar.tsx`). Its `cacheKey` saves a picture on the phone's disk under a name we choose (the file's path), with a fade-in (`transition`). | React Native's own `<Image>` can only cache by link, and our links change every hour. Native code. |
 
 ### Dev tools
@@ -92,7 +93,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | **Supabase RPC** (database functions) | `create_suite`, `join_suite`, `remove_member`, `reset_suite_code`, `set_suite_home` | `src/lib/suite.ts` (`supabase.rpc(...)`) | API, through the SDK |
 | **Supabase Auth** | Email code sign-in (`signInWithOtp`, `verifyOtp`), changing your email (`updateUser({ email })` + `verifyOtp` type `email_change`), session refresh, sign-out | `src/lib/auth.ts`, `src/state/Session.tsx`, `src/lib/supabase.ts` | API, through the SDK |
 | **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers. `send-pings` (B3b): sends the due status pings through Expo | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts`; `send-pings` is called by Supabase Cron only (`supabase/functions/send-pings/`) | Our own server code (Deno) |
-| **Supabase Cron + pg_net + Vault** (B3b) | Cron (`pg_cron`) runs `private.kick_send_pings()` every 30 s; it calls `send-pings` over the web with `pg_net` only when a ping is due. Vault keeps `project_url` and `send_pings_secret` encrypted in the database | `supabase/migrations/0020_send_pings_cron.sql` | Database extensions |
+| **Supabase Cron + pg_net + Vault** (B3b) | Cron (`pg_cron`) runs `private.kick_send_pings()` every 5 s (0022; was 30 s); it calls `send-pings` over the web with `pg_net` only when a ping is due. Vault keeps `project_url` and `send_pings_secret` encrypted in the database | `supabase/migrations/0020_send_pings_cron.sql` | Database extensions |
 | **Expo Push Service** (B3b) | Takes our pings and hands them to Firebase: `POST https://exp.host/--/api/v2/push/send`, ≤ 100 per request | `supabase/functions/send-pings/index.ts` (and `scripts/push-test.ps1` by hand) | API (plain `fetch`) |
 | **Supabase Realtime** | Live updates over one WebSocket: Postgres Changes on a private channel | `src/lib/realtime.ts`, `src/state/LiveUpdates.tsx` | API (WebSocket), through the SDK |
 | **Resend (SMTP)** | Sends the sign-in and change-email code emails from `codes@den.ericzhong.ca`. **Supabase** talks to Resend, not the app. | Supabase dashboard → SMTP settings. Templates in `supabase/email-templates/` | Email service |
@@ -442,8 +443,10 @@ white card that puts a hairline between its rows), `Row`.
 2. **your suite:** name (`SuiteNameRow.tsx`: owner gets Rename; others see "Only Sam can rename it"), every
    member (read-only: name, colour, "You", "Owner" or join date), **Invite a roommate** → `/invite` with
    "3 of 8", and **Hold to leave** on its own card.
-3. **notifications:** two rows faded to 45%, `pointerEvents="none"`, switches `disabled`, label "coming
-   soon". Nothing is stored: there's nothing to send yet.
+3. **notifications** (B4, 2026-12-10): one row → `/notifications`, value **On / Off** (the "Status pings"
+   master switch) or **"Off in phone settings"** (this phone hasn't allowed den.'s notifications). On web
+   there's no phone permission, so it just follows the switch. See "Notification settings" in section 3.
+   (It used to be two greyed-out "coming soon" rows.)
 4. **privacy → Location sharing:** shows On/Off from `useMyLocation()` and opens `/location-sharing`, a
    see-through stand-in page (`PlaceholderScreen`).
 5. **feel → Haptics:** `src/lib/haptics.ts` has the same three functions as `expo-haptics`
@@ -462,6 +465,36 @@ white card that puts a hairline between its rows), `Row`.
 - **Key techniques:** one wrapper module as a single switch for a device API; `useSyncExternalStore`
   for a setting that lives outside React; checking a library's real default in its source instead of
   guessing.
+
+### Notification settings (Push step B4, built 2026-12-10)
+Settings → Notifications (`src/app/notifications.tsx`) and its Quiet hours page (`src/app/quiet-hours.tsx`),
+built to `design/Settings — notifications@2x.png`, `Notis extended.png` and `Settings — quiet hours@2x.png`.
+Decisions and reasons: section 8, "Step B4".
+- **Stored per account, not per phone:** `notification_prefs` (one row, only mine) and `ping_mutes`
+  (0021). Change them on the web and the phone follows. No row = all defaults, so people who never open the
+  page keep getting every ping.
+- **The page:** phone-off card (only when this phone isn't allowing notifications: "Turn on" if Android can
+  still ask, else "Open phone settings" → `Linking.openSettings()`), then everything below dimmed and
+  untappable · master "Status pings" (off dims every group below) · "ping me when someone is…" (6 switches
+  with their dot colours) · "roommates" (off = muted: avatar fades, "Muted") · "quiet": Sleep time and
+  Quiet hours → page · footer note.
+- **Quiet hours page:** switch + summary ("11:00 pm – 8:00 am · school nights"), From / Until cards that
+  open a button picker under them (`QuietTimePicker.tsx`), S M T W T F S ("the night it starts"; the last
+  one can't be unpicked), the "skipped, not saved for morning" note, "Uses your phone's time zone (Toronto)".
+- **State:** `src/state/NotificationPrefs.tsx` (`useNotificationPrefs()`): device copy first, then the
+  database; refreshed each time the page opens. Saves are optimistic and run **one at a time, in order**
+  (so fast on/off/on taps can't land out of order); a failed save puts the switch back (only if nothing newer
+  changed it) and the page buzzes + toasts. Times wait 700 ms after the last tap and save together
+  (`changePrefs(patch, delayMs)`); leaving the page saves anything still waiting (`flushPrefs`).
+- **Time zone:** `phoneTimeZone()` (`expo-localization`'s `getCalendars()[0].timeZone`, falling back to the
+  browser's `Intl`) goes along with every save, and on each app open if I have a row and it changed.
+- **Phone permission:** `src/lib/usePushPermission.ts`: one shared answer, re-checked whenever den. comes
+  back to the front; a new "granted" saves the push token straight away.
+- **Pieces:** `SubPage.tsx` (back button + title + fading see-through page, the Profile pattern pulled out),
+  `Dim.tsx` (fade a group to 40% and stop taps), copy in `src/lib/notificationCopy.ts`.
+- **Key techniques:** "no row = defaults" with `coalesce` on the server; a promise queue to keep saves in
+  order; a debounced batch with an "oldest before-value wins" rollback; RLS that only ever looks at
+  `user_id = me`, so a row about you that someone else owns is invisible.
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -491,6 +524,8 @@ white card that puts a hairline between its rows), `Row`.
 | `locations` | person | `lat`, `lng` (both or neither), `updated_at` (latest only) |
 | `push_tokens` | phone | `token` (primary key, Expo format), `user_id`, `created_at`, `updated_at` (0017; no grants, only 3 functions) |
 | `ping_queue` | person | `status` + `ends_at` (waiting to be announced), `send_after` (null = nothing waiting), `sent_status` + `sent_ends_at` (last actually pinged), `updated_at` (0018; app: no grants; `service_role`: read + mark sent, though `send-pings` only uses 0019's `claim_due_pings`) |
+| `notification_prefs` | person who changed a setting | `pings_on`, `ping_home` … `ping_hang`, `sleep_time`, `quiet_on`, `quiet_from` / `quiet_until` (`time`, from ≠ until), `quiet_nights` (`smallint[]`, 0 = Sunday), `time_zone` (IANA name Postgres knows) (0021; only my own row: read, insert, update; no row = defaults) |
+| `ping_mutes` | (muter, muted) pair | `user_id` (who muted), `muted_id`, `created_at` (0021; only the muter can read / add / delete; only suitemates; cleared when either leaves) |
 | `private.join_attempts` | wrong code guess | `user_id`, `attempted_at` (unreachable from the app) |
 | `private.avatar_emojis` | allowed avatar emoji | `emoji` (primary key; 1,109 rows; unreachable from the app) |
 | `storage.objects` (Supabase's) | stored file | `bucket_id`, `name` (= path). Our rules on it are in 0016. Bucket `avatars`: private, 1 MB, JPEG. |
@@ -519,6 +554,8 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0018 | Ping queue: `statuses.let_suite_know` (write-only: `select` on `statuses` becomes column-level), `ping_queue` (no app grants; `service_role` may read + update only the 3 "sent" columns), trigger `statuses_queue_ping`. Nothing sends yet. |
 | 0019 | Sending, part 1: `claim_due_pings(max_rows)` + `forget_dead_push_tokens(dead, checked_before)`, `service_role` only. |
 | 0020 | Sending, part 2: `pg_cron` + `pg_net` on, `send_pings_secret` made in Vault (needs `project_url` added first), `private.kick_send_pings()`, cron jobs `send-pings` (30 s) and `send-pings-history-cleanup` (daily). |
+| 0021 | Notification settings: `notification_prefs` + `ping_mutes` (own rows only), `private.is_time_zone()`, `private.in_quiet_hours()`, trigger `suite_members_forget_mutes`, and `claim_due_pings` replaced (same shape) to respect everyone's settings. |
+| 0022 | Faster pings: one-row `private.ping_timing` (debounce 10 s, cron tick 5 s; was 30 / 30), trigger `ping_timing_reschedule` re-times the `send-pings` job via `cron.alter_job`, `queue_status_ping` reads its wait from the table. |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -550,7 +587,10 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `private.my_avatar_file_count()` | How many files are in *my* `avatars` folder (0016). Used by the "fewer than 3" upload rule. `security definer`, only ever counts the asker's folder. |
 | `public.claim_due_pings(max_rows)` | `service_role` only (0019). Locks due `ping_queue` rows (`for update skip locked`), marks them handled, skips `no_suite` / `ran_out` / `stale`, returns name + status + recipients' tokens. |
 | `public.forget_dead_push_tokens(dead, checked_before)` | `service_role` only (0019). Deletes tokens Expo called `DeviceNotRegistered`, unless re-saved after `checked_before`. |
-| `private.kick_send_pings()` | Run by Cron every 30 s (0020). Nothing due → nothing. Else `net.http_post` to `send-pings` with the `x-den-secret` header. |
+| `private.kick_send_pings()` | Run by Cron every 5 s (0020; 5 s since 0022). Nothing due → nothing. Else `net.http_post` to `send-pings` with the `x-den-secret` header. |
+| `private.in_quiet_hours(at, zone, from, until, nights)` | (0021) Is `at` inside these quiet hours, read in that time zone? Handles hours that wrap past midnight ("the night it starts") and the week wrapping (Sun 3 am = Saturday night). Unknown zone / no nights → never quiet. Used by `claim_due_pings`. |
+| `private.is_time_zone(zone)` | (0021) Does Postgres know this zone name? The `time_zone` column's check rule; `authenticated` may run it because check rules run as the person saving. |
+| `private.reschedule_send_pings()` | (0022) Trigger function on `private.ping_timing`: when `tick_seconds` is set, `cron.alter_job` re-times job `send-pings` to `'<n> seconds'`. |
 
 ### Triggers (code the database runs by itself when a row changes)
 | Trigger | When | Does |
@@ -563,6 +603,8 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `shopping_items_limit_size` | before each new item | permanently deletes items hidden over a day ago, refuses item 501 |
 | `locations_prepare` | before a spot is saved | rounds to 4 decimals, stamps `updated_at` |
 | `statuses_queue_ping` → `private.queue_status_ping` | after a status is saved | queues / re-times / cancels that person's ping in `ping_queue` (0018, see section 8 "Step B3a") |
+| `suite_members_forget_mutes` → `private.forget_mutes_on_leave` | after a leave | deletes every mute that person made, and every mute of them (0021) |
+| `ping_timing_reschedule` → `private.reschedule_send_pings` | after `private.ping_timing`'s tick is set | re-times the `send-pings` cron job (0022) |
 
 **Realtime publication** (`supabase_realtime`): `statuses`, `shopping_items` (0004), `suite_removals`
 (0008), `suites` (0009), `locations` (0010), `profiles` (0012).
@@ -590,10 +632,12 @@ treat it as public) and their own normal account. They have no secret key.
 | Deleting accounts | Only the `delete-account` Edge Function can, with the secret key it gets from Supabase. It deletes **only the caller** (id from the verified token, never from the request). Straight SQL on `auth.users` is refused (208–210). |
 | Secrets | Only the URL + publishable key are in the app (`.env.local`, git-ignored). The secret key never leaves the dashboard. `.gitignore` covers every `.env*`. |
 | Device copies | Tagged with the account id, and wiped on sign-out. |
+| Who muted you | `ping_mutes` rules only ever look at `user_id = me` (the muter). The muted person can't read, delete, change or recreate the row, and recreating it says "not allowed", never "already exists" (tests 355–367; checked on real Postgres that RLS answers before the unique key). Not shared with Realtime. Cleared when either person leaves. |
+| My notification settings | Only my own row, read and write. Junk refused by check rules (made-up time zones, night 7, from = until) (0021, tests 340–354). |
 
 ### The test scripts
-- **`supabase/tests/rls_check.sql`** (210 numbered tests): paste it into the SQL Editor. It plays fake users
-  (Alice, Bob, Carol, Casey, Dana) by setting `role` and `request.jwt.claims`, tries every attack, and prints
+- **`supabase/tests/rls_check.sql`** (406 numbered tests): paste it into the SQL Editor. It plays fake users
+  (Alice, Bob, Carol, Casey, Dana; Erin, Finn and Gus since B4) by setting `role` and `request.jwt.claims`, tries every attack, and prints
   PASS/FAIL. It all runs inside a function that **rolls itself back**, so nothing is saved. New features add
   tests *first*, so you see them FAIL, then PASS after the migration.
   - **Storage gotcha (found 2026-12-08):** Supabase blocks deleting rows from `storage.objects` with plain SQL
@@ -710,7 +754,7 @@ These are OK while den. is a few suites of people who know each other. Revisit b
 | **Publication** | A named list of tables whose changes Postgres shares from its change log. | `supabase_realtime`. |
 | **Postgres Changes** | Realtime's feature that sends table changes, checked against RLS. | All of den.'s live updates. |
 | **Polling vs push** | Asking "anything new?" over and over, vs being told. | Push (Realtime) + a fetch on reconnect / pull-to-refresh. |
-| **Cron job** | Code the server runs on a timer, by itself. | `send-pings` every 30 s (`pg_cron`, 0020). |
+| **Cron job** | Code the server runs on a timer, by itself. | `send-pings` every 5 s (`pg_cron`, 0020, faster since 0022). |
 | **Vault** | Encrypted storage for secrets inside the database. | `project_url`, `send_pings_secret` (0020). |
 | **`for update skip locked`** ★ | "Lock these rows for me; skip any someone else already locked." The standard way to let several workers share one queue without doing a job twice. | `claim_due_pings` (0019). |
 | **At most once / at least once** ★ | Delivery promises: never twice (but maybe lost), or never lost (but maybe twice). | Pings are at most once: a late ping is worse than none. |
@@ -1318,7 +1362,8 @@ TypeScript + ESLint are the checks.
     `statuses` writes/overwrites one queue row per person ("send after now + 30 s" = the debounce), and
     Supabase Cron (`'30 seconds'` schedule, supported on Postgres 15.1.1.61+) calls the `send-pings` Edge
     Function only when something is due. **Real-world delay: about 30–60 s after the last change** (30 s
-    debounce + up to 30 s until the next cron tick), plus a few seconds for Expo/FCM.
+    debounce + up to 30 s until the next cron tick), plus a few seconds for Expo/FCM. **Since 0022: about
+    10–15 s** (10 s debounce + 5 s ticks; see "Faster pings" below).
   - **Cron → function auth:** a dedicated random secret, not Supabase's master key in Vault (Supabase warns
     the decrypted key passes through pg_net's readable request queue).
   - **Tokens:** `push_tokens` with no table grants (unreadable from the app), changed only through checked
@@ -1494,7 +1539,7 @@ TypeScript + ESLint are the checks.
   **private** bucket, so the ping would need a signed link that expires (1 h) and a ping read later would
   show a broken image; and people who picked an emoji or initial have no photo to show anyway.
 - **Notification settings (decided 2026-12-10; designed in the canvas: `design/Settings — notifications`,
-  `Settings — quiet hours`, `Notis extended`; built in B4):**
+  `Settings — quiet hours`, `Notis extended`; built in B4, see "Step B4" below):**
   - **Every ping type is ON by default**, including Sleeping and the shopping list (and Plans, later).
   - **"Sleep time"** (default on): no pings to me while **my** status is Sleeping. This replaces the old
     hard rule ("never ping anyone who's Sleeping"), so it's now a setting you can turn off.
@@ -1680,6 +1725,7 @@ TypeScript + ESLint are the checks.
     job adds ~2,900 rows a day, so job `send-pings-history-cleanup` deletes these jobs' history older
     than 2 days, nightly at 04:10 UTC. pg_net keeps responses 6 h by itself.
   - **Real-world delay:** 30 s debounce + 0–30 s until the next tick + a few seconds for Expo/FCM.
+    (Since 0022: 10 s + 0–5 s. See "Faster pings".)
   - **TODO: receipts.** A ticket "ok" only means Expo accepted it. The real outcome comes later as a
     **receipt** (`POST /--/api/v2/push/getReceipts`, ≤ 1000 ids, check ~15 min later, kept 24 h). It can
     also say `DeviceNotRegistered`, or `MismatchSenderId` / `InvalidCredentials` (FCM setup problems).
@@ -1708,6 +1754,135 @@ TypeScript + ESLint are the checks.
     9. **Dead phone (later, optional):** uninstall den. on a spare device that had a token, trigger a ping
        → that token disappears from `push_tokens` (may take a few pings: FCM doesn't always know at once).
     10. **Overlap (not testable by hand):** covered by `for update skip locked` + test 284.
+- **Step B4 (2026-12-10): notification settings, wired into the sender.** How it looks and works:
+  section 3, "Notification settings". Docs checked 2026-12-10: expo-localization SDK 58 (`getCalendars`,
+  `timeZone`, plus the installed types), expo-linking `openSettings`, Postgres `AT TIME ZONE` / `extract(dow)`,
+  Supabase RLS.
+  - **Migration `0021_notification_settings.sql`:** `notification_prefs`, `ping_mutes`, two helpers, a leave
+    trigger, and `claim_due_pings` replaced with `create or replace`: **same name, inputs and outputs**, so
+    the `send-pings` Edge Function didn't change and **needs no redeploy**. Tests 318–406 in `rls_check.sql`.
+  - **No row = defaults (as asked):** nobody gets a row until they change something. The sender
+    `left join`s the settings and reads a missing value with `coalesce(…, default)`. So existing users keep
+    every ping, and the table only holds people who changed something. Defaults: everything on, Sleep time
+    on, quiet hours off, 11:00 pm – 8:00 am, every night.
+  - **Columns, not a JSON blob:** one column per switch, so the database itself refuses junk (check rules)
+    and the sender's SQL stays readable. Times are `time`, nights are `smallint[]` with 0 = Sunday (the same
+    numbers as JavaScript's `getDay()` and Postgres's `dow`, so nothing needs translating).
+  - **Who gets a ping now:** a suitemate with a saved phone, not the sender, AND master on AND that
+    status's switch on AND hasn't muted the sender AND NOT (Sleep time on + their own Sleeping hasn't run
+    out) AND NOT (quiet hours on + inside them in **their** zone). Skipped people are just left out:
+    skipped, not delayed.
+  - **Quiet hours maths (`private.in_quiet_hours`):** local time + weekday in the person's zone
+    (`at time zone`). From < until (1–5 pm): quiet if from ≤ time < until on a picked day. From > until
+    (11 pm – 8 am): quiet if time ≥ from on a picked night, **or** time < until and **yesterday** was a picked
+    night ("the night it starts"). The end isn't included (8:00 am sharp = pings again). The week wraps too
+    (Sun 3 am belongs to Saturday night). An unknown zone or no zone = never quiet (**my call:** a ping you
+    didn't want is better than going silent for a reason nobody can see). Tested at fixed moments
+    (318–333), including the same instant in Toronto vs Tokyo.
+  - **Time zone:** the phone's IANA name (`expo-localization`), sent with every settings save and refreshed
+    when den. opens (only if you have a row: no row = quiet hours off, so the zone doesn't matter). Check rule:
+    Postgres must know the zone (`private.is_time_zone`). Check rules run as the person saving, so
+    `authenticated` gets `execute` on that one helper (harmless: it only says yes/no about a zone name).
+    ⚠️ **Edge case:** editing your settings in a browser in another time zone saves THAT zone, until your
+    phone next opens den. Fine for a dorm; revisit if it ever bites.
+  - **Mutes are invisible to the muted (as asked):** every rule on `ping_mutes` checks only
+    `user_id = auth.uid()` (the muter). The muted person can't read it, delete it, change it (no update
+    grant at all), or make one in the muter's name. **The sneaky way checked:** re-inserting the muter's
+    exact row could have answered "already exists" (23505, a leak). Run on real Postgres (PGlite): RLS's
+    check answers first with "not allowed" (42501), the same answer as for any row you can't make (test 361).
+    Not shared with Realtime. The sender reads mutes only inside `claim_due_pings`.
+  - **Mutes are forgotten when either person leaves the suite** (trigger `suite_members_forget_mutes`)
+    (**my call**): a mute only means something between suitemates, and a stale one would silently mute
+    someone who later moves back in. You can only mute someone in your suite, and not yourself.
+  - **Mute is a separate table, not a column of ids in `notification_prefs`:** each mute is one insert or
+    delete, so two quick mutes from two devices can't overwrite each other, and foreign keys clean up after
+    deleted accounts.
+  - **The app reads and writes the tables directly** (column grants + RLS, the den. pattern), not through
+    RPC functions: the rules are simple "my own rows". Saving = update, then insert if there's no row
+    (then update on `23505`), like statuses and profiles. Unlike statuses, an upsert would work here (I can
+    read my own columns), but this keeps one pattern and never asks to rewrite `user_id`.
+  - **The time picker (my call, as asked):** tap From or Until → a panel opens under the cards: 12 hour
+    buttons, :00 / :15 / :30 / :45, am / pm, Done. **Why:** any time in 3 taps or fewer, every target
+    ≥ 44 px, works the same on the phone and the web, and **no new native library** (so no new build). The
+    alternatives: Android's own clock dialog (`@react-native-community/datetimepicker`) needs native code (a new
+    build) and does nothing on web; a scroll wheel like the status wheel needs drag handling that fights the
+    page's scrolling on the web, and its quarter-hour steps would be fiddly with a finger. Quarter hours are
+    plenty for quiet hours. From = until is refused (toast; the database refuses it too).
+  - **Times save after a pause:** a time change waits 700 ms after the last tap, then saves (picking
+    11:30 pm = 1 save, not 3). Leaving the page saves anything waiting. Switches and nights save at once.
+  - **Nights:** at least one stays picked (a warning buzz + "Keep at least one night, or switch quiet hours
+    off."). The database allows none (= never quiet), but an "on" switch that does nothing would confuse.
+    The summary names common sets: "every night", "school nights" (Sun–Thu), "weekends" (Fri + Sat).
+  - **Phone permission on the page:** shown only when this phone isn't allowing notifications. **Added:**
+    if Android can still ask, the button is **Turn on** (asks right there) instead of sending you to the
+    phone's settings. While it's off, everything below is dimmed and can't be tapped (nothing would reach
+    this phone anyway). One shared permission answer (`usePushPermission`), re-checked when den. comes back
+    to the front, so the Settings row updates by itself.
+  - **Settings row value:** On / Off from the master switch, or "Off in phone settings" when this phone
+    isn't allowing notifications (both "never asked" and "blocked": either way nothing arrives). On the web
+    (no phone permission) it follows the switch.
+  - **Left out of the design, on purpose:**
+    - **"also ping me about: Shopping list / Plans":** they come back when those features send pings
+      (they'd be switches that do nothing today). Their columns get added then, defaulting to on.
+    - **"Everything else (in class, gym, working…)":** den. only has the six statuses (see B3b's note on
+      the mock's "at the gym"), so there's nothing for it to switch.
+  - **Tested:** `tsc` + `eslint` clean; the web bundle builds (`expo export`, to a scratch folder). The SQL:
+    parsed with Postgres's parser, then 0019 + 0021 **run on real Postgres in Node (PGlite, Postgres 17)**
+    with stand-ins for Supabase's auth/roles: all 16 quiet-hours cases, the prefs/mutes rules, and every
+    sender rule passed (51 checks). Not run there: the whole `rls_check.sql` (it needs Supabase's own
+    schemas); that's your run.
+  - **Manual test plan** (phone = you, signed in, den. fully closed unless a step says otherwise;
+    web = your second account in the same suite, changing status with "Let the suite know" on; wait
+    ~10–15 s for each ping since 0022):
+    1. **Defaults:** before touching anything, web → Home → ping arrives (no row = everything on).
+    2. **Settings row:** phone → Settings → "Notifications · On". Turn den.'s notifications off in Android's
+       settings, come back → "Off in phone settings"; open the page → card + "Open phone settings" + the
+       rest faded. Turn them back on, come back → the card folds away.
+    3. **Master:** phone → Status pings off (groups fade) → web → Studying → no ping. On again.
+    4. **One status:** phone → "Home" off → web → Home → no ping; web → Out → ping.
+    5. **Mute:** phone → the web account's switch off (avatar fades, "Muted") → web → any status → no ping.
+       On the web account, look everywhere (Settings, the roommate's page, Home): nothing hints at it.
+       Unmute → next change pings.
+    6. **Sleep time:** phone → your status Sleeping (no end time) → web → Home → no ping. Sleep time off →
+       web → Studying → ping, though you're "asleep".
+    7. **Quiet hours:** phone → Quiet hours → on, From = the current time minus 15 min (round to the
+       quarter), Until = an hour later, tonight picked → web → change → no ping. Move From/Until to later
+       tonight → next change pings. Check the summary line and "Uses your phone's time zone (Toronto)".
+    8. **Midnight wrap** (optional, late): 11 pm – 8 am with only *yesterday's* night picked, after
+       midnight → quiet. Only today's → pings.
+    9. **Offline:** Settings → developer → Pretend I'm offline → flip a switch → it flips back, error
+       buzz, toast. Pretend offline off → flip again → stays.
+    10. **Two devices:** sign the phone account in on the web too, change a switch there, reopen the
+        phone's Notifications page → it shows the change.
+    11. **Picker:** From and Until can't be the same (toast); the last night can't be unpicked (toast);
+        picking 11:30 pm = one save (Supabase → Table Editor → `notification_prefs` shows it after a moment).
+    12. **SQL:** `rls_check.sql` → 318–406 PASS, summary PASS, cleanup 0.
+- **Faster pings (2026-12-10, `0022_faster_pings.sql`): debounce 30 s → 10 s, cron tick 30 s → 5 s.**
+  A ping now lands about **10–15 s** after someone's last change (+ a second or two for Expo/Google),
+  instead of 30–60 s.
+  - **Why 10 s:** still long enough to merge the quick flicks people really do (Home, "oh wait",
+    Studying = one ping, for Studying; Studying → Home → Studying = none), but short enough that
+    "Jordan's home." arrives while it's still news. Below ~5 s, a corrected mis-tap would often already
+    have gone out.
+  - **Why the tick had to drop too:** the wait is debounce + time until the next tick, so 30 s ticks would
+    have eaten most of the gain. A tick that finds nothing due is one indexed lookup and no web request, so
+    17,280 ticks a day cost almost nothing. Run history (`cron.job_run_details`) grows to ~17,000 rows a
+    day; the nightly clean-up (0020) still keeps 2 days.
+  - **Docs checked 2026-12-10** (Supabase Cron + quickstart): "You can use [1-59] seconds … to schedule
+    sub-minute Jobs", Postgres 15.1.1.61+ (already true: `'30 seconds'` ran). "No more than 8 Jobs run
+    concurrently" is advised: each kick takes milliseconds, and `send-pings` runs outside the database. To
+    change a job: `cron.alter_job(job_id := …, schedule := …)`.
+  - **One place for both numbers:** the one-row table `private.ping_timing` (`debounce_seconds`,
+    `tick_seconds`, with check rules 1–300 and 1–59). The queue trigger reads the debounce from it, and a
+    trigger on it calls `cron.alter_job` whenever the tick changes. **Why a table, not two constants in two
+    functions:** changing either one later is a single `update` in the SQL Editor, with no migration, and they
+    can't drift apart. In `private` with no grants **and RLS on with no policies** (the SQL Editor warned "table without RLS"; a second lock like every other table; the owner `postgres`, which the triggers run as, skips RLS): the app can't read or change it (tests 408–410).
+  - **Unchanged:** the 5-minute "stale" cut-off, at-most-once sending, and the send-pings function (only its
+    comments mention the new numbers, so no redeploy). Overlap is still safe: claiming rows uses
+    `for update skip locked`, and a kick only calls the function while something is due.
+  - **Tests:** 239, 244 (10 s) and 306 (`'5 seconds'`) updated; 407–418 new. Also run on PGlite with a
+    stand-in `cron.job` (row 10/5, job re-timed to 5 s then 7 s, debounce 10 s then 20 s, junk refused,
+    app can't read it).
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
   token first (since B1), so offline it's blocked with "Can't reach den. right now. Still signed in."
   (only on a phone that saved a token). **Revisit:** let
