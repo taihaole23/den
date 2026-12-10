@@ -12,14 +12,15 @@
 // them) are in supabase/migrations/0016_avatar_photos.sql: this file can't get round them.
 //
 // Location data: phone photos can say where they were taken (EXIF / GPS). preparePhoto()
-// re-draws the picture into a brand-new, smaller JPEG, which keeps only the pixels. Then it
+// re-draws the picture into a brand-new, smaller JPEG, cuts out any private block Android's encoder
+// added back (stripPhotoMetadata: it does that for "Ultra HDR" photos). Then it
 // CHECKS the new file with findPhotoMetadata() and refuses to go on if anything is left.
 
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import * as Crypto from 'expo-crypto';
 
-import { findPhotoMetadata } from './jpegMetadata';
+import { describePhotoMetadata, findPhotoMetadata, stripPhotoMetadata } from './jpegMetadata';
 import { AVATAR_BUCKET } from './photoLinks';
 import { supabase } from './supabase';
 const SIDE = 512; // pixels: sharp on the biggest avatar (120 points × 3 on a high-res phone ≈ 360)
@@ -96,8 +97,15 @@ export async function preparePhoto(uri: string): Promise<{ ok: true; photo: Prep
   }
   if (!base64) return { ok: false, reason: 'unreadable' };
 
-  const bytes = bytesFromBase64(base64);
-  // The check (src/lib/jpegMetadata.ts): anything private left in the file → don't upload it.
+  const saved = bytesFromBase64(base64);
+  // Android's encoder can write EXIF / XMP back into an "Ultra HDR" photo (e.g. Samsung selfies),
+  // so cut every private block out (src/lib/jpegMetadata.ts) ...
+  const bytes = stripPhotoMetadata(saved);
+  if (!bytes) return { ok: false, reason: 'unreadable' };
+  if (__DEV__ && bytes.length !== saved.length) {
+    console.log('[den] removed from photo:', describePhotoMetadata(saved).join(' | ') || 'trailing data only');
+  }
+  // ... then CHECK the result: anything private still in the file → don't upload it.
   const leftover = findPhotoMetadata(bytes);
   if (leftover.length) {
     if (__DEV__) console.warn('[den] photo still has:', leftover.join(', '));

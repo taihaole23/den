@@ -239,7 +239,9 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
      `AvatarSheet.tsx`. Camera asks for permission first. The picker opens straight from the tap (a browser
      only opens a file picker during a tap), while the sheet slides away. Android: square crop screen.
    - **Cleaning** (`preparePhoto`): load (shrunk to ≤ 2048 px while loading, to save memory) → cut the
-     middle square → resize to 512 × 512 → save as a new JPEG at quality 0.8 (≈ 50 KB) → **check** it with
+     middle square → resize to 512 × 512 → save as a new JPEG at quality 0.8 (≈ 50 KB) → **strip** every
+     private block with `stripPhotoMetadata()` (see "Android's encoder writes EXIF + XMP back" in the
+     decisions log) → **check** it with
      `findPhotoMetadata()` (`src/lib/jpegMetadata.ts`), which walks the JPEG's blocks and lists any EXIF,
      XMP, IPTC or comment block. Anything found → not uploaded. Over 1 MB → not uploaded.
    - **Uploading** (`profile.tsx` → `choosePhoto`): a new path `<my id>/<random uuid>.jpg` → `primePhoto()`
@@ -1063,7 +1065,30 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Checked:** on the web, a photo with an EXIF/GPS block came out clean. ⚠️ Not yet on Android (next
   development build), but if Android ever kept EXIF, the check would refuse the upload rather than leak it.
 - **Tests:** `node scripts/test-photo-metadata.mts` (synthetic JPEGs: clean, EXIF+GPS, XMP, IPTC, comment,
-  padding, cut-off files, a PNG). Pass a file path to check a real photo.
+  padding, cut-off files, a PNG; since 2026-12-09 also stripping an Ultra-HDR-shaped file: 21 tests). Pass a file path to check a real photo.
+
+**Android's encoder writes EXIF + XMP back: strip, then check** (2026-12-09, found on the A5 build)
+- **What happened:** the first real selfie on the development build (Samsung) was refused: the dev log said
+  `photo still has: EXIF, XMP`, even after re-saving. So the ⚠️ above was right to worry, and the check did
+  its job (nothing leaked).
+- **Likely cause:** newer Android cameras take **Ultra HDR** photos (normal picture + a hidden brightness
+  layer, the "gain map"). When `expo-image-manipulator` saves (Android's `Bitmap.compress`), Android's
+  encoder writes the gain map back: an XMP block describing it, an EXIF block, an index block (APP2 "MPF")
+  and a second small picture after the first one ends. ⚠️ Whether that EXIF ever holds GPS isn't confirmed:
+  the dev log now prints its tags and "GPS: yes/no" (`describePhotoMetadata`) on the next selfie.
+- **Options:** (a) keep refusing (selfies on these phones never work); (b) allow XMP/EXIF if their
+  contents look harmless (complicated, and trusts our reading of them); (c) **cut out every block that isn't
+  needed to draw the picture**, then run the same check.
+- **Choice:** (c), `stripPhotoMetadata()` in `src/lib/jpegMetadata.ts`. Keeps only the JFIF header, the colour
+  profile, the tables, the pixel data and the end marker; drops every other APPn block, comments, and
+  anything after the end marker (the gain map picture). **Why:** it doesn't depend on what Android writes,
+  and it's *stricter* than before: only pixels can ever be uploaded. The check stays as the final gate.
+- **Cost:** profile photos lose the HDR brightness layer (at 512 px that doesn't matter).
+- **Tested 2026-12-09:** the next selfie uploaded fine, with no `removed from photo` log, so that one came out
+  of the encoder already clean (Ultra HDR seems to depend on the shot). Still ⚠️: what that EXIF held. If the log
+  ever appears, note its "GPS:" part here.
+- **Watch for:** if a selfie ever shows up sideways, the dropped EXIF had an Orientation tag that the
+  pixels relied on (not expected, because Android re-draws the pixels upright, but unconfirmed).
 
 **Fixed emoji list, checked by the database** (2026-12-08)
 - **Options:** any text in `avatar_emoji` with a length cap, or only emoji from our list.
@@ -1389,6 +1414,15 @@ TypeScript + ESLint are the checks.
   - **Expo access token while testing:** the plan keeps it for Part B (straight into Supabase secrets). The
     script works without it as long as Enhanced Security for Push is **off**; if you turn it on first, set
     `$env:EXPO_ACCESS_TOKEN` in that PowerShell window only.
+  - **Tested 2026-12-09 on the dev build:** the ping arrived in the shade with no pop-up (as DEFAULT
+    importance should), and Push test copied the token on the phone. **Samsung gotcha:** One UI hides each
+    app's channels unless Settings → Notifications → Advanced settings → "Manage notification categories
+    for each app" is on, so "Roommate statuses" doesn't show by default (confirmed: with it on, it shows). The ping showing at all proves the
+    channel exists (pings to a missing channel are dropped). Also passed: tapping the ping logs
+    `{ userId: "test" }`; a ping arrives while den. is open; `-Image` shows as a thumbnail when collapsed
+    and a little bigger when expanded (normal for a 2:1 image on Samsung).
+  - **Idea for Part B (not decided):** the roommate's avatar as the ping's image. Catch: photos are in a
+    private bucket with 1-hour signed links, so a ping read later could show a broken image.
   - **Known Expo issue (from the docs):** on Android *development* builds, the splash screen may not show
     when den. is opened by tapping a notification. Debug builds only.
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push

@@ -818,9 +818,12 @@ Built in 4 steps:
      cuts the middle square (in case it isn't one), shrinks it to 512 × 512 and saves it as a **brand-new
      JPEG**. Only the pixels go in, so the hidden info a phone adds (where and when it was taken, which
      phone) is left behind. A typical photo ends up around 50 KB.
+   - **The Samsung surprise:** some newer phones (like Samsung selfies) take "Ultra HDR" photos, and
+     Android puts some hidden info back while saving them. So den. also **cuts out** every block that isn't
+     needed to draw the picture (`stripPhotoMetadata`), leaving only the pixels and what's needed to show them.
    - **The location check:** before uploading, den. reads the new file's bytes and looks for any hidden
      info block (`findPhotoMetadata` in `src/lib/jpegMetadata.ts`). If it finds one, the photo is **not
-     uploaded** and you get a toast. `node scripts/test-photo-metadata.mts` tests the check (14 tests), and
+     uploaded** and you get a toast. `node scripts/test-photo-metadata.mts` tests the check and the cutting (21 tests), and
      `node scripts/test-photo-metadata.mts some-photo.jpg` checks any real file, like one downloaded
      from Supabase Storage.
    - **Then:** it shows on your big avatar straight away (from the phone's own copy) with a spinner on the
@@ -898,6 +901,8 @@ Nothing real sends pings yet. This stage just proves a ping can reach the phone.
 - **`scripts/push-test.ps1`** (you run it on your PC) sends one ping, "Jordan's asleep. / Tiptoe mode.", to
   that token through Expo's push service, which hands it to Google's (Firebase), which delivers it.
 - On the web all of this does nothing: push only exists on the phone.
+- **On Samsung phones** the channel list is hidden until you turn on Settings → Notifications → Advanced
+  settings → "Manage notification categories for each app".
 
 ---
 
