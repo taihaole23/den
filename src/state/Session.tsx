@@ -20,21 +20,31 @@ import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 
 import { clearDeviceCache } from '../lib/deviceCache';
 import { forgetPhotoLinks } from '../lib/photoLinks';
+import { forgetAllMyPushTokens, forgetThisPhonesPushToken, savePushToken } from '../lib/push';
 import { supabase } from '../lib/supabase';
 
 type SessionState = {
   userId: string | null; // null = signed out
   email: string | null;
-  signOut: () => Promise<void>;
+  signOut: () => Promise<string | void>;
   signOutEverywhere: () => Promise<string | void>;
 };
 
 const SessionContext = createContext<SessionState | null>(null);
 
 // Signs out on THIS device only. (Supabase's default, 'global', would also sign
-// you out on every other phone or browser you use.) The local session is removed
-// first, so this works even offline.
-async function signOut() {
+// you out on every other phone or browser you use.)
+//
+// First, the database forgets this phone's push token, so a signed-out phone doesn't keep
+// showing "Jordan's asleep". That needs the server: offline, you stay signed in and the row
+// says so (a known limit, see "Push notifications" in docs/TECH-NOTES.md). A phone that never
+// saved a token (web, notifications off) skips that step, so it still works offline.
+// If the session was already dead, or something unexpected broke, we sign out anyway: it's
+// only this phone, which you're holding, and being stuck signed in would be worse.
+// A string = it failed, and that's what to show (ConfirmRow's onConfirm).
+async function signOut(): Promise<string | void> {
+  const forgot = await forgetThisPhonesPushToken();
+  if (forgot === 'offline') return "Can't reach den. right now. Still signed in.";
   await supabase.auth.signOut({ scope: 'local' });
 }
 
@@ -46,8 +56,17 @@ async function signOut() {
 // you signed in here. That's on purpose: we don't fall back to a local sign-out, because the
 // other phones would stay signed in and you couldn't try again from this one.
 // Other phones don't drop out instantly: see "Sign out everywhere" in docs/TECH-NOTES.md.
+//
+// First, the database forgets ALL my push tokens. It has to happen now, from this phone:
+// the other phones can't do it themselves once they're signed out. If that fails, we stop
+// (this is the lost-phone button, so it must not half-work). A dead session ('signedOut')
+// goes on: the sign-out below then fails or succeeds on its own terms.
 // A string = it failed, and that's what to show (ConfirmRow's onConfirm).
 async function signOutEverywhere(): Promise<string | void> {
+  const forgot = await forgetAllMyPushTokens();
+  if (forgot === 'offline') return "Can't reach den. right now. Still signed in everywhere.";
+  if (forgot === 'unknown') return "That didn't work. Still signed in everywhere.";
+
   const { error } = await supabase.auth.signOut({ scope: 'global' });
   if (!error) return;
   if (isAuthRetryableFetchError(error)) return "Can't reach den. right now. Still signed in everywhere.";
@@ -80,6 +99,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
     return () => data.subscription.unsubscribe();
   }, []);
+
+  // Whenever someone is signed in (each time den. opens, and right after signing in), tell the
+  // database "pings for this person come to this phone". Quiet: does nothing on web or if
+  // notifications aren't allowed, and simply tries again next time if it fails.
+  useEffect(() => {
+    if (userId) savePushToken();
+  }, [userId]);
 
   if (!ready) return null;
 

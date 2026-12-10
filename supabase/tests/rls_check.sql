@@ -26,6 +26,8 @@
 -- Tests 208–210 are deleting accounts (Profile phase 2): nobody can delete a login with SQL,
 -- not even their own. They need no new migration: they should PASS straight away. The Edge
 -- Function itself is tested by supabase/tests/delete_account_check.mjs.
+-- Tests 211–230 are push tokens (0017_push_tokens.sql). Run 0017 BEFORE this script: it needs
+-- the push_tokens table (or it stops with an error).
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -435,7 +437,30 @@ begin
         --    with the secret key, and only for whoever called it. Straight SQL can't.
         (208, 'bob',   'deletes Casey''s login with SQL',         'none',    $q$delete from auth.users where id = {casey}$q$),
         (209, 'bob',   'deletes his own login with SQL',          'none',    $q$delete from auth.users where id = {bob}$q$),
-        (210, 'anon',  'deletes Bob''s login with SQL',           'none',    $q$delete from auth.users where id = {bob}$q$)
+        (210, 'anon',  'deletes Bob''s login with SQL',           'none',    $q$delete from auth.users where id = {bob}$q$),
+
+        -- U. Push tokens (0017_push_tokens.sql). Nobody touches the table directly; the three
+        --    functions only ever act on whoever is signed in.
+        (211, 'bob',   'saves his phone''s push token',           'ok',      $q$select public.save_push_token('ExponentPushToken[test-bob-1]')$q$),
+        (212, 'admin', 'it''s saved as Bob''s',                   'count:1', $q$select count(*) from public.push_tokens where token = 'ExponentPushToken[test-bob-1]' and user_id = {bob}$q$),
+        (213, 'bob',   'reads the push token table (even his own)', 'none',  $q$select count(*) from public.push_tokens$q$),
+        (214, 'casey', 'reads Bob''s push tokens',                'none',    $q$select count(*) from public.push_tokens where user_id = {bob}$q$),
+        (215, 'casey', 'writes a token straight in as Bob',       'none',    $q$insert into public.push_tokens (token, user_id) values ('ExponentPushToken[test-framed]', {bob})$q$),
+        (216, 'casey', 'deletes Bob''s tokens straight from the table', 'none', $q$delete from public.push_tokens where user_id = {bob}$q$),
+        (217, 'casey', 'asks forget_push_token to forget Bob''s phone', 'ok', $q$select public.forget_push_token('ExponentPushToken[test-bob-1]')$q$),
+        (218, 'admin', '...but Bob''s phone is still saved',      'count:1', $q$select count(*) from public.push_tokens where token = 'ExponentPushToken[test-bob-1]' and user_id = {bob}$q$),
+        (219, 'bob',   'saves something that isn''t a token',     'error:bad_token', $q$select public.save_push_token('hello')$q$),
+        (220, 'bob',   'saves a token 5,000 letters long',        'error:bad_token', $q$select public.save_push_token('ExponentPushToken[' || repeat('a', 5000) || ']')$q$),
+        (221, 'anon',  'saves a push token',                      'none',    $q$select public.save_push_token('ExponentPushToken[test-anon]')$q$),
+        (222, 'anon',  'forgets everyone''s push tokens',         'none',    $q$select public.forget_all_my_push_tokens()$q$),
+        (223, 'casey', 'signs in on Bob''s old phone (same token)', 'ok',    $q$select public.save_push_token('ExponentPushToken[test-bob-1]')$q$),
+        (224, 'admin', 'that phone is now Casey''s, not Bob''s',  'count:1', $q$select count(*) from public.push_tokens where token = 'ExponentPushToken[test-bob-1]' and user_id = {casey}$q$),
+        (225, 'bob',   'saves 11 phones',                         'ok',      $q$select public.save_push_token('ExponentPushToken[test-bob-phone-' || i || ']') from generate_series(1, 11) as i$q$),
+        (226, 'admin', 'Bob is kept to 10 phones',                'count:10', $q$select count(*) from public.push_tokens where user_id = {bob}$q$),
+        (227, 'bob',   'signs out everywhere (forgets all his phones)', 'ok', $q$select public.forget_all_my_push_tokens()$q$),
+        (228, 'admin', 'Bob has no phones left, Casey keeps hers', 'count:1', $q$select count(*) from public.push_tokens where user_id in ({bob}, {casey})$q$),
+        (229, 'admin', 'Casey''s account is deleted (setup)',     'ok',      $q$delete from auth.users where id = {casey}$q$),
+        (230, 'admin', 'her phone went with it',                  'count:0', $q$select count(*) from public.push_tokens where token = 'ExponentPushToken[test-bob-1]'$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
@@ -537,6 +562,7 @@ begin
        + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTFK') or id in (suite_a, suite_b))
        + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item, bob_hidden_item))
        + (select count(*) from public.locations where user_id in (alice, bob, carol, casey, dana))
+       + (select count(*) from public.push_tokens where token like 'ExponentPushToken[test-%')
        + (select count(*) from storage.objects where bucket_id = 'avatars'
              and (storage.foldername(name))[1] in (alice::text, bob::text, carol::text, casey::text, dana::text))
     into leftovers;

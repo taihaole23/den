@@ -1,19 +1,26 @@
-// Push notifications, on the phone's side (Part A5: test only, nothing saved yet).
+// Push notifications, on the phone's side.
 //
 //   - startPush(): called once when den. opens (src/app/_layout.tsx). Makes the Android
 //     notification channel, says "show pings even while den. is open", and listens for taps.
-//   - getExpoPushToken(): asks permission if needed, then gets this phone's push address
-//     ("ExponentPushToken[…]"). Not saved anywhere yet: that's Part B.
+//   - getExpoPushToken({ ask }): gets this phone's push address ("ExponentPushToken[…]"),
+//     asking permission first only if `ask` is true.
+//   - savePushToken(): "this phone is mine" → the database (0017_push_tokens.sql). Runs every
+//     time a signed-in person opens den. (src/state/Session.tsx). Never asks permission.
+//   - forgetThisPhonesPushToken() / forgetAllMyPushTokens(): run BEFORE signing out, so a
+//     signed-out phone stops getting pings.
 //
 // Checked against the expo-notifications SDK 58 docs and its installed types (58.1.11).
 // Push only exists on the phone, so on web every function here does nothing.
 
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 // Named on its own: ESLint's import/namespace rule can't see this enum through Notifications.*
 // (a false alarm; TypeScript and the runtime both find it).
 import { AndroidImportance } from 'expo-notifications';
+
+import { supabase } from './supabase';
 
 const isPhone = Platform.OS !== 'web';
 
@@ -73,13 +80,15 @@ export type PushTokenResult =
   | { ok: true; token: string }
   | { ok: false; reason: 'web' | 'denied' | 'no-project' | 'failed' };
 
-export async function getExpoPushToken(): Promise<PushTokenResult> {
+// ask: false = only if notifications are already allowed; never shows the phone's prompt.
+// (The friendly "want pings?" card that asks for real comes in step B2.)
+export async function getExpoPushToken({ ask }: { ask: boolean }): Promise<PushTokenResult> {
   if (!isPhone) return { ok: false, reason: 'web' };
   try {
     await ensureChannels(); // again, just in case: harmless if it already exists
 
     let { granted, canAskAgain } = await Notifications.getPermissionsAsync();
-    if (!granted && canAskAgain) {
+    if (!granted && canAskAgain && ask) {
       ({ granted } = await Notifications.requestPermissionsAsync());
     }
     if (!granted) return { ok: false, reason: 'denied' };
@@ -95,4 +104,56 @@ export async function getExpoPushToken(): Promise<PushTokenResult> {
     console.warn('[push] could not get a push token', e);
     return { ok: false, reason: 'failed' };
   }
+}
+
+// ─── saving and forgetting (step B1) ──────────────────────────────────────────
+
+// The token this phone last saved, so signing out knows which one to forget without asking
+// Expo's servers again. Starts with "den.", so the sign-out clean-up (clearDeviceCache)
+// wipes it along with everything else.
+const SAVED_TOKEN_KEY = 'den.pushToken';
+
+// Not awaited by anyone, and never shows anything: if it fails (offline, permission not
+// given yet), it simply tries again next time den. opens.
+export async function savePushToken() {
+  const result = await getExpoPushToken({ ask: false });
+  if (!result.ok) return; // web, or notifications not allowed (yet)
+
+  const { error } = await supabase.rpc('save_push_token', { new_token: result.token });
+  if (error) {
+    if (__DEV__) console.warn('[push] could not save the push token:', error.message);
+    return;
+  }
+  await AsyncStorage.setItem(SAVED_TOKEN_KEY, result.token).catch(() => {});
+}
+
+// What signing out needs to know: did the database forget the token(s)?
+//   ok        → go ahead and sign out
+//   offline   → couldn't reach the server: stay signed in, so you can try again
+//   signedOut → the session was already dead, so there's nothing we can do: sign out anyway
+//   unknown   → something else went wrong
+export type ForgetResult = 'ok' | 'offline' | 'signedOut' | 'unknown';
+
+function forgetResult(error: { message: string } | null, status: number): ForgetResult {
+  if (!error) return 'ok';
+  if (status === 0) return 'offline'; // couldn't reach the server at all
+  if (status === 401) return 'signedOut';
+  if (__DEV__) console.warn('[push] could not forget push tokens:', error.message);
+  return 'unknown';
+}
+
+// Normal sign-out: just this phone. If this phone never saved a token (web, notifications
+// off), there's nothing to forget, so it's 'ok' straight away, even offline.
+export async function forgetThisPhonesPushToken(): Promise<ForgetResult> {
+  const token = await AsyncStorage.getItem(SAVED_TOKEN_KEY).catch(() => null);
+  if (!token) return 'ok';
+  const { error, status } = await supabase.rpc('forget_push_token', { old_token: token });
+  return forgetResult(error, status);
+}
+
+// Sign out everywhere: every phone of mine, including ones that never told this phone
+// their token. Always asks the server, even on web.
+export async function forgetAllMyPushTokens(): Promise<ForgetResult> {
+  const { error, status } = await supabase.rpc('forget_all_my_push_tokens');
+  return forgetResult(error, status);
 }

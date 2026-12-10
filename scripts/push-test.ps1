@@ -8,8 +8,9 @@
     .\scripts\push-test.ps1 -To "ExponentPushToken[...]" -Image "https://picsum.photos/600/300"
     Remove-Item Env:EXPO_ACCESS_TOKEN                            # forget it when you're done
 
-  The token after -To comes from den.: Settings -> developer -> Push test (it is also printed in
-  the Metro terminal as "[push] token: ...").
+  The token after -To: open den. on the phone while signed in (with notifications allowed), then
+  Supabase dashboard -> Table Editor -> push_tokens -> copy the "token" of your row. (Since step
+  B1 the app saves it there; the old Settings "Push test" row is gone.)
 
   The Expo access token is read ONLY from $env:EXPO_ACCESS_TOKEN: never from a file, never
   printed. Setting it with $env: lasts only for this PowerShell window.

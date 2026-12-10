@@ -881,8 +881,8 @@ It scrolls, with room at the bottom so the island never covers the last row.
   browser (see section 12, "Sign out everywhere").
 - **developer** (dashed card, only in development builds): Pretend I'm offline, **Expire my status in
   1 minute** (same status, ending a minute from now: the quick way to see the "ran out" card), and
-  Restart onboarding, and a **temporary Push test** row (gets this phone's push token and copies it;
-  removed in Part B). The whole section is hidden in release builds now (`__DEV__`).
+  Restart onboarding. The whole section is hidden in release builds now (`__DEV__`). (The temporary
+  Push test row is gone since push step B1: the token now lives in the `push_tokens` table.)
 - **Footer:** "den. 1.0.0 · made in Waterloo". The version comes from `app.json`.
 - *Test it:* run `rls_check.sql` (158–169 FAIL), then `0013`, then `rls_check.sql` again (all PASS).
   Two browsers, same suite: the owner renames, and the other's Home and Settings change by themselves.
@@ -896,10 +896,28 @@ Nothing real sends pings yet. This stage just proves a ping can reach the phone.
   listens for taps (for now it only prints the ping's `data` in the Metro terminal).
 - **Why the channel is made right away:** a ping aimed at a channel the phone doesn't have is dropped, and
   Android 13+ won't even show the "allow notifications?" question until a channel exists.
-- **The push token** is this phone's address for pings ("ExponentPushToken[…]"). Settings → developer →
-  **Push test** asks permission, gets the token, shows it, copies it and prints it in the Metro terminal.
+- **The push token** is this phone's address for pings ("ExponentPushToken[…]").
 - **`scripts/push-test.ps1`** (you run it on your PC) sends one ping, "Jordan's asleep. / Tiptoe mode.", to
-  that token through Expo's push service, which hands it to Google's (Firebase), which delivers it.
+  that token through Expo's push service, which hands it to Google's (Firebase), which delivers it. Copy
+  the token from Supabase → Table Editor → `push_tokens`.
+
+### Push notifications, step B1: saving tokens for real
+- **Every time den. opens with someone signed in** (and right after signing in), `Session.tsx` calls
+  `savePushToken()` (`src/lib/push.ts`): get this phone's token, *without* asking permission, and send it
+  to the database with `save_push_token`. If notifications aren't allowed yet, or there's no signal, it
+  quietly does nothing and tries again next time. (The friendly "want pings?" card comes in step B2.)
+- **The table `push_tokens`** (migration `0017_push_tokens.sql`): one row per phone, "this token belongs
+  to this person". The app can't read or write it at all. It can only call three functions: save this
+  phone's token, forget this phone's token, forget all my tokens. A token that belonged to someone else
+  moves to you (a shared phone shows your suite now, so it gets your pings). Max 10 phones per person.
+- **Signing out** first asks the database to forget this phone's token. Offline, you stay signed in and
+  the row says "Can't reach den. right now. Still signed in." A phone that never saved a token (web,
+  notifications off) skips that and signs out offline like before.
+- **Sign out everywhere** first forgets *all* your tokens, from this phone, because the other phones can't
+  do it once they're signed out. If that fails, nothing is signed out.
+- **Deleting your account** removes your tokens too (the database deletes them with the account).
+- *Test it:* run `0017`, then `rls_check.sql` (211–230 PASS). On the phone: open den. → a row appears in
+  Table Editor → `push_tokens`. Sign out → it disappears. Sign back in → it's back.
 - On the web all of this does nothing: push only exists on the phone.
 - **On Samsung phones** the channel list is hidden until you turn on Settings → Notifications → Advanced
   settings → "Manage notification categories for each app".

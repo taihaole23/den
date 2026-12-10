@@ -16,9 +16,7 @@
 // Like every tab, this one is built when the app opens (lazy: false), so its entrance plays
 // then, not each time you switch to it.
 
-import { useState } from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import * as Clipboard from 'expo-clipboard'; // TODO(Part B): only PushTestRow uses this
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -34,7 +32,6 @@ import { SuiteNameRow } from '../../components/settings/SuiteNameRow';
 import { Toggle } from '../../components/Toggle';
 import { setFakeOffline, useFakeOffline } from '../../lib/devNetwork';
 import * as Haptics from '../../lib/haptics';
-import { getExpoPushToken } from '../../lib/push'; // TODO(Part B): only PushTestRow uses this
 import { setHapticsEnabled, useHapticsEnabled } from '../../lib/haptics';
 import type { Member } from '../../lib/members';
 import { leaveCopy, leaveWarning } from '../../lib/suiteCopy';
@@ -324,42 +321,9 @@ function DeveloperSection({ onRestartOnboarding }: { onRestartOnboarding: () => 
         />
         {/* Replace (not push): onboarding takes over the whole app, like it will for a new user. */}
         <Row title="Restart onboarding" subtitle="See the welcome screens again" onPress={onRestartOnboarding} />
-        {/* TODO(Part B): remove this row. Temporary, for testing pings with scripts/push-test.ps1. */}
-        <PushTestRow />
       </Group>
     </View>
   );
-}
-
-// TODO(Part B): remove PushTestRow (and its expo-clipboard + push imports) once tokens are saved
-// for real. Temporary: gets this phone's push token, shows it and copies it, so it can be pasted
-// into scripts/push-test.ps1 -To. Lives inside the developer section, so __DEV__ only.
-const pushTestMessages = {
-  web: 'Push only works on the phone',
-  denied: 'Notifications are off for den. in your phone settings',
-  'no-project': 'No EAS project id in app.json',
-  failed: "Couldn't get a token. Online?",
-} as const;
-
-function PushTestRow() {
-  const [subtitle, setSubtitle] = useState('Get this phone’s push token and copy it');
-  const [busy, setBusy] = useState(false);
-
-  const run = async () => {
-    setBusy(true);
-    setSubtitle('Getting the token…');
-    const result = await getExpoPushToken();
-    if (result.ok) {
-      await Clipboard.setStringAsync(result.token);
-      console.log('[push] token:', result.token);
-      setSubtitle(`Copied: ${result.token}`);
-    } else {
-      setSubtitle(pushTestMessages[result.reason]);
-    }
-    setBusy(false);
-  };
-
-  return <Row title="Push test" subtitle={subtitle} onPress={busy ? undefined : run} chevron={!busy} />;
 }
 
 const styles = StyleSheet.create({

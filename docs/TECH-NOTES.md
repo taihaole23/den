@@ -468,9 +468,8 @@ white card that puts a hairline between its rows), `Row`.
    couldn't find the "expire-status button" `ROADMAP.md` mentions: this is it now.)
 3. `[den] …` console warnings on failed calls, also `__DEV__` only.
 4. `supabase/tests/rls_check.sql` and `realtime_check.mjs` (section 5).
-5. **Push test** (Settings → developer, **temporary, remove in Part B**): gets this phone's Expo push token
-   (`getExpoPushToken()` in `src/lib/push.ts`), shows it, copies it (`expo-clipboard`) and logs
-   `[push] token: …` in the Metro terminal, for `scripts/push-test.ps1`. On web it says push only works on the phone.
+5. ~~Push test row~~ (removed in push step B1, 2026-12-09). For `scripts/push-test.ps1`, copy the token
+   from Supabase → Table Editor → `push_tokens` instead.
 
 ---
 
@@ -1425,8 +1424,40 @@ TypeScript + ESLint are the checks.
     private bucket with 1-hour signed links, so a ping read later could show a broken image.
   - **Known Expo issue (from the docs):** on Android *development* builds, the splash screen may not show
     when den. is opened by tapping a notification. Debug builds only.
+- **Step B1 (2026-12-09): push tokens saved for real.** Part B numbered here (my proposal, not yet
+  confirmed): B1 tokens, B2 permission card, B3 sender (trigger → queue → cron → `send-pings`), B4
+  Settings notifications panel, B5 tap → roommate page.
+  - **Migration `0017_push_tokens.sql`:** table `push_tokens` (`token` primary key with a format check,
+    `user_id` → `auth.users` **on delete cascade**, `created_at`, `updated_at` = last time that phone said
+    "still me"). RLS on, no policies, **no grants**: the app can't even read its own rows. Three
+    `security definer` functions, `authenticated` only: `save_push_token(new_token)` (upsert; a token
+    owned by another account moves to the caller; keeps the 10 most recently seen per person; refuses
+    non-Expo strings with `bad_token`), `forget_push_token(old_token)` (only if it's mine),
+    `forget_all_my_push_tokens()`. Tests 211–230 in `rls_check.sql`.
+  - **Why the table stays in `public` (not `private`):** the future `send-pings` function reads it with
+    the service role through the API, which only sees exposed schemas. No grants means the app still
+    can't touch it. ⚠️ B3 will need explicit grants for `service_role` (automatic API access is off).
+  - **Why "saving moves the token to me" is OK:** the only way to know a token is to be that phone
+    (tokens are never shown to anyone). Worst case, someone who copied a token off a phone could make
+    that phone get *their* suite's pings. Accepted; same decision as the plan's "shared phone" rule.
+  - **App:** `savePushToken()` runs from `Session.tsx` whenever `userId` is set (every launch + right
+    after sign-in). It calls `getExpoPushToken({ ask: false })`: never shows the permission prompt (B2's
+    card does that). The saved token is also kept on the phone as `den.pushToken`, so sign-out knows which
+    one to forget without asking Expo's servers; the `den.` prefix means the sign-out clean-up wipes it.
+  - **Sign out:** `forgetThisPhonesPushToken()` first. Offline → stay signed in ("Can't reach den. right
+    now. Still signed in."). Session already dead (401) or an unexpected error → sign out anyway, because
+    it's only the phone in your hand and being stuck signed in is worse. No saved token (web,
+    notifications off) → skips straight to the old offline-friendly sign-out.
+  - **Sign out everywhere:** `forgetAllMyPushTokens()` first; offline or unexpected error → stop, nothing
+    signed out (it's the lost-phone button, it must not half-work).
+  - **Gap noted:** if a session ends without our buttons (e.g. expiry), the token stays saved until the
+    next person signs in on that phone (it moves to them) or the sender gets `DeviceNotRegistered`. B3's
+    sender should also skip people who are no longer in a suite.
+  - **Removed:** the temporary Push test row (and its `expo-clipboard` use in Settings; the library stays,
+    Invite uses it).
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
-  token first, so offline it's blocked with "Can't reach den. right now" + Try again. **Revisit:** let
+  token first (since B1), so offline it's blocked with "Can't reach den. right now. Still signed in."
+  (only on a phone that saved a token). **Revisit:** let
   sign-out work offline and clean up the push token automatically when back online.
 
 **When to add Google sign-in**
