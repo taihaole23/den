@@ -1,7 +1,7 @@
 // Push notifications, on the phone's side.
 //
 //   - startPush(): called once when den. opens (src/app/_layout.tsx). Makes the Android
-//     notification channel, says "show pings even while den. is open", listens for taps
+//     notification channels (status pings, pokes, quiet pokes), says "show pings even while den. is open", listens for taps
 //     (remembered as the "waiting tap" for PingTapOpener), and clears old pings from the shade.
 //   - getExpoPushToken({ ask }): gets this phone's push address ("ExponentPushToken[…]"),
 //     asking permission first only if `ask` is true.
@@ -35,6 +35,15 @@ const isPhone = Platform.OS !== 'web';
 // A ping sent to a channel that doesn't exist on the phone yet is NOT shown (Expo's docs).
 export const STATUS_CHANNEL = 'status';
 
+// Pokes (2026-12-18): two channels, because Android takes sound and pop-ups from the CHANNEL, not
+// from the message. The poke function (supabase/functions/poke) picks one per poke:
+//   - "pokes": loud (sound + pop-up). Sent at high priority.
+//   - "pokes-quiet": silent, shade only. Used when you're quiet (asleep with Sleep time on, or in
+//     your quiet hours: private.is_quiet_now in 0025), so a poke never wakes anyone.
+// People can turn either off in Android's own notification settings for den.
+export const POKE_CHANNEL = 'pokes';
+export const POKE_QUIET_CHANNEL = 'pokes-quiet';
+
 // Android won't let an app change a channel's importance, sound or light after creating it (only
 // its name and description), so these settings have to be right the first time.
 async function ensureChannels() {
@@ -43,6 +52,19 @@ async function ensureChannels() {
     name: 'Roommate statuses', // what people see in Android's notification settings
     importance: AndroidImportance.DEFAULT, // sound + shade, no pop-up banner
     lightColor: '#3DBE6A', // Home green, for phones that still have a notification light
+  });
+  await Notifications.setNotificationChannelAsync(POKE_CHANNEL, {
+    name: 'Pokes',
+    description: 'When a roommate pokes you.',
+    importance: AndroidImportance.HIGH, // sound + pop-up banner
+    lightColor: '#FF7A59', // Down-to-hang coral
+  });
+  await Notifications.setNotificationChannelAsync(POKE_QUIET_CHANNEL, {
+    name: 'Pokes while you sleep',
+    description: "Pokes that arrive while you're asleep or in quiet hours. Silent.",
+    importance: AndroidImportance.LOW, // shade only: no sound, no pop-up
+    sound: null,
+    enableVibrate: false,
   });
 }
 
@@ -58,6 +80,10 @@ async function ensureChannels() {
 // the opener only ever opens someone it can already find in your own suite.
 
 export type PingTap = { userId: string };
+
+// Tapping either kind opens that person's page: a status ping is about the person who changed,
+// a poke is from the person who poked.
+const TAPPABLE = new Set(['status', 'poke']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -100,7 +126,8 @@ function onTap(response: Notifications.NotificationResponse) {
 
   const data = response.notification.request.content.data;
   if (__DEV__) console.log('[push] tapped, data:', data);
-  if (data?.type !== 'status' || typeof data.userId !== 'string' || !UUID.test(data.userId)) return;
+  if (typeof data?.type !== 'string' || !TAPPABLE.has(data.type)) return;
+  if (typeof data.userId !== 'string' || !UUID.test(data.userId)) return;
   const tap = { userId: data.userId };
   // Signed out (e.g. den. was open on the sign-in screens)? Ignore it, so it doesn't open a page
   // later, right after you sign in. getSession() reads the phone's saved sign-in; no internet needed.
@@ -116,7 +143,7 @@ function onTap(response: Notifications.NotificationResponse) {
 
 // Each time den. opens or comes back to the front: clear its status pings from the notification
 // shade. Home shows everyone's live status, so "Jordan's home." from 3 hours ago is just stale.
-// Only status pings: a future "nudge" (its own channel) should stay until it's seen.
+// Only status pings: a poke stays until you've seen it (or swipe it away).
 async function clearOldPings() {
   try {
     const shown = await Notifications.getPresentedNotificationsAsync();

@@ -55,6 +55,11 @@
 -- finding 2): after someone's ping is sent, their next one waits 2 minutes, changes in between merge
 -- into one ping for the latest status, a quiet change can't skip it, only the admin can change it,
 -- and claim_due_pings is still the sender's only. Before 0024, 416 and 420–444 FAIL (no cooldown yet).
+-- Tests 445–471 are ping faces + pokes (0025_quiet_and_poke.sql): one shared "is this person quiet
+-- right now?" (Sleeping that hasn't run out + Sleep time, or quiet hours in their zone), status pings
+-- carry the sender's photo path, and the poke lookup only answers for two people in the same suite,
+-- never for yourself, and hands over no phones when the target muted you. Before 0025 the checks
+-- among them FAIL (the functions don't exist yet). After: all PASS.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -768,7 +773,38 @@ begin
         (441, 'admin', '...waits only the 20 s debounce again',   'count:1', $q$select count(*) from public.ping_queue where user_id = {erin} and status = 'out' and send_after = now() + interval '20 seconds'$q$),
         (442, 'sender', 'reads "last sent" times directly',       'none',    $q$select count(*) from public.ping_queue where last_sent_at is not null$q$),
         (443, 'admin', 'claim_due_pings: still the sender''s only (anon no, signed-in no, sender yes)', 'count:3', $q$select count(*) from (values ('anon', false), ('authenticated', false), ('service_role', true)) r(role, should) where has_function_privilege(r.role, 'public.claim_due_pings(integer)', 'execute') = r.should$q$),
-        (444, 'erin',  'claims the due pings herself',            'none',    $q$select count(*) from public.claim_due_pings()$q$)
+        (444, 'erin',  'claims the due pings herself',            'none',    $q$select count(*) from public.claim_due_pings()$q$),
+
+        -- AA. Faces + Poke (0025_quiet_and_poke.sql). One "is this person quiet right now?"
+        --     shared by status pings and pokes; pings carry the sender's photo path; the poke
+        --     function's lookup only ever answers about two people in the same suite.
+        (445, 'admin', 'is_quiet_now: nobody can call it directly (anon, signed-in, sender)', 'count:3', $q$select count(*) from (values ('anon'), ('authenticated'), ('service_role')) r(role) where not has_function_privilege(r.role, 'private.is_quiet_now(uuid)', 'execute')$q$),
+        (446, 'admin', 'Gus moves back into Suite D (setup)',     'ok',      $q$insert into public.suite_members (suite_id, user_id, role) values ({suite_d}, {gus}, 'member')$q$),
+        (447, 'admin', '...with a phone (setup)',                 'ok',      $q$insert into public.push_tokens (token, user_id) values ('ExponentPushToken[test-gus-1]', {gus})$q$),
+        (448, 'admin', 'Gus, no status and no settings row: not quiet', 'count:1', $q$select count(*) from (select private.is_quiet_now({gus}) as q) x where not x.q$q$),
+        (449, 'admin', 'Gus goes to sleep, no end time (setup)',  'ok',      $q$insert into public.statuses (user_id, status) values ({gus}, 'sleeping') on conflict (user_id) do update set status = 'sleeping', ends_at = null$q$),
+        (450, 'admin', '...quiet (Sleep time is on by default)',  'count:1', $q$select count(*) from (select private.is_quiet_now({gus}) as q) x where x.q$q$),
+        (451, 'admin', 'his Sleeping ran out a minute ago (setup)', 'ok',    $q$update public.statuses set ends_at = now() - interval '1 minute' where user_id = {gus}$q$),
+        (452, 'admin', '...a Sleeping that ran out counts as awake', 'count:1', $q$select count(*) from (select private.is_quiet_now({gus}) as q) x where not x.q$q$),
+        (453, 'admin', 'sleeping for another hour, but Sleep time OFF (setup)', 'ok', $q$with s as (update public.statuses set ends_at = now() + interval '1 hour' where user_id = {gus} returning 1) insert into public.notification_prefs (user_id, sleep_time, time_zone) values ({gus}, false, 'America/Toronto')$q$),
+        (454, 'admin', '...not quiet (he chose to hear things while asleep)', 'count:1', $q$select count(*) from (select private.is_quiet_now({gus}) as q) x where not x.q$q$),
+        (455, 'admin', 'quiet hours on, an hour either side of now, every night, his zone (setup)', 'ok', $q$update public.notification_prefs set quiet_on = true, quiet_from = ((now() at time zone time_zone) - interval '1 hour')::time(0), quiet_until = ((now() at time zone time_zone) + interval '1 hour')::time(0), quiet_nights = '{0,1,2,3,4,5,6}' where user_id = {gus}$q$),
+        (456, 'admin', '...quiet (quiet hours)',                  'count:1', $q$select count(*) from (select private.is_quiet_now({gus}) as q) x where x.q$q$),
+        (457, 'admin', 'claim_due_pings now also hands over the sender''s photo path', 'count:1', $q$select count(*) from pg_proc where proname = 'claim_due_pings' and pg_get_function_result(oid) like '%avatar_path text%'$q$),
+        (458, 'admin', 'poke_targets: only the poke function (anon no, signed-in no, sender yes)', 'count:3', $q$select count(*) from (values ('anon', false), ('authenticated', false), ('service_role', true)) r(role, should) where has_function_privilege(r.role, 'public.poke_targets(uuid, uuid)', 'execute') = r.should$q$),
+        (459, 'erin',  'looks up Gus''s phones herself',          'none',    $q$select count(*) from public.poke_targets({erin}, {gus})$q$),
+        (460, 'admin', 'Erin has a photo (setup)',                'ok',      $q$update public.profiles set avatar_path = {erin}::text || '/test-face.jpg' where id = {erin}$q$),
+        (461, 'sender', 'Erin pokes Gus: allowed, her name + photo, quiet (his quiet hours), his phone', 'count:1', $q$select count(*) from public.poke_targets({erin}, {gus}) t where t.refusal is null and t.sender_name = 'Erin' and t.sender_avatar = {erin}::text || '/test-face.jpg' and t.quiet and t.tokens = array['ExponentPushToken[test-gus-1]']$q$),
+        (462, 'sender', 'Erin pokes herself: refused (self), nothing to send', 'count:1', $q$select count(*) from public.poke_targets({erin}, {erin}) t where t.refusal = 'self' and cardinality(t.tokens) = 0$q$),
+        (463, 'sender', 'Erin pokes Alice (another suite): refused, no name, no phones', 'count:1', $q$select count(*) from public.poke_targets({erin}, {alice}) t where t.refusal = 'not_same_suite' and t.sender_name is null and cardinality(t.tokens) = 0$q$),
+        (464, 'sender', 'Erin pokes someone who doesn''t exist: refused the same way', 'count:1', $q$select count(*) from public.poke_targets({erin}, '00000000-0000-4000-8000-000000000000'::uuid) t where t.refusal = 'not_same_suite' and cardinality(t.tokens) = 0$q$),
+        (465, 'sender', 'a made-up sender pokes Gus: refused',    'count:1', $q$select count(*) from public.poke_targets('00000000-0000-4000-8000-000000000000'::uuid, {gus}) t where t.refusal = 'not_same_suite' and cardinality(t.tokens) = 0$q$),
+        (466, 'admin', 'Gus: quiet hours off, Sleep time on, status Home (setup)', 'ok', $q$with s as (update public.statuses set status = 'home', ends_at = null where user_id = {gus} returning 1) update public.notification_prefs set quiet_on = false, sleep_time = true where user_id = {gus}$q$),
+        (467, 'sender', 'Erin pokes Gus: LOUD now (awake, no quiet hours)', 'count:1', $q$select count(*) from public.poke_targets({erin}, {gus}) t where t.refusal is null and not t.quiet and cardinality(t.tokens) = 1$q$),
+        (468, 'admin', 'Gus mutes Erin (setup)',                  'ok',      $q$insert into public.ping_mutes (user_id, muted_id) values ({gus}, {erin})$q$),
+        (469, 'sender', 'Erin pokes Gus: not refused (she can''t tell), but no phones to send to', 'count:1', $q$select count(*) from public.poke_targets({erin}, {gus}) t where t.refusal is null and cardinality(t.tokens) = 0$q$),
+        (470, 'admin', 'Erin''s waiting "out" ping is due (setup)', 'ok',    $q$update public.ping_queue set send_after = now() - interval '1 second', ends_at = null where user_id = {erin}$q$),
+        (471, 'sender', 'a status ping from Erin also carries her photo path', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin} and c.skip_reason is null and c.avatar_path = {erin}::text || '/test-face.jpg'$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop

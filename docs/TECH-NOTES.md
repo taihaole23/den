@@ -92,9 +92,9 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | **Supabase database (REST)** | Read and write tables: `from('statuses').upsert(...)`, `.select()`, `.update()` | `src/lib/profile.ts`, `status.ts`, `members.ts`, `list.ts`, `suite.ts`, `locations.ts` | API, through the supabase-js SDK |
 | **Supabase RPC** (database functions) | `create_suite`, `join_suite`, `remove_member`, `reset_suite_code`, `set_suite_home` | `src/lib/suite.ts` (`supabase.rpc(...)`) | API, through the SDK |
 | **Supabase Auth** | Email code sign-in (`signInWithOtp`, `verifyOtp`), changing your email (`updateUser({ email })` + `verifyOtp` type `email_change`), session refresh, sign-out | `src/lib/auth.ts`, `src/state/Session.tsx`, `src/lib/supabase.ts` | API, through the SDK |
-| **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers. `send-pings` (B3b): sends the due status pings through Expo | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts`; `send-pings` is called by Supabase Cron only (`supabase/functions/send-pings/`) | Our own server code (Deno) |
+| **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers. `send-pings` (B3b): sends the due status pings through Expo. `poke` (2026-12-18): one roommate pokes another | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts`; `send-pings` is called by Supabase Cron only (`supabase/functions/send-pings/`); `src/lib/poke.ts` → `supabase/functions/poke/`. Both push functions share `supabase/functions/_shared/expo.ts` | Our own server code (Deno) |
 | **Supabase Cron + pg_net + Vault** (B3b) | Cron (`pg_cron`) runs `private.kick_send_pings()` every 5 s (0022; was 30 s); it calls `send-pings` over the web with `pg_net` only when a ping is due. Vault keeps `project_url` and `send_pings_secret` encrypted in the database | `supabase/migrations/0020_send_pings_cron.sql` | Database extensions |
-| **Expo Push Service** (B3b) | Takes our pings and hands them to Firebase: `POST https://exp.host/--/api/v2/push/send`, one request per ping since B7 (≤ 100 per request) | `supabase/functions/send-pings/expo.ts` (and `scripts/push-test.ps1` by hand) | API (plain `fetch`) |
+| **Expo Push Service** (B3b) | Takes our pings and hands them to Firebase: `POST https://exp.host/--/api/v2/push/send`, one request per ping since B7 (≤ 100 per request) | `supabase/functions/_shared/expo.ts` (moved from `send-pings/` 2026-12-18, now shared with `poke`; and `scripts/push-test.ps1` by hand) | API (plain `fetch`) |
 | **Supabase Realtime** | Live updates over one WebSocket: Postgres Changes on a private channel | `src/lib/realtime.ts`, `src/state/LiveUpdates.tsx` | API (WebSocket), through the SDK |
 | **Resend (SMTP)** | Sends the sign-in and change-email code emails from `codes@den.ericzhong.ca`. **Supabase** talks to Resend, not the app. | Supabase dashboard → SMTP settings. Templates in `supabase/email-templates/` | Email service |
 | **OpenFreeMap** | Map tiles, map label fonts ("glyphs") and icon sprites | `src/components/map/den-map-style.json` (`tiles.openfreemap.org`) | Public tile API, no key |
@@ -496,6 +496,31 @@ Decisions and reasons: section 8, "Step B4".
   order; a debounced batch with an "oldest before-value wins" rollback; RLS that only ever looks at
   `user_id = me`, so a row about you that someone else owns is invisible.
 
+### Ping faces + Poke (built 2026-12-18)
+Design: `0025_quiet_and_poke.sql`, `supabase/functions/poke/`, `supabase/functions/_shared/expo.ts`.
+- **Faces:** a status ping from someone with a **photo** carries it as the notification's picture
+  (`richContent.image`; Android shows it as the thumbnail on the right, bigger when expanded). `send-pings`
+  makes one 1-hour signed link per ping (`photoLink()`). No photo (emoji / initial), or the link fails →
+  text only, den.'s icon. The small status-bar icon is always den.'s: Android requires the app's own.
+- ⚠️ **Privacy:** the photo link in a ping (and a poke) passes through **Expo and Google (FCM)**, and
+  **anyone holding it can open the photo for 1 hour**. It's the same photo your suite already sees, but
+  outside our own servers for that hour.
+- **Poke:** the outline button on a roommate's page (replaced the pretend "Nudge when awake / Say hi"
+  button). App → `poke` Edge Function → Expo, straight away (no queue). The app sends only `{ to }`;
+  the sender is whoever the sign-in token belongs to; `poke_targets` refuses anyone outside your suite and
+  yourself. Muted → nothing sent, but the answer is still "ok" (you can't tell). Toasts: "Booped Jordan." /
+  "Couldn't boop Jordan. Try again." / offline line. One poke in flight at a time; **no cooldown**.
+- **Loud vs quiet:** `private.is_quiet_now` (shared with status pings). Awake → channel `pokes` (HIGH:
+  sound + pop-up), priority `high`. Quiet → channel `pokes-quiet` (LOW: shade only, no sound, no
+  vibration), priority `normal`. Two channels because Android takes sound from the channel, not the
+  message, and a channel's sound can't change after the phone creates it.
+- **Copy:** "Erin poked you." + a random line (`poke/copy.ts`: "Boop.", "That's it. That's the poke.", …).
+  Changing it = redeploy `poke`, no app update.
+- **Tap:** opens the poker's page (`PingTapOpener`, `type: 'poke'`). Pokes are NOT cleared from the shade
+  when den. opens (status pings are): a poke stays until it's seen.
+- **Tests:** `rls_check.sql` 445–471, `node supabase/tests/poke_check.mjs` (15), `send_pings_check.mjs`
+  20–23 (`photoLink`). 0025 also run on PGlite with the old quiet scenarios: unchanged.
+
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
    request waits 0.6 s and then fails like a phone with no signal. Switch it from Settings → developer
@@ -558,6 +583,7 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0022 | Faster pings: one-row `private.ping_timing` (debounce 10 s, cron tick 5 s; was 30 / 30), trigger `ping_timing_reschedule` re-times the `send-pings` job via `cron.alter_job`, `queue_status_ping` reads its wait from the table. |
 | 0023 | Push red-team clean-up (B7): takes back 0018's unused `service_role` rights on `ping_queue`. The sender now only gets in through `claim_due_pings`. |
 | 0024 | Ping cooldown (B7 fix #2): `private.ping_timing.cooldown_seconds` (120, 0–1800), `ping_queue.last_sent_at`; `queue_status_ping` waits for `greatest(now + debounce, last_sent_at + cooldown)`; `claim_due_pings` (same shape) stamps `last_sent_at`. |
+| 0025 | Ping faces + Poke: `private.is_quiet_now(person)` (Sleep time + Sleeping that hasn't run out, or quiet hours; one rule for pings and pokes), `claim_due_pings` re-made (uses it, also returns the sender's `avatar_path`), `public.poke_targets(sender, target)` (`service_role` only). |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -593,6 +619,8 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `private.in_quiet_hours(at, zone, from, until, nights)` | (0021) Is `at` inside these quiet hours, read in that time zone? Handles hours that wrap past midnight ("the night it starts") and the week wrapping (Sun 3 am = Saturday night). Unknown zone / no nights → never quiet. Used by `claim_due_pings`. |
 | `private.is_time_zone(zone)` | (0021) Does Postgres know this zone name? The `time_zone` column's check rule; `authenticated` may run it because check rules run as the person saving. |
 | `private.reschedule_send_pings()` | (0022) Trigger function on `private.ping_timing`: when `tick_seconds` is set, `cron.alter_job` re-times job `send-pings` to `'<n> seconds'`. |
+| `private.is_quiet_now(person)` | (0025) Is this person quiet right now? (Sleep time on + Sleeping that hasn't run out) or (quiet hours on + inside them, in their zone). No settings row = defaults. Used by `claim_due_pings` and `poke_targets`; nobody can call it directly. |
+| `public.poke_targets(sender, target)` | (0025) `service_role` only: the poke function's one question. One row: `refusal` (`self` / `not_same_suite`, which also covers no suite and unknown ids), sender's name + photo path, `quiet`, the target's phones (none if they muted the sender). |
 
 ### Triggers (code the database runs by itself when a row changes)
 | Trigger | When | Does |
@@ -1539,7 +1567,7 @@ TypeScript + ESLint are the checks.
     or the app). `scripts/push-test.ps1` then needs `$env:EXPO_ACCESS_TOKEN` set in that window only.
   - **B7: push red-team test.** Try to break it the way `docs/security-review.md` did for the database:
     read or steal tokens, send pings as someone else, ping people outside my suite, flood the queue, etc.
-- **Pings are text only (decided 2026-12-10). No sender photo.** Reasons: Expo can only attach a big
+- ~~**Pings are text only (decided 2026-12-10). No sender photo.**~~ **Reversed 2026-12-18** (see "Ping faces + Poke" below): the 1-hour link worry was overblown, because the phone downloads the picture when the ping arrives and pings expire after 30 min. Emoji / initial people still get text only. Original reasons: Reasons: Expo can only attach a big
   expandable picture (`richContent.image`), not a small round avatar like chat apps show; avatars live in a
   **private** bucket, so the ping would need a signed link that expires (1 h) and a ping read later would
   show a broken image; and people who picked an emoji or initial have no photo to show anyway.
@@ -2003,6 +2031,23 @@ TypeScript + ESLint are the checks.
       Run on local Postgres (PGlite) with stand-in tables: all pass with 0024, 21 fail without.
     - `claim_due_pings` keeps its name and shape, so this file alone needs no redeploy, and it stays
       `service_role` only (re-stated in 0024, test 443).
+- **Ping faces + Poke (decided 2026-12-18; built the same day, see section 3):**
+  - **Faces:** photo people's pings carry their photo; emoji / initial people get nothing extra (owner's
+    choice; drawing a picture on the server was the other option, real work, emoji hardest).
+  - **Poke replaces the roadmap's "Nudge"** and the roommate page's pretend nudge button.
+  - **No cooldown or rate limit on pokes** (owner's decision). Mute is the only stop: a muted poke sends
+    nothing. Worst case: a roommate pokes you over and over, loudly, until you mute them.
+  - **Two channels** (`pokes` loud, `pokes-quiet` silent), picked per poke by the server.
+  - **One quiet rule:** `private.is_quiet_now`, used by status pings AND pokes (owner's call, so they
+    can't drift apart). So someone with Sleep time OFF gets a loud poke while sleeping, as with pings.
+  - **Loud poke priority `high`** (owner asked); quiet poke `normal` (**my call**: no reason to wake a
+    sleeping phone for a silent poke).
+  - **`poke` deployed WITH JWT verification** (owner's guess, agreed: a signed-in person calls it, like
+    `delete-account`). `send-pings` stays without, because Cron calls it with our own secret.
+  - **Instant, not queued:** the app calls the function directly instead of going through `ping_queue` +
+    cron (up to 5 s late). Nothing to queue, with no cooldown.
+  - **Same "ok" for sent / muted / no phone** (**my call**), so a poke can't reveal someone's settings.
+  - **`expo.ts` moved to `supabase/functions/_shared/`** so both functions send the same, tested way.
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
   token first (since B1), so offline it's blocked with "Can't reach den. right now. Still signed in."
   (only on a phone that saved a token). **Revisit:** let

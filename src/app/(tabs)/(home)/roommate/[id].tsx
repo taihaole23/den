@@ -55,7 +55,8 @@ import { Toast, useToast } from '../../../../components/Toast';
 import { getSchedule } from '../../../../data/mock';
 import type { Schedule } from '../../../../data/mock';
 import type { Member } from '../../../../lib/members';
-import { nudgeCopy, planSoonToast } from '../../../../lib/roommateCopy';
+import { pokeRoommate } from '../../../../lib/poke';
+import { planSoonToast, pokeCopy } from '../../../../lib/roommateCopy';
 import { describeStatus } from '../../../../lib/statusCopy';
 import { removeCopy } from '../../../../lib/suiteCopy';
 import type { StatusView } from '../../../../lib/statusCopy';
@@ -130,6 +131,7 @@ export default function RoommateScreen() {
       schedule={getSchedule(person.id)}
       from={parseFrom(params)}
       onBack={goBack}
+      canPoke={person.id !== userId}
       onRemove={canRemove ? remove : undefined}
     />
   );
@@ -141,19 +143,19 @@ type DetailProps = {
   schedule: Schedule | undefined;
   from: Point | null; // where the row's avatar was, for the flight
   onBack: () => void;
+  canPoke: boolean; // not on your own page
   onRemove?: () => Promise<string | void>; // owner only; a string back = it failed
 };
 
-function RoommateDetail({ person, view, schedule, from, onBack, onRemove }: DetailProps) {
+function RoommateDetail({ person, view, schedule, from, onBack, canPoke, onRemove }: DetailProps) {
   const insets = useSafeAreaInsets();
   const islandClearance = useIslandClearance();
   const toast = useToast();
   const reduceMotion = useReducedMotion();
 
-  // Run out, or none yet? Neutral greys, and a plain "Say hi" instead of "Nudge when awake".
+  // Run out, or none yet? Neutral greys.
   const current = view.kind === 'current' ? view.key : null;
   const status = statusColors[current ?? 'out'];
-  const nudge = nudgeCopy[current ?? 'home'];
   const statusLine = current ? `${statusLabels[current]} · ${view.line}` : view.line;
 
   // ─── The avatar flight ───
@@ -304,10 +306,23 @@ function RoommateDetail({ person, view, schedule, from, onBack, onRemove }: Deta
   });
 
   // ─── Buttons ───
-  const handleNudge = () => {
-    // A slightly firmer "done!" buzz than the usual tap.
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    toast.show(nudge.toast(person.name));
+  // Poke: the press itself gets the usual light tap (PressableScale). The toast waits for the
+  // server, so "Booped" only shows once it really went. No cooldown (owner's call): the only
+  // brake is that one poke is in flight at a time.
+  const poking = useRef(false);
+  const handlePoke = async () => {
+    if (poking.current) return;
+    poking.current = true;
+    const result = await pokeRoommate(person.id);
+    poking.current = false;
+    if (result.ok) {
+      // A slightly firmer "done!" buzz than the usual tap.
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      toast.show(pokeCopy.sent(person.name));
+    } else {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+      toast.show(result.reason === 'offline' ? pokeCopy.offline : pokeCopy.failed(person.name));
+    }
   };
 
   const handleInvite = () => toast.show(planSoonToast);
@@ -374,19 +389,20 @@ function RoommateDetail({ person, view, schedule, from, onBack, onRemove }: Deta
 
         <Animated.View entering={enter(120)} style={styles.buttons}>
           {/* Each button sits in a flex: 1 slot so the two share the row evenly. */}
-          <View style={styles.buttonSlot}>
-            <PressableScale
-              onPress={handleNudge}
-              haptic={false} // the success buzz in handleNudge() replaces the usual tap
-              style={[styles.button, styles.outlineButton]}
-              accessibilityRole="button"
-              accessibilityLabel={nudge.button}
-            >
-              <Text style={styles.outlineText} numberOfLines={1}>
-                {nudge.button}
-              </Text>
-            </PressableScale>
-          </View>
+          {canPoke && (
+            <View style={styles.buttonSlot}>
+              <PressableScale
+                onPress={handlePoke}
+                style={[styles.button, styles.outlineButton]}
+                accessibilityRole="button"
+                accessibilityLabel={pokeCopy.screenReader(person.name)}
+              >
+                <Text style={styles.outlineText} numberOfLines={1}>
+                  {pokeCopy.button}
+                </Text>
+              </PressableScale>
+            </View>
+          )}
           <View style={styles.buttonSlot}>
             <PressableScale
               onPress={handleInvite}

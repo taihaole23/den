@@ -10,15 +10,17 @@
 //      `x-den-secret` header (Edge Function secret SEND_PINGS_SECRET, the same
 //      value cron reads from Vault). Anything else → 401, nothing happens.
 //      Not Supabase's secret API key: see 0020 for why.
-//   2. Claims the due pings with public.claim_due_pings() (0019). That marks them
-//      handled in the same step, so two overlapping runs can't send one twice, and
+//   2. Claims the due pings with public.claim_due_pings() (0019, now 0025). That marks
+//      them handled in the same step, so two overlapping runs can't send one twice, and
 //      it already applied every "who gets it" rule (same suite, not the sender, has
-//      a phone, not asleep) and skipped people who left their suite or whose status
-//      already ran out.
+//      a phone, not quiet: private.is_quiet_now, 0025) and skipped people who left
+//      their suite or whose status already ran out.
+//      Sender has a photo? One 1-hour signed link per ping (photoLink, _shared/expo.ts),
+//      sent as the notification's picture. No photo, or no link → text only.
 //   3. Sends to Expo's push service: ONE request per ping (one person's change →
 //      their suitemates' phones), 4 pings at a time. Never mixes suites in one
 //      request, so a bad address can't sink other suites' pings (B7 fix #1, see
-//      expo.ts). One message per phone. The EXPO_ACCESS_TOKEN secret is sent as
+//      _shared/expo.ts). One message per phone. The EXPO_ACCESS_TOKEN secret is sent as
 //      "Authorization: Bearer ..." (Enhanced Security for Push, B6).
 //   4. Deletes, with public.forget_dead_push_tokens() (0019):
 //      - phones Expo calls DeviceNotRegistered (app uninstalled)
@@ -33,14 +35,15 @@
 // Deploy (from the project folder; JWT check off, because cron sends our secret,
 // not a sign-in token):
 //   npx supabase@3.5.0 functions deploy send-pings --no-verify-jwt --use-api --remote=<project ref>
-// (Deploys every file in this folder: index.ts, copy.ts, expo.ts.)
+// (Bundles this folder, index.ts + copy.ts, and ../_shared/expo.ts.)
+// Since 0025 it reads claim_due_pings' avatar_path column: run 0025 BEFORE deploying.
 // =====================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { isStatusKey, pingLines } from './copy.ts';
-import { eachLimited, makeExpoPost, sendPing } from './expo.ts';
-import type { ExpoMessage } from './expo.ts';
+import { eachLimited, makeExpoPost, photoLink, sendPing } from '../_shared/expo.ts';
+import type { ExpoMessage } from '../_shared/expo.ts';
 
 const PARALLEL = 4; // pings sent at the same time (a tick normally has 0–3)
 const CLAIM_SIZE = 50; // rows per claim; a tick normally has 0–3
@@ -53,12 +56,14 @@ type Claimed = {
   status: string;
   skip_reason: string | null;
   tokens: string[] | null;
+  avatar_path: string | null; // 0025: their photo, null = none
 };
 
 type Counts = {
   claimed: number;
   skipped: number;
   pings: number; // pings with at least one phone to go to
+  withPhoto: number; // ...of which carry the sender's photo
   messages: number; // phones, over all pings
   requests: number; // requests made to Expo
   accepted: number;
@@ -144,6 +149,7 @@ async function sendDuePings(): Promise<Counts> {
     claimed: 0,
     skipped: 0,
     pings: 0,
+    withPhoto: 0,
     messages: 0,
     requests: 0,
     accepted: 0,
@@ -173,7 +179,11 @@ async function sendDuePings(): Promise<Counts> {
         continue;
       }
       const line = pingLines[row.status];
-      const messages = (row.tokens ?? []).map((to): ExpoMessage => ({
+      const tokens = row.tokens ?? [];
+      // Only ask for a photo link when someone will actually get this ping.
+      const image = tokens.length > 0 ? await photoLink(admin, row.avatar_path) : null;
+      if (image) counts.withPhoto++;
+      const messages = tokens.map((to): ExpoMessage => ({
         to,
         title: line.title(row.name),
         body: line.body,
@@ -181,6 +191,7 @@ async function sendDuePings(): Promise<Counts> {
         data: { type: 'status', userId: row.user_id },
         priority: 'high', // Expo: high "may wake sleeping devices"; normal may be delayed
         ttl: PING_TTL_S,
+        ...(image ? { richContent: { image } } : {}),
       }));
       if (messages.length > 0) pings.push(messages);
     }

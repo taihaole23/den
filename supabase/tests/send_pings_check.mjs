@@ -16,7 +16,7 @@
 // Every line should say PASS.
 // =====================================================================
 
-import { eachLimited, makeExpoPost, sendPing, splitByProject } from '../functions/send-pings/expo.ts';
+import { eachLimited, makeExpoPost, photoLink, sendPing, splitByProject } from '../functions/_shared/expo.ts';
 
 // expo.ts logs Expo's error codes; hide them here so only the PASS/FAIL lines show.
 const realConsoleError = console.error;
@@ -208,6 +208,49 @@ await check(19, 'request: network error three times = unreachable', async () => 
   const post = makeExpoPost('t', async () => { throw new Error('offline'); }, noSleep);
   const r = await post([msg(tok('b-1'))]);
   return r.kind === 'unreachable' || r.kind;
+});
+
+// --- photoLink: the sender's face on a ping (Ping faces, 0025) --------------------------
+// A pretend Supabase admin client: only storage.from(bucket).createSignedUrl(path, seconds).
+function fakeStorage(answer) {
+  const asked = [];
+  const admin = {
+    storage: {
+      from: (bucket) => ({
+        createSignedUrl: async (path, seconds) => {
+          asked.push({ bucket, path, seconds });
+          if (answer === 'throw') throw new Error('storage down');
+          return answer;
+        },
+      }),
+    },
+  };
+  return { admin, asked };
+}
+
+await check(20, 'photoLink: no photo (null path) → no link, storage not even asked', async () => {
+  const { admin, asked } = fakeStorage({ data: { signedUrl: 'https://x/y' }, error: null });
+  const link = await photoLink(admin, null);
+  return (link === null && asked.length === 0) || `${link}, asked ${asked.length}`;
+});
+
+await check(21, 'photoLink: storage says no → no link (the ping goes without a picture)', async () => {
+  const { admin } = fakeStorage({ data: null, error: { message: 'Object not found' } });
+  const link = await photoLink(admin, 'u/face.jpg');
+  return link === null || String(link);
+});
+
+await check(22, 'photoLink: storage crashes → no link, no crash', async () => {
+  const { admin } = fakeStorage('throw');
+  const link = await photoLink(admin, 'u/face.jpg');
+  return link === null || String(link);
+});
+
+await check(23, 'photoLink: asks the avatars bucket for a 1-hour (3600 s) link, and returns it', async () => {
+  const { admin, asked } = fakeStorage({ data: { signedUrl: 'https://den.test/sign/avatars/u/face.jpg?token=t' }, error: null });
+  const link = await photoLink(admin, 'u/face.jpg');
+  const a = asked[0];
+  return (link === 'https://den.test/sign/avatars/u/face.jpg?token=t' && a.bucket === 'avatars' && a.path === 'u/face.jpg' && a.seconds === 3600) || `${link} ${JSON.stringify(asked)}`;
 });
 
 // ---------------------------------------------------------------------

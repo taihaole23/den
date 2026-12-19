@@ -1,7 +1,12 @@
 // =====================================================================
-// den. — supabase/functions/send-pings/expo.ts   (Push step B7, red-team fix #1)
+// den. — supabase/functions/_shared/expo.ts   (Push step B7, red-team fix #1)
 //
-// Talking to Expo's push service, for ONE ping at a time.
+// Talking to Expo's push service, for ONE ping at a time. Shared by send-pings (status
+// pings) and poke (one roommate pokes another). Supabase bundles `_shared` into every
+// function that imports it when that function is deployed; `_shared` is never deployed
+// on its own (the underscore tells the CLI it isn't a function).
+//
+// Also here: photoLink(), the sender's face on a ping (Ping faces + Poke, 0025).
 //
 // Why one ping per request (was: up to 100 messages from every suite in one request):
 // Expo refuses a WHOLE request if its addresses belong to more than one Expo project
@@ -37,11 +42,55 @@ export type ExpoMessage = {
   to: string;
   title: string;
   body: string;
-  channelId: 'status';
-  data: { type: 'status'; userId: string };
-  priority: 'high';
+  // Must be a channel the app creates (src/lib/push.ts), or the phone drops the message.
+  channelId: 'status' | 'pokes' | 'pokes-quiet';
+  data: { type: 'status' | 'poke'; userId: string }; // userId = who it's about (opened on tap)
+  priority: 'high' | 'normal';
   ttl: number;
+  // A picture, shown by Android as the thumbnail on the right (bigger when expanded).
+  // Expo: "A notification that carries its own image uses that image instead" (of the icon).
+  richContent?: { image: string };
 };
+
+// ─── photoLink: the sender's face ──────────────────────────────────────────────
+//
+// Photos live in the PRIVATE `avatars` bucket, so a ping can't just point at one: it carries a
+// signed link that works for 1 hour. The phone downloads the picture the moment the ping arrives
+// (pings expire after 30 min), so an hour is enough.
+// ⚠️ Privacy: the link travels through Expo and Google (FCM), and anyone holding it can open the
+// photo until it expires. Only people who chose a photo have one; emoji / initial = no picture.
+//
+// Never throws, never blocks a ping: no photo, or any problem making the link → null, and the
+// ping goes out as text only.
+export const PHOTO_BUCKET = 'avatars';
+export const PHOTO_LINK_SECONDS = 60 * 60;
+
+// Just the part of the Supabase client this needs (so a test can pass a pretend one).
+export type StorageClient = {
+  storage: {
+    from(bucket: string): {
+      createSignedUrl(
+        path: string,
+        expiresIn: number,
+      ): Promise<{ data: { signedUrl: string } | null; error: unknown }>;
+    };
+  };
+};
+
+export async function photoLink(admin: StorageClient, path: string | null): Promise<string | null> {
+  if (!path) return null;
+  try {
+    const { data, error } = await admin.storage.from(PHOTO_BUCKET).createSignedUrl(path, PHOTO_LINK_SECONDS);
+    if (error || !data?.signedUrl) {
+      console.error('photo link failed'); // never the path: it contains the person's id
+      return null;
+    }
+    return data.signedUrl;
+  } catch {
+    console.error('photo link failed');
+    return null;
+  }
+}
 
 export type Ticket =
   | { status: 'ok'; id: string }

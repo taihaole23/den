@@ -1051,7 +1051,7 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
   Expo app. Now each ping gets its own envelope. If Expo still refuses one because of a foreign address,
   `send-pings` splits it up, sends the good part, and deletes the foreign address so it can't happen
   again. If nothing at all goes through, it deletes nothing (the problem is probably ours, not theirs).
-  The Expo part lives in `supabase/functions/send-pings/expo.ts`.
+  The Expo part lives in `supabase/functions/_shared/expo.ts` (moved there so pokes use it too).
 - **A 2-minute cooldown per person.** After your ping goes out, your next one waits until 2 minutes have
   passed. Change your mind three times in that window and your roommates get one ping, for where you
   ended up. End up back where you started and they get nothing. So the most anyone can buzz the suite is
@@ -1060,6 +1060,26 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - **Lock-screen text stays as it is** (decided): the quick glance is the point of a ping.
 - *Test it:* `node supabase/tests/send_pings_check.mjs` (a pretend Expo, all PASS), run `0024`, then
   `rls_check.sql` (420–444 PASS).
+
+### Faces on pings, and Poke
+- **Faces.** If the person who changed their status has a photo, the ping shows it on the right. Photos
+  are private, so `send-pings` makes a link that only works for 1 hour (the phone grabs the picture as
+  soon as the ping lands). No photo (emoji or initial)? The ping looks the same as before. The tiny icon
+  in the status bar is always den.'s, because Android insists.
+  Heads-up: that link passes through Expo and Google on its way, and works for anyone who has it for
+  that hour.
+- **Poke.** The "Poke" button on a roommate's page sends them "Erin poked you." with a random silly
+  line ("Boop."). The app only says *who*; the `poke` server function works out *you* from your sign-in,
+  checks you're in the same suite, and sends it right away.
+- **Loud or quiet.** One database function, `private.is_quiet_now`, answers "is this person quiet right
+  now?" (asleep with Sleep time on, or in their quiet hours). Status pings skip quiet people; pokes still
+  arrive, but silently. That's why there are two poke channels on the phone: "Pokes" (sound + pop-up)
+  and "Pokes while you sleep" (silent). Android picks the sound from the channel, not the message.
+- **Muted?** Then the poke goes nowhere, but the poker still sees "Booped" so they can't tell.
+- **No cooldown** on pokes (my choice). If someone overdoes it, mute them.
+- Tapping a poke opens the poker's page, like tapping a status ping.
+- *Test it:* run `0025`, then `rls_check.sql` (445–471 PASS); `node supabase/tests/poke_check.mjs` and
+  `node supabase/tests/send_pings_check.mjs` (all PASS). Deploy `send-pings`, then `poke`.
 
 ---
 

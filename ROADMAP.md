@@ -23,20 +23,13 @@ Tick things off as you go (`- [x]`).
 - [x] Sign out everywhere (Settings → Account, tap twice)
 - [x] Profile page: name + colour · delete account (Edge Function, attack-tested) · change email · photo / emoji / initial avatars (location data stripped and checked)
 - [x] Push notifications B1–B4: save/forget phone tokens, pings card on Home, ping queue + cron sender, notification settings + quiet hours + per-roommate mute (10 s debounce, 5 s cron)
+- [x] Push notifications B5–B7 (2026-12-18): tap a ping → roommate's page · Enhanced Security for Push
+      (token only in Supabase secrets) · red-team review (docs/push-security-review.md) with fixes:
+      `0023` revoked unused queue rights, send-pings sends one request per ping, `0024` 2-minute cooldown
 
 ## 🔜 Next (in order)
-- [ ] Push notifications, the rest (plan: docs/TECH-NOTES.md section 8)
-  - [ ] B5: tap a ping → opens that roommate's page (also when the app was closed; roommate left; signed out)
-        Built + browser-tested 2026-12-18; phone test still to do. Also clears old pings when den. opens.
-  - [x] B6: Enhanced Security for Push on (Expo access token only in Supabase secrets). Tested 2026-12-18:
-        real pings still arrive, a send without the token is refused.
-  - [ ] B7: red-team the push system (report: docs/push-security-review.md, 2026-12-18)
-    - [x] Run `0023` (takes back the server's unused `ping_queue` rights) + rls_check (all PASS, 2026-12-18)
-    - [ ] Fix #1: one bad phone address can wipe out other suites' pings (send-pings redeploy)
-          Built 2026-12-18 + tested locally (send_pings_check.mjs); redeploy + phone test still to do.
-    - [ ] Fix #2: 2-minute cooldown so one roommate can't ping the suite every 11 s
-          Built 2026-12-18 (`0024`, tests 420–444); run it + rls_check + phone test still to do.
-    - [x] Decide #5: leave lock-screen text as is (2026-12-18)
+- [ ] Ping faces + Poke (built 2026-12-18): run `0025` + rls_check, deploy send-pings then poke, then phone test:
+      photo on a status ping · loud poke when awake · silent poke when asleep / quiet hours · muted = nothing · tap opens the poker
 - [ ] Get your real roommates using it for a week; note what annoys you
 - [ ] README with screenshots / GIF, tech stack, and a security section
 - [ ] 30–60s demo video: two phones, live status change, list item dropping in
@@ -62,14 +55,12 @@ Tick things off as you go (`- [x]`).
 - [ ] Reverse avatar flight when going back from a roommate's page
 - [ ] "Until I change" placement and the 24h "still home?" nudge
 - [ ] Map labels in Figtree instead of Noto Sans (needs self-hosted map fonts)
-- [ ] Roommate's avatar as the picture in a ping (photos are private, so links expire after 1 h)
 - [ ] Startup CHANNEL_ERROR 1001 (recovers on its own; revisit if it ever doesn't)
 
 ## 🧩 Features for later
 - [ ] Plans / events (dinner night, movie night) — the + menu's "New plan"
 - [ ] Pings for the shopping list and plans: bring back the design's "also ping me about" switches (left out of B4 until these send pings)
 - [ ] Real roommate schedules (currently fake)
-- [ ] Nudge: tap an idle roommate on the Map to push them a "check in!" reminder (own "nudges" notification channel)
 - [ ] Map v2: share in the background + arrive / leave alerts (needs a new build + Google Play
       background-location declaration)
 - [ ] Google sign-in

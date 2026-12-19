@@ -234,7 +234,7 @@ it's only a guess. **Accept:** that's what quiet means.
 ## Suggested order
 
 1. ~~Run `0023` + `rls_check.sql`~~ Done (all PASS, 2026-12-18).
-2. ~~Finding 1~~ Built: per-ping requests + `PUSH_TOO_MANY_EXPERIENCE_IDS` recovery. Waiting on: redeploy send-pings.
-3. ~~Finding 2~~ Built: 2-minute cooldown (`0024` + tests 420–444). Waiting on: run `0024` + `rls_check.sql`.
+2. ~~Finding 1~~ Done: per-ping requests + `PUSH_TOO_MANY_EXPERIENCE_IDS` recovery, send-pings redeployed and phone-tested (2026-12-18).
+3. ~~Finding 2~~ Done: 2-minute cooldown (`0024` + tests 420–444), run + `rls_check.sql` all PASS + phone-tested (2026-12-18).
 4. Before release: finding 3 (robot token; update code signing in the release build).
 5. ~~Finding 5~~ Decided: leave it.
