@@ -4,6 +4,8 @@
 //   saved  → success buzz, on to "find your suite" (or Home, if you're already in one)
 //   failed → a friendly toast, and everything you typed stays put
 // If you already have a saved profile, the boxes start out filled in with it.
+// New and signed in with Google? The name box starts with your Google first name (change it
+// freely; it's only a suggestion). Your Google photo is never used.
 
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -17,6 +19,7 @@ import { OnboardingHeader } from '../../components/onboarding/OnboardingHeader';
 import { ProfileAvatar } from '../../components/onboarding/ProfileAvatar';
 import { ReadyButton } from '../../components/onboarding/ReadyButton';
 import { Toast, useToast } from '../../components/Toast';
+import { suggestedFirstName } from '../../lib/auth';
 import { saveErrorCopy } from '../../lib/profileCopy';
 import { useMyProfile } from '../../state/MyStatus';
 import { useSuite } from '../../state/Suite';
@@ -28,6 +31,7 @@ const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
 const BUTTON_HEIGHT = 56;
 // Keep the spinner up at least this long, so a fast save doesn't just flicker.
 const MIN_SPINNER_MS = 500;
+const NAME_MAX = 24; // the name box's limit
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export default function ProfileScreen() {
@@ -50,6 +54,19 @@ export default function ProfileScreen() {
       setColor(savedProfile.color);
     }
   }, [savedProfile]);
+
+  // Google's first name, if there is one. Only fills an empty, untouched box, so a saved
+  // profile (above) or anything you've typed always wins.
+  useEffect(() => {
+    let alive = true;
+    suggestedFirstName().then((first) => {
+      if (!alive || !first || touched.current) return;
+      setName((current) => (current === '' ? first.slice(0, NAME_MAX) : current));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const saveAndContinue = async () => {
     if (saving) return;
@@ -109,7 +126,7 @@ export default function ProfileScreen() {
             autoCapitalize="words"
             autoComplete="given-name"
             autoCorrect={false}
-            maxLength={24}
+            maxLength={NAME_MAX}
             returnKeyType="done"
             accessibilityLabel="Your name"
           />

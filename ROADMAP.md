@@ -28,7 +28,7 @@ Tick things off as you go (`- [x]`).
       `0023` revoked unused queue rights, send-pings sends one request per ping, `0024` 2-minute cooldown
 
 ## 🔜 Next (in order)
-- [ ] Ping faces + Poke (built 2026-12-18): run `0025` + rls_check, deploy send-pings then poke, then phone test:
+- [ ] Ping faces + Poke (built 2026-12-18; `0025` run, rls_check PASS, send-pings + poke deployed). Phone test still to do:
       photo on a status ping · loud poke when awake · silent poke when asleep / quiet hours · muted = nothing · tap opens the poker
 - [ ] Get your real roommates using it for a week; note what annoys you
 - [ ] README with screenshots / GIF, tech stack, and a security section
@@ -63,7 +63,7 @@ Tick things off as you go (`- [x]`).
 - [ ] Real roommate schedules (currently fake)
 - [ ] Map v2: share in the background + arrive / leave alerts (needs a new build + Google Play
       background-location declaration)
-- [ ] Google sign-in
+- [ ] Google sign-in (built 2026-12-19): Google Cloud + Supabase setup, new EAS build, then the test list
 - [ ] iOS (needs an Apple Developer account)
 
 ## 🔒 Before public release
@@ -72,6 +72,9 @@ Tick things off as you go (`- [x]`).
 - [ ] Remaining "before public release" items in docs/security-review.md (info leaks, bigger email limit, usage alerts)
 - [ ] Separate production Supabase project (`den`), apart from `den-dev`
 - [ ] Privacy policy + Google Play data safety form
+- [ ] Add the **Play App Signing** key's SHA-1 as a second Android OAuth client in Google Cloud (Play re-signs
+      the app, so Google sign-in from a Play install fails with DEVELOPER_ERROR until this is done)
+- [ ] Google sign-in: publish the consent screen (out of Testing mode) so anyone can sign in, not just test users
 - [ ] Google Play's "delete your account" web link (a page that lets people ask for deletion without the app)
 - [ ] Decide whether deleting your account should ask for a fresh sign-in code first
 - [ ] Changing your email: turn "Secure email change" back on (both addresses confirm), or ask for a code to the current email first

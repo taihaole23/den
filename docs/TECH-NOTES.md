@@ -52,6 +52,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | Library | Version | What it does | Why this one |
 |---|---|---|---|
 | `@supabase/supabase-js` | ^2.120.0 | Talks to Supabase: database, RPC functions, sign-in, Realtime. One shared client in `src/lib/supabase.ts`. | Supabase decision, section 7. |
+| `@react-native-google-signin/google-signin` | ^17.0.0 | Android's own "choose an account" sheet for Google sign-in; hands back a Google ID token (`src/lib/googleSignIn.ts`). | The free, MIT "Original" API. The paid "Universal" one adds a nonce and web support; we don't need it (section 7). Native code: needs a new build, and doesn't run in Expo Go. Its `app.json` plugin entry has no options, which means "Firebase mode": it reuses our `google-services.json`. iOS will need an `iosUrlScheme` option. |
 | `@react-native-async-storage/async-storage` | 2.2.0 | Simple key → text storage on the device (`localStorage` on web). Holds the sign-in session and den.'s copies of your data. | Supabase's default for Expo. Encrypted storage was deferred (section 7). |
 | `expo-haptics` | ~58.0.8 | Small vibrations on taps, saves and errors. | The design rules ask for it. |
 | `expo-clipboard` | ~58.0.4 | Copies the invite code/link. | |
@@ -100,6 +101,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | **OpenFreeMap** | Map tiles, map label fonts ("glyphs") and icon sprites | `src/components/map/den-map-style.json` (`tiles.openfreemap.org`) | Public tile API, no key |
 | **EAS (Expo Application Services)** | Builds the Android development app in the cloud. Also holds the FCM V1 service account key (expo.dev → Credentials → Android → `ca.ericzhong.den`), so Expo's push service can hand pings to Firebase | `eas.json`, `npx eas build` | Cloud service |
 | **Firebase Cloud Messaging** (set up 2026-12-09, nothing sent yet) | The road Android push notifications travel. Project `den-app` (ID `den-app-a5906`, Analytics off). `google-services.json` in the repo root (public identifiers; committed so the cloud build gets it). The secret service account key lives **only** in EAS; the downloaded copy was deleted. Expo's GitHub integration was skipped on purpose. | Not called by our code: Expo's push service talks to it | Push service |
+| **Google Sign-In (Google Cloud OAuth)** (built 2026-12-19) | Proves who you are with your Google account. Lives in the same Google Cloud project as Firebase (`den-app`). Three things are set up there: the consent screen (in Testing mode, so only the listed test users can sign in), a **Web** OAuth client (its ID is in `.env.local` / EAS as `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, and its secret is only in the Supabase dashboard), and an **Android** OAuth client (package `ca.ericzhong.den` + the EAS signing key's SHA-1, never used in code). | Phone: `src/lib/googleSignIn.ts` → Google Play services. Web: Supabase sends the browser to Google (`src/lib/googleSignIn.web.ts`) | OAuth / OpenID Connect |
 | **Google Fonts** | ⚠️ **Not called at runtime.** `@expo-google-fonts/figtree` ships the `.ttf` files inside the npm package, so the app loads them from its own bundle. Google Fonts is only where the files came from. | `src/app/_layout.tsx` | Library (font files) |
 
 ### Device APIs
@@ -134,6 +136,52 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 - **Key technique:** passwordless one-time codes. Plus routing driven by session state ("listen, don't
   trust a button"), so expired or revoked sessions are handled too.
 - **Limits:** one code per address every 60 s (`RESEND_SECONDS`). 10 auth emails per hour for the whole project.
+
+### Sign-in with Google (built 2026-12-19)
+Welcome → "Continue with Google". Every screen calls one function, `signInWithGoogle()` in `src/lib/auth.ts`.
+The bundler picks the file for the platform (the same trick as `DenMap.tsx` / `DenMap.web.tsx`).
+
+**Phone** (`src/lib/googleSignIn.ts`):
+1. `GoogleSignin.configure({ webClientId })`, then `hasPlayServices()`, then `signIn()`, which opens
+   Android's account sheet. Closing it resolves `{ type: 'cancelled' }`, so it's not treated as an error.
+2. We get a Google **ID token** whose audience is our *Web* client ID.
+   `supabase.auth.signInWithIdToken({ provider: 'google', token })` checks Google's signature and the
+   audience, then signs in (or makes the account).
+3. If Supabase refuses, we sign out of Google too, so the next try shows the picker again.
+
+**Web** (`src/lib/googleSignIn.web.ts`):
+1. `signInWithOAuth({ provider: 'google', options: { redirectTo: <this page>, queryParams: { prompt:
+   'select_account' } } })` sends the browser to Google through Supabase. A `den.googlePending` note in
+   sessionStorage remembers "we're mid sign-in".
+2. Google → Supabase's callback (`https://<project>.supabase.co/auth/v1/callback`) → back to our page with
+   `?code=`. That address has to be on Supabase's Redirect URLs list.
+3. On web only, `src/lib/supabase.ts` sets `flowType: 'pkce'` and `detectSessionInUrl: true`. supabase-js
+   swaps the code for a session as it starts up, then deletes `code` from the address (read in auth-js
+   2.120 source, `_initialize` / `_getSessionFromURL`).
+4. Welcome calls `finishGoogleRedirect()`. It awaits `supabase.auth.initialize()`, which returns the first
+   run's error, if any. `error=access_denied` (you pressed Cancel) is quiet; other errors show a line. Welcome
+   then clears `?error=…` with `router.setParams`, because expo-router overwrote a plain `history.replaceState`.
+
+**Both:**
+- Welcome shows a spinner and "Signing in…", ignores double taps (a ref, not state), and moves on with the
+  same `startRoute` rule as the code screen. On web, a `pageshow` listener resets the spinner if the browser's
+  back/forward cache brings the page back as it was left.
+- Profile pre-fills the name box with your Google first name (`suggestedFirstName()`). On a phone it comes
+  from the library's `givenName`; on web from `user_metadata` (`given_name`, or the first word of
+  `full_name` / `name`). It only fills an empty, untouched box. The Google photo is never used (Supabase
+  still stores its link in `user_metadata.picture` / `avatar_url`, as it does for every Google sign-in).
+- Whenever the session ends (`SIGNED_OUT`, or no session on open), `Session.tsx` calls `signOutOfGoogle()`.
+  That runs `GoogleSignin.signOut()` on a phone and does nothing on web, where `prompt=select_account`
+  already makes Google ask which account. This covers Sign out, Sign out everywhere, Delete account and
+  revoked sessions.
+- **Same Gmail as an email-code account → the same account.** Supabase links identities automatically when
+  the email is verified, and Google's always is. (⚠️ Not yet checked against a real account: it's in the test
+  list.)
+- **Key technique:** federated sign-in with an ID token (native) and the OAuth authorization-code flow with
+  PKCE (web), behind one function that hides the platform split.
+- **Errors** (`googleErrorCopy` in `src/lib/authCopy.ts`): Play services missing (Google code
+  `PLAY_SERVICES_NOT_AVAILABLE`), offline (Google `7`), not set up (Google `10` = `DEVELOPER_ERROR`: the
+  package name / SHA-1 / client ID don't match; or Supabase's "Unacceptable audience"), unknown.
 
 ### Sign out everywhere (built 2026-12-09)
 For a lost or borrowed phone. Settings → Account, under Sign out, tap twice (`ConfirmRow`), hint "Logs out
@@ -715,6 +763,11 @@ Findings 6, 9 (items only), 10 and 14 above. Plus:
   (2026-12-09) cancels every refresh token, but access tokens that were already given out still work for
   up to an hour too (JWTs can't be cancelled). A lost phone that isn't running den. keeps its `den.*`
   copies until den. is opened there.
+- **Google sign-in on Android sends no nonce** (2026-12-19). The free library can't, so Supabase's "both or
+  neither" nonce rule passes with the check still ON. Without a nonce, a Google ID token that someone steals
+  (it's only ever handed to den.) could be replayed to Supabase until it expires (about an hour). The web flow
+  isn't affected: PKCE ties the code to this browser. **Revisit:** the paid Universal module, or Credential
+  Manager directly, both of which can send a nonce.
 - No CAPTCHA yet.
 - Invite codes don't expire.
 - If the owner is away, nobody else can reset a leaked code.
@@ -763,6 +816,11 @@ These are OK while den. is a few suites of people who know each other. Revisit b
 | **SECURITY DEFINER** ★ | A function that runs with its owner's rights, not the caller's. Must check everything itself. | `create_suite`, `join_suite`, `remove_member`, `my_suite_id`. |
 | `search_path = ''` | Makes a function use full names, so nobody can trick it with a look-alike table. | Every function we write. |
 | **RPC** | Calling a database function by name over the API. | `supabase.rpc('join_suite', …)`. |
+| **ID token** | A short-lived note signed by Google: "this is so-and-so, and it's meant for app X". | Phone Google sign-in → `signInWithIdToken`. |
+| **OAuth client ID** | Google's name for "an app allowed to ask for sign-ins". Not a secret. Its *secret* is. | Web client (in code + Supabase) and Android client (Google Cloud only). |
+| **Nonce** | A random one-time value baked into a token so the token can't be replayed. | Not available on Android with the free library (Known limits). |
+| **PKCE** | "Proof Key for Code Exchange": the sign-in comes back with a code that only the browser holding a matching secret can swap for a session. | Web Google sign-in. |
+| **SHA-1 fingerprint** | A short ID of the key an Android app is signed with. Google uses it to know a request really comes from den. | Android OAuth client (EAS key now, Play key later). |
 | **Publishable vs secret key** ★ | Publishable = public, RLS applies. Secret = skips RLS, server only. | Only the publishable key is in the app. |
 | **Signed URL** ★ | A link with a secret token that works for a set time, made only if the rules allow it. | Profile photos (1 hour), `src/lib/photoLinks.ts`. |
 | **EXIF / metadata** | Hidden info inside a photo file: camera, time and often GPS location. | Stripped (re-saved) and then checked before upload, `src/lib/jpegMetadata.ts`. |
@@ -880,11 +938,13 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Context:** how people sign in.
 - **Options:** password, magic link, email code (OTP), Google.
 - **What mattered:** simplicity for users, security, time.
-- **Choice:** 6-digit email code first, Google later.
+- **Choice:** 6-digit email code first, Google later. **Update 2026-12-19:** Google added next to it (see
+  "Google sign-in: native sheet on phones, redirect on web" below). Email codes stay as the way in for anyone
+  without a Google account.
 - **Why:** ⚠️ **Partly reconstructed.** What's recorded: no passwords means no password storage, resets or
   "leaked password" risk (Supabase's warning about that is harmless here); codes, unlike links, can't be used
   up by email link-scanners; and Google on Android needs extra Google Cloud setup.
-- **Revisit if:** email limits keep biting, or Google sign-in is ready.
+- **Revisit if:** email limits keep biting. ("Google sign-in is ready": done 2026-12-19.)
 
 **One "Continue with email" button, no separate "Sign in" link** (2026-12-08, your decision)
 - **Context:** Welcome had "Continue with email" plus "Already in a suite? Sign in". Both opened the same
@@ -895,6 +955,39 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Why:** with email codes there's no "sign up" vs "log in": `sendCode` makes the account the first time,
   and `startRoute` sends you to Profile, Find your suite or Home based on your account, not the button.
 - **Revisit if:** passwords or Google sign-in make the two paths genuinely different.
+
+**Google sign-in: native sheet on phones, redirect on web** (2026-12-19, your decision)
+- **Context:** the Google button was fake. The phone and the browser can't use the same method.
+- **Options:** (1) native library + `signInWithIdToken` on phones; (2) Supabase's browser redirect everywhere
+  (a Chrome tab on phones); (3) the paid "Universal" library (nonce + web support).
+- **What mattered:** looking trustworthy (the redirect tab shows `…supabase.co`, not den.), staying free,
+  working in the browser preview too, and not switching off security checks.
+- **Choice:** (1) on phones, Supabase's redirect on web, behind one `signInWithGoogle()`.
+- **Why:** Android's own account sheet is the most familiar, trustworthy screen. The free library doesn't run
+  on web, so web uses the redirect, which needs no extra library.
+- **Revisit if:** iOS (needs an iOS client ID + `iosUrlScheme`), or if the missing nonce matters (Known limits).
+
+**Google client secret and nonce** (2026-12-19, checked in docs + Supabase Auth source)
+- **Client secret:** the phone's ID-token flow doesn't use it. Supabase only checks the token's audience
+  against the Client IDs list (`internal/api/token_oidc.go`). The **web redirect does** use it: Supabase
+  swaps Google's code for tokens on its server. So it goes in the Supabase dashboard (never in the app or repo).
+- **Nonce:** Supabase checks "the request's nonce and the token's nonce: both or neither", and if both, that
+  sha256(raw) matches. The free library sends none on Android, so **"Skip nonce checks" stays OFF**. Turning
+  it on would only be needed if a token arrived with a nonce we couldn't supply (iOS's Google SDK does that).
+- **Client IDs field in Supabase:** the Web client ID (first, if more are ever added). The Android client ID
+  isn't needed there: the token's audience is the Web ID.
+
+**PKCE on web only** (2026-12-19)
+- **Context:** the web redirect needs `detectSessionInUrl`, and supabase-js defaults to the "implicit" flow.
+- **Options:** implicit (login tokens come back in the address `#…`), or PKCE (a one-time code that only this
+  browser can swap, valid 5 minutes).
+- **Choice:** PKCE + `detectSessionInUrl` on web; phones unchanged (implicit, `false`). Neither setting does
+  anything on a phone anyway (no address bar), but keeping them as they were makes that obvious.
+- **Why:** tokens never sit in browser history. ⚠️ Supabase's docs don't explicitly call PKCE "the
+  recommended" flow for single-page apps; it's the safer of the two, and its `?code=` is useless without
+  this browser's secret.
+- **Side effect checked:** web email codes and email change still use `verifyOtp`, which returns a session
+  directly in either flow (re-test on web; it's in the test list).
 
 **Custom SMTP on a subdomain (Resend, `den.ericzhong.ca`)**
 - **Context:** Supabase's built-in sender only mails team members (2/hour), and it locks template editing.
@@ -2054,8 +2147,7 @@ TypeScript + ESLint are the checks.
   sign-out work offline and clean up the push token automatically when back online.
 
 **When to add Google sign-in**
-- **What mattered:** Google Cloud setup on Android vs email-limit friction.
-- **Choice:** undecided ("later").
+- **Decided 2026-12-19:** built now. See "Google sign-in: native sheet on phones, redirect on web" in section 7.
 
 **Settings → help (Send feedback, Privacy policy)**
 - **Context:** the design has a "help" section, but there's nowhere for feedback to go and no privacy

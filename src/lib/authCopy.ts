@@ -18,6 +18,14 @@ export const checkErrorCopy = {
   unknown: 'Something went sideways. Try that code again?',
 } as const;
 
+// "Continue with Google" on Welcome. Cancelling and double taps say nothing, so they're not here.
+export const googleErrorCopy = {
+  noPlayServices: "This phone can't do Google sign-in. Try email instead?",
+  offline: "Can't reach den. right now. Check your connection?",
+  notSetUp: "Google sign-in isn't ready yet. Use email for now?",
+  unknown: 'Something went sideways with Google. Try again, or use email?',
+} as const;
+
 // Changing your email (src/app/change-email.tsx). Reuses the sign-in lines above where
 // they fit, and adds the ones only an email change can hit.
 export const changeEmailCopy = {

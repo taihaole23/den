@@ -316,11 +316,12 @@ Things that work well:
 - Notification settings: which pings reach you, per-roommate mute, Sleep time, quiet hours (section 12, step B4)
 - Tapping a ping opens that roommate's page; old pings are cleared when den. opens (section 12, step B5)
 - Only den.'s server can send pings: Expo asks for a secret token kept in Supabase (section 12, step B6)
+- **Real** Google sign-in on phones and in the browser (section 12, "Signing in with Google"). Needs the
+  Google Cloud + Supabase setup and a new build before it works for real
 
 **Not yet:**
 - Map step 6: phones
 - Plans (dinner night, movie night)
-- Google sign-in (the Google button still skips straight to Profile)
 - Building an installable Android app (EAS Build)
 
 ---
@@ -788,6 +789,34 @@ On **"you."**, tap **Change** next to your email. Two steps on one screen (`src/
 - **The email** uses Supabase's "Change email address" template: `supabase/email-templates/change-email.html`.
 - *Test it:* change to an address you can read, type a wrong code first, then the right one. Then sign out
   and back in with the **new** email.
+
+### Signing in with Google
+"Continue with Google" on Welcome now really signs you in. The screens only know one function,
+`signInWithGoogle()` in `src/lib/auth.ts`. Behind it there are two ways in, and the bundler picks the file:
+
+- **On a phone** (`src/lib/googleSignIn.ts`): Android's own "choose an account" sheet slides up. Google gives
+  den. an **ID token**, a signed note saying "this is so-and-so@gmail.com, and it's meant for den.".
+  Supabase checks the note and signs you in. You never leave the app.
+- **In the browser** (`src/lib/googleSignIn.web.ts`): the phone library doesn't work there, so the page goes
+  to Google and comes back to Welcome with a one-time code in the address. supabase-js swaps the code for a
+  session by itself (that's what `detectSessionInUrl` and `flowType: 'pkce'` in `src/lib/supabase.ts` are
+  for, on web only).
+
+Then it's the same as the email code: Welcome waits until the app knows where you're up to and sends you to
+Profile, Find your suite or Home.
+
+Small things that matter:
+- **Changing your mind isn't an error.** Close the account sheet (or press Cancel on Google's page) and you're
+  just back on Welcome. Real problems show a short red line under the buttons, like the email screen.
+- **The button shows "Signing in…"** with a spinner, and extra taps are ignored.
+- **Your name is pre-filled** on the Profile step with your Google first name. You can change it. Your Google
+  photo is never used.
+- **Signing out also signs out of Google** on the phone, so next time Google asks which account to use.
+- **Same Gmail as your email-code account?** You land in the same den. account, not a new one, because Google
+  proves the email is yours.
+- The Google *Web* client ID lives in `.env.local` as `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (and in EAS for
+  builds). It isn't a secret. The client *secret* only goes in the Supabase dashboard.
+- It's a new native library, so a new EAS build is needed before it works on a phone. Expo Go can't run it.
 
 ### Profile pictures: photo, emoji or initial
 Pick a **photo**, an **emoji**, or keep your **initial**. A photo beats an emoji, and an emoji beats your initial.

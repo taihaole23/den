@@ -1,4 +1,4 @@
-// Sign-in with a one-time email code (Supabase "email OTP").
+// Sign-in: a one-time email code (Supabase "email OTP"), or Google (further down).
 //
 //   1. sendCode(email)        → Supabase emails a 6-digit code (and makes the account
 //                                the first time it sees that email).
@@ -10,6 +10,7 @@
 
 import { isAuthApiError, isAuthRetryableFetchError, isAuthSessionMissingError } from '@supabase/supabase-js';
 
+import { startGoogleSignIn } from './googleSignIn';
 import { supabase } from './supabase';
 
 // How many digits our codes have. This is a per-project Supabase setting
@@ -141,6 +142,60 @@ export async function confirmEmailChange(newEmail: string, code: string): Promis
   });
   if (!error) return { ok: true };
   return readCheckError(error, 'confirmEmailChange');
+}
+
+// ─── Google sign-in (Welcome → "Continue with Google") ───
+//
+// One function for every screen. Which way it goes depends on where den. is running, and
+// the bundler picks the right file by itself (like DenMap.tsx / DenMap.web.tsx):
+//
+//   phone (googleSignIn.ts)     → Android's own "choose an account" sheet hands us a Google
+//                                  ID token, and Supabase's signInWithIdToken swaps it for a
+//                                  den. session. You never leave the app.
+//   web   (googleSignIn.web.ts) → Supabase's redirect sign-in: the page goes to Google, then
+//                                  comes back to where you started, signed in.
+//
+// Same Gmail as an existing email-code account? Supabase links them into ONE account, because
+// Google vouches that the email is verified. See "Google sign-in" in docs/TECH-NOTES.md.
+
+export type GoogleProblem =
+  | 'cancelled' // closed the account picker / pressed back on Google's page: not an error
+  | 'busy' // a sign-in is already open (double tap): just ignore it
+  | 'noPlayServices' // the phone has no (or too old) Google Play services
+  | 'offline'
+  | 'notSetUp' // client ID missing, or Google Cloud doesn't recognise this app (DEVELOPER_ERROR)
+  | 'unknown';
+
+export type GoogleResult =
+  | { ok: true; via: 'here'; firstName: string | null } // signed in, still on this screen (phone)
+  | { ok: true; via: 'redirect' } // web: the page is off to Google and will come back signed in
+  | { ok: false; reason: GoogleProblem };
+
+export { finishGoogleRedirect, signOutOfGoogle } from './googleSignIn';
+
+// The first name Google gave us on this phone, kept just long enough for the Profile step
+// to offer it. (Web gets it from the account instead: see suggestedFirstName.)
+let googleFirstName: string | null = null;
+
+export async function signInWithGoogle(): Promise<GoogleResult> {
+  const result = await startGoogleSignIn();
+  if (result.ok && result.via === 'here') googleFirstName = result.firstName;
+  return result;
+}
+
+// A name to start the Profile step with: Google's first name, if you signed in with Google.
+// Only the name: den. never copies your Google photo. (Supabase does keep the photo's link in
+// your login's details, like it does for every Google sign-in; den. just doesn't use it.)
+export async function suggestedFirstName(): Promise<string | null> {
+  if (googleFirstName) return googleFirstName;
+  // Web (or the app restarted): read it from the account. Google's sign-in gives Supabase
+  // `given_name` on some paths and only the full `name` on others, so we try both.
+  const { data } = await supabase.auth.getSession();
+  const meta = data.session?.user.user_metadata ?? {};
+  const given = typeof meta.given_name === 'string' ? meta.given_name : null;
+  const full = typeof meta.full_name === 'string' ? meta.full_name : typeof meta.name === 'string' ? meta.name : null;
+  const first = (given ?? full?.split(/\s+/)[0] ?? '').trim();
+  return first || null;
 }
 
 // Rough "does this look like an email?" check, just to light up the button.

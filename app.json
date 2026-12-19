@@ -71,7 +71,8 @@
           "defaultChannel": "status"
         }
       ],
-      "expo-localization"
+      "expo-localization",
+      "@react-native-google-signin/google-signin"
     ],
     "extra": {
       "router": {

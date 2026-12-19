@@ -780,7 +780,7 @@ begin
         --     function's lookup only ever answers about two people in the same suite.
         (445, 'admin', 'is_quiet_now: nobody can call it directly (anon, signed-in, sender)', 'count:3', $q$select count(*) from (values ('anon'), ('authenticated'), ('service_role')) r(role) where not has_function_privilege(r.role, 'private.is_quiet_now(uuid)', 'execute')$q$),
         (446, 'admin', 'Gus moves back into Suite D (setup)',     'ok',      $q$insert into public.suite_members (suite_id, user_id, role) values ({suite_d}, {gus}, 'member')$q$),
-        (447, 'admin', '...with a phone (setup)',                 'ok',      $q$insert into public.push_tokens (token, user_id) values ('ExponentPushToken[test-gus-1]', {gus})$q$),
+        (447, 'admin', '...his phone from 339 is still saved (leaving keeps phones)', 'count:1', $q$select count(*) from public.push_tokens where token = 'ExponentPushToken[test-gus-1]' and user_id = {gus}$q$),
         (448, 'admin', 'Gus, no status and no settings row: not quiet', 'count:1', $q$select count(*) from (select private.is_quiet_now({gus}) as q) x where not x.q$q$),
         (449, 'admin', 'Gus goes to sleep, no end time (setup)',  'ok',      $q$insert into public.statuses (user_id, status) values ({gus}, 'sleeping') on conflict (user_id) do update set status = 'sleeping', ends_at = null$q$),
         (450, 'admin', '...quiet (Sleep time is on by default)',  'count:1', $q$select count(*) from (select private.is_quiet_now({gus}) as q) x where x.q$q$),

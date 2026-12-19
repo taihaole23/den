@@ -11,13 +11,15 @@
 //     so no screen ever has to guess "signed in or not?".
 //
 // Clean-up: whenever the session ends (signing out, or Supabase finding it expired or
-// revoked), we wipe everything den. saved on this device (deviceCache.ts). Listening here,
-// not in the button, means it happens however the session ended.
+// revoked), we wipe everything den. saved on this device (deviceCache.ts), and let go of the
+// Google account on a phone, so the next Google sign-in asks "which account?" again.
+// Listening here, not in the button, means it happens however the session ended.
 
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 
+import { signOutOfGoogle } from '../lib/auth';
 import { clearDeviceCache } from '../lib/deviceCache';
 import { forgetPhotoLinks } from '../lib/photoLinks';
 import { forgetAllMyPushTokens, forgetThisPhonesPushToken, savePushToken } from '../lib/push';
@@ -95,6 +97,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (ended) {
         clearDeviceCache(); // not awaited: it doesn't need to hold anything up
         forgetPhotoLinks(); // photo links made for the last person's suite
+        signOutOfGoogle(); // phone only, never throws (src/lib/googleSignIn.ts)
       }
     });
     return () => data.subscription.unsubscribe();

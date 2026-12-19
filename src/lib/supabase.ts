@@ -28,7 +28,15 @@ export const supabase = createClient(url, key, {
     storage: AsyncStorage,
     autoRefreshToken: true, // quietly swap the short-lived login token for a fresh one
     persistSession: true, // remember the session between app launches
-    detectSessionInUrl: false, // that's for web-link logins; we use email codes
+    // Web only: after "Continue with Google" the page comes back from Google with a one-time
+    // `?code=` in the address, and supabase-js swaps it for a session as it starts up
+    // (src/lib/googleSignIn.web.ts). Phones have no address bar and sign in to Google another
+    // way (an ID token), so for them both settings stay exactly as before.
+    detectSessionInUrl: Platform.OS === 'web',
+    // PKCE: the address only ever carries a one-time code (valid 5 minutes, usable once, and only
+    // by THIS browser, which holds the matching secret). The older "implicit" flow put the actual
+    // login tokens in the address, where history and extensions can see them.
+    flowType: Platform.OS === 'web' ? 'pkce' : 'implicit',
   },
   // Every request goes through this. Normally it's plain fetch; in development, the
   // "Pretend I'm offline" switch in Settings can make it fail (src/lib/devNetwork.ts).
