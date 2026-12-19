@@ -28,7 +28,8 @@ Tick things off as you go (`- [x]`).
 - [ ] Push notifications, the rest (plan: docs/TECH-NOTES.md section 8)
   - [ ] B5: tap a ping → opens that roommate's page (also when the app was closed; roommate left; signed out)
         Built + browser-tested 2026-12-18; phone test still to do. Also clears old pings when den. opens.
-  - [ ] B6: Enhanced Security for Push on (Expo access token only in Supabase secrets)
+  - [x] B6: Enhanced Security for Push on (Expo access token only in Supabase secrets). Tested 2026-12-18:
+        real pings still arrive, a send without the token is refused.
   - [ ] B7: red-team the push system; also revoke the unused server grants on `ping_queue` from `0018`
 - [ ] Get your real roommates using it for a week; note what annoys you
 - [ ] README with screenshots / GIF, tech stack, and a security section
@@ -78,6 +79,8 @@ Tick things off as you go (`- [x]`).
 - [ ] Decide whether deleting your account should ask for a fresh sign-in code first
 - [ ] Changing your email: turn "Secure email change" back on (both addresses confirm), or ask for a code to the current email first
 - [ ] SPF / DMARC for the main ericzhong.ca domain (Cloudflare's suggestion)
+- [ ] Consider (optional): move den. into a free Expo organization and send pings with a read-only robot
+      user's token instead of my personal one, so a leaked token could only send pings
 
 ## 📚 Learning (so you can explain every layer)
 - [ ] Catch-up walkthrough: folders, components, routing, shared state, one animation

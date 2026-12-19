@@ -315,6 +315,7 @@ Things that work well:
   haptics on/off, motion, sign out, developer tools (see section 12)
 - Notification settings: which pings reach you, per-roommate mute, Sleep time, quiet hours (section 12, step B4)
 - Tapping a ping opens that roommate's page; old pings are cleared when den. opens (section 12, step B5)
+- Only den.'s server can send pings: Expo asks for a secret token kept in Supabase (section 12, step B6)
 
 **Not yet:**
 - Map step 6: phones
@@ -1023,14 +1024,25 @@ Tap "Jordan's home." and den. opens on Jordan's page.
   time). No avatar flight: there's no row to fly from, so the page just fades in. Back goes to Home.
 - **Not in your suite** (they left, or the ping was for another account on this phone)? Home, with the toast
   "Can't open that one. They're not in your suite." Signed out? The tap is forgotten.
-- **Never trusted:** a ping's data could be faked (until step B6), so den. only opens someone it can already
-  find in your own suite.
+- **Never trusted:** den. only opens someone it can already find in your own suite, even though since step
+  B6 a fake ping is very hard to send.
 - **Once only:** Android remembers the last tapped ping even across reloads, so den. tells it to forget the
   tap as soon as it has it.
 - **A tidy shade:** whenever den. opens or comes back to the front, its old status pings are cleared from
   the notification shade. Home already shows everyone's live status.
 - *Test it in the browser:* Settings → developer → **Pretend a ping was tapped** (or **…from someone not in
   the suite**). Both fire 3 s later, so you can open the status sheet or switch tabs first.
+
+### Push notifications, step B6: only den. can send pings
+- **Before:** a phone's push token was like an address on an envelope: anyone who had it could mail that
+  phone a ping that looked like it came from den.
+- **Now:** Expo's "Enhanced Security for Push" is on, so Expo also asks for a secret password (our Expo
+  access token) with every send. Without it: refused (`UNAUTHORIZED`).
+- **Where the password lives:** only in Supabase → Edge Functions → Secrets, as `EXPO_ACCESS_TOKEN`. The
+  `send-pings` function reads it from there and sends it along. It's not in the app or in git.
+- **No code changed:** `send-pings` was written in B3b to send the password whenever that secret exists.
+- **`scripts/push-test.ps1`** now only works if you first put the token in that PowerShell window
+  (`$env:EXPO_ACCESS_TOKEN = "…"`). Close the window afterwards to forget it.
 
 ---
 

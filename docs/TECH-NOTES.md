@@ -1905,8 +1905,9 @@ TypeScript + ESLint are the checks.
     saved sign-in, no network), and the tabs drop any waiting tap when they redirect to onboarding. **Why
     both:** den. may already be open on the sign-in screens, where the tabs aren't mounted.
   - **Never trusted:** the data is checked for shape (`type === 'status'`, a UUID) and the opener only opens
-    someone found in `useSuite().members`. Until B6 anyone with a phone's push token could send it a ping;
-    the worst a fake can do is open a roommate's page you could open anyway.
+    someone found in `useSuite().members`. Before B6 anyone with a phone's push token could send it a ping;
+    the worst a fake can do is open a roommate's page you could open anyway. (Still checked after B6: the
+    check costs nothing and doesn't depend on Expo's setting staying on.)
   - **Once only:** `clearLastNotificationResponse()` right after reading a tap (checked in the installed
     58.1.11 types; the `…Async` version is deprecated). **Why:** `getLastNotificationResponse()` keeps
     returning the last tap across JS reloads (e.g. an EAS Update), which would reopen the page every time.
@@ -1921,6 +1922,28 @@ TypeScript + ESLint are the checks.
     Jordan's page (Home tab lit); Back → Home; status sheet open → closed, then Jordan's page; Map tab +
     stranger → Home + toast; already on Jordan's page → stays, one Back reaches Home. **Not yet tested on
     the phone:** real taps (app open, in background, fully closed), the shade clearing, signed-out tap.
+- **Step B6 (2026-12-18): Enhanced Security for Push is ON.** No code: `send-pings` already sent the
+  `EXPO_ACCESS_TOKEN` secret as `Authorization: Bearer …` whenever it exists (B3b).
+  - **What it stops:** before, anyone holding a phone's push token (`ExponentPushToken[…]`) could send that
+    phone a ping that looks like den.'s. Now Expo refuses any send without our access token.
+  - **Order (why it matters):** 1) Expo access token made on expo.dev (Account settings → Access tokens,
+    named `den-dev send-pings`); 2) pasted by the user straight into Supabase → Edge Functions → Secrets as
+    `EXPO_ACCESS_TOKEN` (dashboard, not `supabase secrets set`, so it isn't left in PowerShell history; never
+    in chat, git or the app); 3) a real ping checked; 4) only then the switch flipped. The other way round,
+    every ping fails until the secret exists.
+  - **No redeploy was needed:** the new secret was picked up by the already-deployed function (a real ping
+    arrived with the switch on, which only works if the token is sent).
+  - **Tested 2026-12-18:** real status change → ping arrives (switch on) ✔; `scripts/push-test.ps1` with no
+    token set → Expo `401 UNAUTHORIZED` "Insufficient permissions to send push notifications to
+    @taihaole/den." and no ping ✔.
+  - **Tradeoff ⚠️ (accepted for now): it's a personal access token.** Expo tokens have no scopes: whoever
+    holds it can act as the whole Expo account (builds, credentials), not just send pings. **Options:**
+    keep it (it only lives in Supabase secrets, and anyone who can read those already owns the database), or
+    move the project into a (free) Expo organization and use a **robot user** with a read-only role, so a
+    leak could only send pings. **Choice:** keep it; *consider* the robot user before public release (not a
+    requirement). Exact transfer steps not checked yet.
+  - **Side effect:** `scripts/push-test.ps1` now needs `$env:EXPO_ACCESS_TOKEN` set in that window to send
+    anything. The B5 "never trusted" check stays anyway.
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
   token first (since B1), so offline it's blocked with "Can't reach den. right now. Still signed in."
   (only on a phone that saved a token). **Revisit:** let

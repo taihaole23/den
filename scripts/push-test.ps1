@@ -3,7 +3,7 @@
 
   Run it yourself, from the repo root, in PowerShell:
 
-    $env:EXPO_ACCESS_TOKEN = "<paste your Expo access token>"   # optional until Enhanced Security is on
+    $env:EXPO_ACCESS_TOKEN = "<paste your Expo access token>"   # required: Enhanced Security is on (B6)
     .\scripts\push-test.ps1 -To "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]"
     .\scripts\push-test.ps1 -To "ExponentPushToken[...]" -Image "https://picsum.photos/600/300"
     Remove-Item Env:EXPO_ACCESS_TOKEN                            # forget it when you're done
@@ -16,8 +16,9 @@
   printed. Setting it with $env: lasts only for this PowerShell window.
 
   Request format checked against Expo's "Send notifications with the Expo Push Service" page:
-  POST https://exp.host/--/api/v2/push/send, JSON body, "Authorization: Bearer <token>" only
-  needed once Enhanced Security for Push is turned on. channelId must be a channel that already
+  POST https://exp.host/--/api/v2/push/send, JSON body, "Authorization: Bearer <token>" (needed
+  since step B6 turned on Enhanced Security for Push; without it Expo answers 401 UNAUTHORIZED,
+  which is also a quick way to check the switch is still on). channelId must be a channel that already
   exists on the phone ("status", made by src/lib/push.ts), or Android won't show the ping.
 
   Keep this file plain ASCII: Windows PowerShell 5.1 reads files without a BOM as ANSI.
