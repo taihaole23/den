@@ -6,11 +6,14 @@
 // The toast for "your status didn't save" lives here, above the island, because by the
 // time a save fails the status sheet has closed and you could be on any tab.
 
+import { useEffect } from 'react';
 import { Redirect } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
 
 import { IslandTabBar, useIslandClearance } from '../../components/IslandTabBar';
+import { PingTapOpener } from '../../components/PingTapOpener';
 import { Toast } from '../../components/Toast';
+import { dropPingTap } from '../../lib/push';
 import { useMyStatus } from '../../state/MyStatus';
 import { useStartRoute } from '../../state/startRoute';
 import { colors, space } from '../../theme';
@@ -19,6 +22,11 @@ export default function TabsLayout() {
   const start = useStartRoute();
   const { statusToast, hideStatusToast } = useMyStatus();
   const islandClearance = useIslandClearance();
+  const sentAway = !start.loading && start.href !== '/';
+  // Signed out or not set up: forget any tapped ping, so it never opens a page after you sign in.
+  useEffect(() => {
+    if (sentAway) dropPingTap();
+  }, [sentAway]);
   if (start.loading) return null; // still checking: a blank moment beats a flash of the wrong screen
   if (start.href !== '/') return <Redirect href={start.href} />;
 
@@ -44,6 +52,8 @@ export default function TabsLayout() {
 
       {/* Sits just above the island, on whichever tab you're on. */}
       <Toast toast={statusToast} bottom={islandClearance + space.sm} onDismiss={hideStatusToast} />
+      {/* Tapped a ping? Opens that roommate's page (src/lib/push.ts remembers the tap). */}
+      <PingTapOpener />
     </>
   );
 }

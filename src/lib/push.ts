@@ -1,7 +1,8 @@
 // Push notifications, on the phone's side.
 //
 //   - startPush(): called once when den. opens (src/app/_layout.tsx). Makes the Android
-//     notification channel, says "show pings even while den. is open", and listens for taps.
+//     notification channel, says "show pings even while den. is open", listens for taps
+//     (remembered as the "waiting tap" for PingTapOpener), and clears old pings from the shade.
 //   - getExpoPushToken({ ask }): gets this phone's push address ("ExponentPushToken[…]"),
 //     asking permission first only if `ask` is true.
 //   - checkPushPermission() / askPushPermission(): for the "know who's home." card on Home
@@ -13,9 +14,10 @@
 //     signed-out phone stops getting pings.
 //
 // Checked against the expo-notifications SDK 58 docs and its installed types (58.1.11).
-// Push only exists on the phone, so on web every function here does nothing.
+// Push only exists on the phone, so on web every function here does nothing (except the dev-only
+// pretendPingTap, so tapping a ping can be tried in the browser).
 
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
@@ -44,9 +46,88 @@ async function ensureChannels() {
   });
 }
 
-// Print what a tapped notification carried. Part B will open that roommate's page instead.
-function logTap(response: Notifications.NotificationResponse) {
-  console.log('[push] tapped, data:', response.notification.request.content.data);
+// ─── tapping a ping (step B5) ─────────────────────────────────────────────────
+//
+// A tap is only *remembered* here, as the "waiting tap". It's opened by PingTapOpener
+// (src/components/PingTapOpener.tsx), which lives inside the tabs, so it only runs once you're
+// signed in, set up, and your roommates have loaded. A tap that opens den. from fully closed
+// arrives long before any of that, which is why it waits here instead of moving screens itself.
+//
+// Never trust what a ping says: until B6, anyone who has this phone's push address could send it
+// one. So only the shape is checked here, and the opener only ever opens someone it can already
+// find in your own suite.
+
+export type PingTap = { userId: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+let waitingTap: PingTap | null = null;
+const tapListeners = new Set<() => void>();
+
+function setWaitingTap(tap: PingTap | null) {
+  waitingTap = tap;
+  tapListeners.forEach((listener) => listener());
+}
+
+// For useSyncExternalStore in PingTapOpener: "tell me when the waiting tap changes".
+export function subscribeToPingTaps(listener: () => void) {
+  tapListeners.add(listener);
+  return () => {
+    tapListeners.delete(listener);
+  };
+}
+export const getWaitingPingTap = () => waitingTap;
+
+// Called once the tap has been dealt with (opened, or not possible). Also by the tabs when
+// you're signed out, so a tap never opens a page after you sign in later.
+export function dropPingTap() {
+  if (waitingTap) setWaitingTap(null);
+}
+
+// Development only (Settings → developer): act as if a ping about `userId` had just been tapped,
+// `afterMs` from now, so you have time to open a sheet or switch tabs first. Works on web too.
+export function pretendPingTap(userId: string, afterMs: number) {
+  if (!__DEV__) return;
+  setTimeout(() => setWaitingTap({ userId }), afterMs);
+}
+
+function onTap(response: Notifications.NotificationResponse) {
+  // Android also remembers the last tap across reloads (e.g. after an over-the-air update), and
+  // would hand it over again. Forget it now that we have it, so it's only ever opened once.
+  Notifications.clearLastNotificationResponse();
+  // Only a plain tap on the ping itself (no action buttons exist yet, but they'd come through here too).
+  if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+
+  const data = response.notification.request.content.data;
+  if (__DEV__) console.log('[push] tapped, data:', data);
+  if (data?.type !== 'status' || typeof data.userId !== 'string' || !UUID.test(data.userId)) return;
+  const tap = { userId: data.userId };
+  // Signed out (e.g. den. was open on the sign-in screens)? Ignore it, so it doesn't open a page
+  // later, right after you sign in. getSession() reads the phone's saved sign-in; no internet needed.
+  supabase.auth
+    .getSession()
+    .then(({ data: { session } }) => {
+      if (session) setWaitingTap(tap);
+    })
+    .catch(() => {});
+}
+
+// ─── tidying the shade ────────────────────────────────────────────────────────
+
+// Each time den. opens or comes back to the front: clear its status pings from the notification
+// shade. Home shows everyone's live status, so "Jordan's home." from 3 hours ago is just stale.
+// Only status pings: a future "nudge" (its own channel) should stay until it's seen.
+async function clearOldPings() {
+  try {
+    const shown = await Notifications.getPresentedNotificationsAsync();
+    await Promise.all(
+      shown
+        .filter((n) => n.request.content.data?.type === 'status')
+        .map((n) => Notifications.dismissNotificationAsync(n.request.identifier))
+    );
+  } catch (e) {
+    if (__DEV__) console.warn('[push] could not clear old pings', e);
+  }
 }
 
 let started = false;
@@ -74,9 +155,15 @@ export function startPush() {
   // A tap that opened den. from fully closed may happen before this listener exists, so
   // check for it once as well.
   const coldStartTap = Notifications.getLastNotificationResponse();
-  if (coldStartTap) logTap(coldStartTap);
+  if (coldStartTap) onTap(coldStartTap);
   // Lives as long as the app, so it's never removed.
-  Notifications.addNotificationResponseReceivedListener(logTap);
+  Notifications.addNotificationResponseReceivedListener(onTap);
+
+  // Tidy the shade now, and every time den. comes back to the front (also lives as long as the app).
+  clearOldPings();
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') clearOldPings();
+  });
 }
 
 export type PushTokenResult =

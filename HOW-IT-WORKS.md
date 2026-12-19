@@ -314,6 +314,7 @@ Things that work well:
 - Settings rebuilt to the design: profile card, suite name (owner renames), roommates, invite, leave,
   haptics on/off, motion, sign out, developer tools (see section 12)
 - Notification settings: which pings reach you, per-roommate mute, Sleep time, quiet hours (section 12, step B4)
+- Tapping a ping opens that roommate's page; old pings are cleared when den. opens (section 12, step B5)
 
 **Not yet:**
 - Map step 6: phones
@@ -1012,6 +1013,24 @@ Settings → **Notifications** lets each person choose which pings reach them. T
 - **Saving:** a switch flips at once and saves in the background (`src/state/NotificationPrefs.tsx`). If it
   can't save (no signal), it flips back, buzzes, and a toast says so. Times save once you stop tapping.
 - *Test it:* run `0021` and `0022`, then `rls_check.sql` (318–418 PASS). Phone test plan: docs/TECH-NOTES.md, step B4.
+
+### Push notifications, step B5: tapping a ping
+Tap "Jordan's home." and den. opens on Jordan's page.
+- **Two halves.** `src/lib/push.ts` only *remembers* the tap (the "waiting tap"). `src/components/PingTapOpener.tsx`,
+  which lives inside the tabs, opens the page once you're signed in and your roommates have loaded. A tap
+  that starts den. from fully closed arrives long before that, so it has to wait somewhere.
+- **What you see:** their page (switching to the Home tab, closing any open sheet first, one layer at a
+  time). No avatar flight: there's no row to fly from, so the page just fades in. Back goes to Home.
+- **Not in your suite** (they left, or the ping was for another account on this phone)? Home, with the toast
+  "Can't open that one. They're not in your suite." Signed out? The tap is forgotten.
+- **Never trusted:** a ping's data could be faked (until step B6), so den. only opens someone it can already
+  find in your own suite.
+- **Once only:** Android remembers the last tapped ping even across reloads, so den. tells it to forget the
+  tap as soon as it has it.
+- **A tidy shade:** whenever den. opens or comes back to the front, its old status pings are cleared from
+  the notification shade. Home already shows everyone's live status.
+- *Test it in the browser:* Settings → developer → **Pretend a ping was tapped** (or **…from someone not in
+  the suite**). Both fire 3 s later, so you can open the status sheet or switch tabs first.
 
 ---
 

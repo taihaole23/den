@@ -38,6 +38,7 @@ import { Toggle } from '../../components/Toggle';
 import { setFakeOffline, useFakeOffline } from '../../lib/devNetwork';
 import * as Haptics from '../../lib/haptics';
 import { resetPingsCard } from '../../lib/pingsCardSnooze';
+import { pretendPingTap } from '../../lib/push';
 import { setHapticsEnabled, useHapticsEnabled } from '../../lib/haptics';
 import type { Member } from '../../lib/members';
 import { notificationsCopy } from '../../lib/notificationCopy';
@@ -326,10 +327,49 @@ function DeveloperSection({ onRestartOnboarding }: { onRestartOnboarding: () => 
         />
         {/* Forgets every "Not now" on the pings card (src/lib/pingsCardSnooze.ts). Phone only. */}
         {Platform.OS !== 'web' && <ResetPingsCardRow />}
+        {/* Act as if a ping was tapped (src/components/PingTapOpener.tsx). Works on web too. */}
+        <PretendPingTapRows />
         {/* Replace (not push): onboarding takes over the whole app, like it will for a new user. */}
         <Row title="Restart onboarding" subtitle="See the welcome screens again" onPress={onRestartOnboarding} />
       </Group>
     </View>
+  );
+}
+
+// Fires 3 s later, so there's time to open the status sheet or switch tabs first.
+// "Someone not in the suite" uses a made-up id, so it shows the "Can't open that one" toast.
+const PRETEND_DELAY = 3000;
+const NOBODY = '00000000-0000-4000-8000-000000000000';
+
+function PretendPingTapRows() {
+  const { userId } = useSession();
+  const { members } = useSuite();
+  const roommate = members?.find((m) => m.id !== userId);
+  const [fired, setFired] = useState<'roommate' | 'nobody' | null>(null);
+  const pretend = (which: 'roommate' | 'nobody', id: string) => {
+    pretendPingTap(id, PRETEND_DELAY);
+    setFired(which);
+  };
+  return (
+    <>
+      <Row
+        title="Pretend a ping was tapped"
+        subtitle={
+          !roommate
+            ? 'Needs a roommate in the suite'
+            : fired === 'roommate'
+              ? `Opening ${roommate.name}'s page in 3 s…`
+              : `Opens ${roommate.name}'s page, 3 s from now`
+        }
+        onPress={roommate ? () => pretend('roommate', roommate.id) : undefined}
+        chevron={!!roommate}
+      />
+      <Row
+        title="…from someone not in the suite"
+        subtitle={fired === 'nobody' ? 'Home + toast in 3 s…' : 'Home + toast, 3 s from now'}
+        onPress={() => pretend('nobody', NOBODY)}
+      />
+    </>
   );
 }
 

@@ -27,6 +27,7 @@ Tick things off as you go (`- [x]`).
 ## 🔜 Next (in order)
 - [ ] Push notifications, the rest (plan: docs/TECH-NOTES.md section 8)
   - [ ] B5: tap a ping → opens that roommate's page (also when the app was closed; roommate left; signed out)
+        Built + browser-tested 2026-12-18; phone test still to do. Also clears old pings when den. opens.
   - [ ] B6: Enhanced Security for Push on (Expo access token only in Supabase secrets)
   - [ ] B7: red-team the push system; also revoke the unused server grants on `ping_queue` from `0018`
 - [ ] Get your real roommates using it for a week; note what annoys you

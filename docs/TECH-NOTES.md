@@ -1463,7 +1463,8 @@ TypeScript + ESLint are the checks.
       (+ `shouldPlaySound`, `shouldSetBadge`); the old `shouldShowAlert` is deprecated. All on, badge off,
       so a ping shows even while den. is open. On Android the channel's importance still decides whether
       it pops up (DEFAULT = no pop-up).
-    - **Taps:** `addNotificationResponseReceivedListener` logs `response.notification.request.content.data`.
+    - **Taps:** `addNotificationResponseReceivedListener` logs `response.notification.request.content.data`
+      (replaced in B5: taps now open the roommate's page).
       `getLastNotificationResponse()` (the non-deprecated, non-async one) also catches a tap that opened
       den. from fully closed, which can happen before the listener exists. Part B swaps the log for "open
       that roommate's page".
@@ -1883,6 +1884,43 @@ TypeScript + ESLint are the checks.
   - **Tests:** 239, 244 (10 s) and 306 (`'5 seconds'`) updated; 407–418 new. Also run on PGlite with a
     stand-in `cron.job` (row 10/5, job re-timed to 5 s then 7 s, debounce 10 s then 20 s, junk refused,
     app can't read it).
+- **Step B5 (2026-12-18): tap a ping → that roommate's page.** Phone-side only: every ping already carried
+  `data: { type: 'status', userId }` (B3b), so no SQL, no redeploy, no build.
+  - **Two halves:** `push.ts` keeps the tap as a "waiting tap" (a tiny store read with
+    `useSyncExternalStore`); `PingTapOpener.tsx`, mounted inside the tabs, acts on it. **Why not navigate in
+    the tap listener:** a cold-start tap arrives before the session, profile and suite have loaded, and
+    navigating then would race the tabs' "are you set up?" redirect. Inside the tabs, the gate has already
+    passed.
+  - **Getting there:** already on that page → nothing. On a tab → `router.push('/roommate/[id]')` (switches to
+    Home's stack). Something on top (a root `transparentModal` like `/status`, or another roommate's page) →
+    `router.dismissAll()` and try again when `usePathname()` changes, at most 3 closes. **Why one layer per
+    step:** `canDismiss()` isn't guaranteed to see the new state until the next render, so chaining calls in
+    one go could act on stale state.
+  - **Not in your suite → Home + toast "Can't open that one. They're not in your suite."** (your wording, so it's
+    true both when they left and when the ping was for another account on this phone). **Options considered:**
+    tell the two apart by adding the recipient to each ping (migration + redeploy), or a phone-side guess from
+    sign-in times. **Choice:** neither, your call, the one honest message instead. About yourself → Home,
+    quietly. Can't load roommates at all (offline, nothing saved) → stays put, quietly.
+  - **Signed out:** the tap is ignored if `supabase.auth.getSession()` finds no session (it reads the phone's
+    saved sign-in, no network), and the tabs drop any waiting tap when they redirect to onboarding. **Why
+    both:** den. may already be open on the sign-in screens, where the tabs aren't mounted.
+  - **Never trusted:** the data is checked for shape (`type === 'status'`, a UUID) and the opener only opens
+    someone found in `useSuite().members`. Until B6 anyone with a phone's push token could send it a ping;
+    the worst a fake can do is open a roommate's page you could open anyway.
+  - **Once only:** `clearLastNotificationResponse()` right after reading a tap (checked in the installed
+    58.1.11 types; the `…Async` version is deprecated). **Why:** `getLastNotificationResponse()` keeps
+    returning the last tap across JS reloads (e.g. an EAS Update), which would reopen the page every time.
+  - **Clear old pings on open (your choice):** on launch and on every `AppState` → `active`,
+    `getPresentedNotificationsAsync()` → `dismissNotificationAsync()` for each one whose data says
+    `type: 'status'`. **Why only status pings:** a future nudge (own channel) should stay until seen.
+    Pings that arrive *while* den. is open still show in the shade (B3b's handler) until the next open.
+  - **Only a plain tap:** `actionIdentifier === DEFAULT_ACTION_IDENTIFIER`. No action buttons exist yet.
+  - **Dev rows:** Settings → developer → "Pretend a ping was tapped" / "…from someone not in the suite"
+    (`pretendPingTap`, 3 s delay, works on web, `__DEV__` only).
+  - **Tested 2026-12-18 in the browser** (fake signed-in session, all requests answered locally): Settings →
+    Jordan's page (Home tab lit); Back → Home; status sheet open → closed, then Jordan's page; Map tab +
+    stranger → Home + toast; already on Jordan's page → stays, one Back reaches Home. **Not yet tested on
+    the phone:** real taps (app open, in background, fully closed), the shade clearing, signed-out tap.
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
   token first (since B1), so offline it's blocked with "Can't reach den. right now. Still signed in."
   (only on a phone that saved a token). **Revisit:** let
