@@ -523,7 +523,7 @@ Decisions and reasons: section 8, "Step B4".
 | `suite_removals` | removed person | `user_id`, `suite_id` (no foreign key, so the note outlives the suite), `suite_name`, `removed_at` |
 | `locations` | person | `lat`, `lng` (both or neither), `updated_at` (latest only) |
 | `push_tokens` | phone | `token` (primary key, Expo format), `user_id`, `created_at`, `updated_at` (0017; no grants, only 3 functions) |
-| `ping_queue` | person | `status` + `ends_at` (waiting to be announced), `send_after` (null = nothing waiting), `sent_status` + `sent_ends_at` (last actually pinged), `updated_at` (0018; app: no grants; `service_role`: read + mark sent, though `send-pings` only uses 0019's `claim_due_pings`) |
+| `ping_queue` | person | `status` + `ends_at` (waiting to be announced), `send_after` (null = nothing waiting), `sent_status` + `sent_ends_at` (last actually pinged), `updated_at` (0018; app: no grants; `service_role`: none since 0023, it only gets in through 0019's `claim_due_pings`) |
 | `notification_prefs` | person who changed a setting | `pings_on`, `ping_home` … `ping_hang`, `sleep_time`, `quiet_on`, `quiet_from` / `quiet_until` (`time`, from ≠ until), `quiet_nights` (`smallint[]`, 0 = Sunday), `time_zone` (IANA name Postgres knows) (0021; only my own row: read, insert, update; no row = defaults) |
 | `ping_mutes` | (muter, muted) pair | `user_id` (who muted), `muted_id`, `created_at` (0021; only the muter can read / add / delete; only suitemates; cleared when either leaves) |
 | `private.join_attempts` | wrong code guess | `user_id`, `attempted_at` (unreachable from the app) |
@@ -556,6 +556,7 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0020 | Sending, part 2: `pg_cron` + `pg_net` on, `send_pings_secret` made in Vault (needs `project_url` added first), `private.kick_send_pings()`, cron jobs `send-pings` (30 s) and `send-pings-history-cleanup` (daily). |
 | 0021 | Notification settings: `notification_prefs` + `ping_mutes` (own rows only), `private.is_time_zone()`, `private.in_quiet_hours()`, trigger `suite_members_forget_mutes`, and `claim_due_pings` replaced (same shape) to respect everyone's settings. |
 | 0022 | Faster pings: one-row `private.ping_timing` (debounce 10 s, cron tick 5 s; was 30 / 30), trigger `ping_timing_reschedule` re-times the `send-pings` job via `cron.alter_job`, `queue_status_ping` reads its wait from the table. |
+| 0023 | Push red-team clean-up (B7): takes back 0018's unused `service_role` rights on `ping_queue`. The sender now only gets in through `claim_due_pings`. |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -633,10 +634,11 @@ treat it as public) and their own normal account. They have no secret key.
 | Secrets | Only the URL + publishable key are in the app (`.env.local`, git-ignored). The secret key never leaves the dashboard. `.gitignore` covers every `.env*`. |
 | Device copies | Tagged with the account id, and wiped on sign-out. |
 | Who muted you | `ping_mutes` rules only ever look at `user_id = me` (the muter). The muted person can't read, delete, change or recreate the row, and recreating it says "not allowed", never "already exists" (tests 355–367; checked on real Postgres that RLS answers before the unique key). Not shared with Realtime. Cleared when either person leaves. |
+| Push pings | Tokens unreadable by anyone (app or sender); only the sender's two functions reach them. Pings only from your own status change, only to your own suite, worked out in the database at send time. Expo refuses sends without our access token (B6). Full review: `docs/push-security-review.md` (B7). |
 | My notification settings | Only my own row, read and write. Junk refused by check rules (made-up time zones, night 7, from = until) (0021, tests 340–354). |
 
 ### The test scripts
-- **`supabase/tests/rls_check.sql`** (406 numbered tests): paste it into the SQL Editor. It plays fake users
+- **`supabase/tests/rls_check.sql`** (419 numbered tests): paste it into the SQL Editor. It plays fake users
   (Alice, Bob, Carol, Casey, Dana; Erin, Finn and Gus since B4) by setting `role` and `request.jwt.claims`, tries every attack, and prints
   PASS/FAIL. It all runs inside a function that **rolls itself back**, so nothing is saved. New features add
   tests *first*, so you see them FAIL, then PASS after the migration.
@@ -1601,7 +1603,8 @@ TypeScript + ESLint are the checks.
     would re-register fine (`getExpoPushTokenAsync` fetches a fresh address), but that's not enough.
   - **What covers this gap instead:** the next sign-in on that phone moves the token to the new person
     (`save_push_token`), and B3's sender will delete tokens Expo reports as `DeviceNotRegistered` and skip
-    people who aren't in a suite. ⚠️ Revisit if it shows up in B7.
+    people who aren't in a suite. ✔ Closed in B7: pings only go to rows in `push_tokens`, so once the row is
+    forgotten, Expo re-registering the phone changes nothing (`docs/push-security-review.md` #7).
 - **Step B3a (2026-12-10): the ping queue. Nothing sends yet** (B3b = cron + `send-pings`).
   - **Migration `0018_ping_queue.sql`:** `statuses.let_suite_know` (default true; the app may write it),
     table `ping_queue` (one row per person, `on delete cascade` from `profiles`), trigger
@@ -1721,7 +1724,7 @@ TypeScript + ESLint are the checks.
     their code, Expo errors only theirs.
   - **Grants:** the sender calls the two 0019 functions (`service_role` only, `security definer`), so it
     still has **no** grants on `push_tokens`. 0018's direct `select` / `update` on `ping_queue` for
-    `service_role` is now unused; left in place for now. ⚠️ Revoke it in B7.
+    `service_role` is now unused; left in place for now. ✔ Revoked in B7 (`0023`).
   - **Housekeeping:** `cron.job_run_details` isn't cleaned by Supabase (their docs say so) and a 30 s
     job adds ~2,900 rows a day, so job `send-pings-history-cleanup` deletes these jobs' history older
     than 2 days, nightly at 04:10 UTC. pg_net keeps responses 6 h by itself.
@@ -1944,6 +1947,25 @@ TypeScript + ESLint are the checks.
     requirement). Exact transfer steps not checked yet.
   - **Side effect:** `scripts/push-test.ps1` now needs `$env:EXPO_ACCESS_TOKEN` set in that window to send
     anything. The B5 "never trusted" check stays anyway.
+- **Step B7 (2026-12-18): push red-team review.** Report: `docs/push-security-review.md` (same style as
+  `docs/security-review.md`: attacker = app + publishable key + own accounts, calling the API directly).
+  Nothing run against den-dev; SQL/code read, Expo's docs checked, `0023` tried on local Postgres (PGlite).
+  - **Fixed now:** `0023_revoke_sender_queue_grants.sql` takes back the sender's unused direct rights on
+    `ping_queue` (a leaked secret key could have read every queued status). `revoke all` also removes
+    column grants (Postgres docs, and proven locally: before = allowed, after = `42501`). Tests: 245 and new
+    419 expect the sender blocked; 246 is now admin setup. Also fixed an out-of-date "until B6" comment in
+    `src/lib/push.ts`.
+  - **Biggest finding (#1):** Expo refuses a **whole** request whose addresses belong to more than one Expo
+    project (`PUSH_TOO_MANY_EXPERIENCE_IDS`, "will not resolve itself"). `save_push_token` only checks the
+    shape, and send-pings mixes every suite into one batch, so a planted foreign address can make other
+    suites' pings silently disappear. Proposed fix: one Expo request per ping + recover by reading `details`.
+  - **#2:** no cooldown: flipping between two statuses beats the debounce and the repeat check
+    (~300 pings an hour). Proposed: per-person cooldown in `private.ping_timing` (suggested 2 min).
+  - **#3:** the personal Expo token can publish OTA updates. B7 recommends the robot user before release
+    (B6 left it as "consider"), plus update code signing in the release build.
+  - Accepted: token hijack needs the unlocked phone (#4); rare 401 sign-out leaves a token (#7); public
+    `send-pings` URL counts invocations (#9); a missing ping hints at a quiet change (#10).
+  - Open decisions: #2's number, #5 lock-screen hiding (recommend leave it).
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
   token first (since B1), so offline it's blocked with "Can't reach den. right now. Still signed in."
   (only on a phone that saved a token). **Revisit:** let

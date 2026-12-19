@@ -30,7 +30,11 @@ Tick things off as you go (`- [x]`).
         Built + browser-tested 2026-12-18; phone test still to do. Also clears old pings when den. opens.
   - [x] B6: Enhanced Security for Push on (Expo access token only in Supabase secrets). Tested 2026-12-18:
         real pings still arrive, a send without the token is refused.
-  - [ ] B7: red-team the push system; also revoke the unused server grants on `ping_queue` from `0018`
+  - [ ] B7: red-team the push system (report: docs/push-security-review.md, 2026-12-18)
+    - [ ] Run `0023` (takes back the server's unused `ping_queue` rights) + rls_check (all PASS)
+    - [ ] Fix #1: one bad phone address can wipe out other suites' pings (send-pings redeploy)
+    - [ ] Fix #2: cooldown so one roommate can't ping the suite every 11 s (pick the number)
+    - [ ] Decide #5: hide pings on the lock screen, or leave it
 - [ ] Get your real roommates using it for a week; note what annoys you
 - [ ] README with screenshots / GIF, tech stack, and a security section
 - [ ] 30–60s demo video: two phones, live status change, list item dropping in
@@ -79,8 +83,10 @@ Tick things off as you go (`- [x]`).
 - [ ] Decide whether deleting your account should ask for a fresh sign-in code first
 - [ ] Changing your email: turn "Secure email change" back on (both addresses confirm), or ask for a code to the current email first
 - [ ] SPF / DMARC for the main ericzhong.ca domain (Cloudflare's suggestion)
-- [ ] Consider (optional): move den. into a free Expo organization and send pings with a read-only robot
-      user's token instead of my personal one, so a leaked token could only send pings
+- [ ] Consider (optional; B7 #3 recommends doing it): move den. into a free Expo organization and send pings
+      with a low-role robot user's token instead of my personal one, so a leaked token could only send pings
+      (the personal one can also publish over-the-air updates to every phone)
+- [ ] In the release build: code signing for over-the-air updates (B7 #3), so phones refuse unsigned updates
 
 ## 📚 Learning (so you can explain every layer)
 - [ ] Catch-up walkthrough: folders, components, routing, shared state, one animation

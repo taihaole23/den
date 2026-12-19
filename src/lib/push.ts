@@ -53,9 +53,9 @@ async function ensureChannels() {
 // signed in, set up, and your roommates have loaded. A tap that opens den. from fully closed
 // arrives long before any of that, which is why it waits here instead of moving screens itself.
 //
-// Never trust what a ping says: until B6, anyone who has this phone's push address could send it
-// one. So only the shape is checked here, and the opener only ever opens someone it can already
-// find in your own suite.
+// Never trust what a ping says. Since B6 only our server can send one (Expo refuses sends without
+// our access token), but these checks stay as a second lock: only the shape is checked here, and
+// the opener only ever opens someone it can already find in your own suite.
 
 export type PingTap = { userId: string };
 

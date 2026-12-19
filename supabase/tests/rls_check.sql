@@ -29,7 +29,7 @@
 -- Tests 211–230 are push tokens (0017_push_tokens.sql). Run 0017 BEFORE this script: it needs
 -- the push_tokens table (or it stops with an error).
 -- Tests 231–273 are the ping queue (0018_ping_queue.sql): the app can't see or touch it, the
--- sender (service_role, actor 'sender') can only read it and mark pings sent, quick changes
+-- sender (service_role, actor 'sender') can only claim pings through claim_due_pings (0023; it used to read and mark rows directly), quick changes
 -- become one ping, repeats are skipped, quiet changes and "ran out" queue nothing, and nobody
 -- can read "Let the suite know" back (269–273). Run 0018 BEFORE this script: it needs the
 -- ping_queue table (or it stops with an error).
@@ -48,6 +48,9 @@
 -- live in private.ping_timing, which only the admin can see or change; changing the tick
 -- re-times the cron job, changing the debounce changes the wait. 239, 244 and 306 also expect
 -- 10 s / 5 s since 0022. Run 0022 BEFORE this script.
+-- Test 419 and the changed 245 / 246 are the push red-team clean-up (0023_revoke_sender_queue_grants.sql):
+-- the sender can no longer read or change ping_queue directly, only through claim_due_pings.
+-- Before 0023, 245 and 419 FAIL. After: all PASS.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -514,9 +517,10 @@ begin
         (243, 'admin', 'Dana has ONE queued ping, not three',     'count:1', $q$select count(*) from public.ping_queue where user_id = {dana}$q$),
         (244, 'admin', '...for sleeping, due 10 s from now',      'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and status = 'sleeping' and send_after = now() + interval '10 seconds'$q$),
 
-        --    The sender: read, and mark sent. Nothing else.
-        (245, 'sender', 'reads Dana''s waiting ping',             'count:1', $q$select count(*) from public.ping_queue where user_id = {dana} and send_after is not null$q$),
-        (246, 'sender', 'marks it sent',                          'ok',      $q$update public.ping_queue set sent_status = status, sent_ends_at = ends_at, send_after = null where user_id = {dana}$q$),
+        --    The sender: no direct way in at all since 0023 (only claim_due_pings, tests 274+).
+        (245, 'sender', 'reads Dana''s waiting ping directly',    'none',    $q$select count(*) from public.ping_queue where user_id = {dana} and send_after is not null$q$),
+        (419, 'sender', 'marks it sent directly',                 'none',    $q$update public.ping_queue set sent_status = status, sent_ends_at = ends_at, send_after = null where user_id = {dana}$q$),
+        (246, 'admin', 'marks it sent (setup: what claim_due_pings does)', 'ok', $q$update public.ping_queue set sent_status = status, sent_ends_at = ends_at, send_after = null where user_id = {dana}$q$),
         (247, 'sender', 'rewrites what Dana''s ping says',        'refused', $q$update public.ping_queue set status = 'out' where user_id = {dana}$q$),
         (248, 'sender', 'adds a ping of its own',                 'none',    $q$insert into public.ping_queue (user_id, status, send_after) values ({bob}, 'home', now())$q$),
         (249, 'sender', 'deletes Dana''s row',                    'none',    $q$delete from public.ping_queue where user_id = {dana}$q$),
