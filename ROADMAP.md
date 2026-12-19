@@ -63,7 +63,7 @@ Tick things off as you go (`- [x]`).
 - [ ] Real roommate schedules (currently fake)
 - [ ] Map v2: share in the background + arrive / leave alerts (needs a new build + Google Play
       background-location declaration)
-- [ ] Google sign-in (built 2026-12-19): Google Cloud + Supabase setup, new EAS build, then the test list
+- [x] Google sign-in (2026-12-19): phone + web, same Gmail links to the existing email account
 - [ ] iOS (needs an Apple Developer account)
 
 ## 🔒 Before public release

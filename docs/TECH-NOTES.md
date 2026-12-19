@@ -175,8 +175,8 @@ The bundler picks the file for the platform (the same trick as `DenMap.tsx` / `D
   already makes Google ask which account. This covers Sign out, Sign out everywhere, Delete account and
   revoked sessions.
 - **Same Gmail as an email-code account → the same account.** Supabase links identities automatically when
-  the email is verified, and Google's always is. (⚠️ Not yet checked against a real account: it's in the test
-  list.)
+  the email is verified, and Google's always is. Confirmed on a phone 2026-12-19: an existing email-code
+  account's Gmail landed in that same account.
 - **Key technique:** federated sign-in with an ID token (native) and the OAuth authorization-code flow with
   PKCE (web), behind one function that hides the platform split.
 - **Errors** (`googleErrorCopy` in `src/lib/authCopy.ts`): Play services missing (Google code
@@ -1399,6 +1399,19 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 **EAS cloud build vs a local Android Studio build** (2026-12-08)
 - **Choice:** EAS cloud. **Why:** no Android Studio or Java on your PC, and less setup.
 - **Revisit if:** build queue times or free-build limits get annoying.
+
+**Development builds compile for `arm64-v8a` only** (2026-12-19, your decision)
+- **Context:** the Google sign-in build hit the free plan's 45-minute limit and was stopped mid-compile
+  (no error). Earlier builds ran at `NORMAL_PLUS` priority in about 20 min; this one ran at `NORMAL`.
+- **Options:** retry as-is, pay for faster builds, or compile less.
+- **Choice:** `eas.json` → `development` → `env.ORG_GRADLE_PROJECT_reactNativeArchitectures = "arm64-v8a"`.
+  Gradle treats `ORG_GRADLE_PROJECT_*` environment variables as project properties, and React Native reads
+  `reactNativeArchitectures` to decide which processor types to compile its C++ for (default: all four).
+- **Why:** the native code (Reanimated, MapLibre, React Native itself) gets compiled once instead of four
+  times. Nearly every phone from the last ~8 years is arm64.
+- **Cost:** that dev APK won't install on 32-bit phones or x86 emulators. Preview and production builds
+  still include everything.
+- **Revisit if:** testing on an emulator or an old phone.
 
 **Edge Functions are left out of the app's checks** (2026-12-09)
 - `tsconfig.json` excludes and `eslint.config.js` ignores `supabase/functions/`. **Why:** that code runs in
