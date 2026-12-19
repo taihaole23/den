@@ -26,11 +26,11 @@ Expo documents, not tried live.
 
 | # | Severity | Finding | Proof | Status |
 |---|---|---|---|---|
-| 1 | 🟠 Medium | One bad phone address can wipe out other suites' pings | Code + Docs | Fix proposed (send-pings only) |
-| 2 | 🟠 Medium | A roommate can ping the whole suite ~4 times a minute, all night | Code | Needs a decision |
+| 1 | 🟠 Medium | One bad phone address can wipe out other suites' pings | Code + Docs | **Fixed: send-pings (B7 fixes)** |
+| 2 | 🟠 Medium | A roommate can ping the whole suite ~4 times a minute, all night | Code | **Fixed: `0024` (2-min cooldown)** |
 | 3 | 🟡 Low | The Expo access token in Supabase can do far more than send pings | Docs | Before release |
 | 4 | 🟡 Low | Someone who learns a phone's push address can redirect its pings | Code | Accept (by design) |
-| 5 | 🟡 Low | Pings show on the lock screen: "Jordan's out." to whoever picks the phone up | Code | Needs a decision |
+| 5 | 🟡 Low | Pings show on the lock screen: "Jordan's out." to whoever picks the phone up | Code | Decided: leave it |
 | 6 | ⚪ Info | The sender still had direct rights on `ping_queue` it never uses | Code | **Fixed: `0023`** |
 | 7 | ⚪ Info | A signed-out phone can keep getting pings in one rare case | Code | Accept |
 | 8 | ⚪ Info | Uninstalled phones aren't cleaned up well (no receipts yet) | Docs | Known TODO |
@@ -76,6 +76,28 @@ Nobody gets an error. Pings just quietly stop arriving for everyone.
 - ⚠️ The exact shape of `details` isn't documented beyond "a mapping of experience names to tokens".
   Check it with one real test before relying on it.
 
+**✅ Fixed (2026-12-18), `supabase/functions/send-pings/` (redeploy, no migration, no app update).**
+What was built differs a little from the proposal above, to avoid needing a new secret:
+- **One Expo request per ping** (`index.ts`), 4 pings at a time. Suites are never mixed in a request.
+- **Recovery without knowing our own project name** (`expo.ts`, `sendPing`): on
+  `PUSH_TOO_MANY_EXPERIENCE_IDS` the ping is split by the groups in `details`. Because the docs don't
+  show `details`' shape, anything unreadable falls back to **one request per phone**. Each group is sent
+  again. Groups that go through are delivered. A group still refused as a whole (a 4xx other than 429)
+  **while another group went through** belongs to another project: those addresses are deleted with
+  `forget_dead_push_tokens` (so a re-saved one is kept). If **no** group goes through, **nothing** is
+  deleted: the problem is then probably ours (say, a revoked access token), and deleting real phones
+  would make it worse.
+- **Tests:** `supabase/tests/send_pings_check.mjs` (19 checks, a pretend Expo, run with Node: all PASS),
+  including the attack the old way (whole batch lost) vs the new way (the other suite untouched, the
+  attacker's suite still delivered, only the foreign address deleted), the three `details` shapes,
+  and "everything refused → nothing deleted".
+- **Left as is (harmless):** a ping that goes **only** to a foreign address (Mallory pinging her own
+  second account) is refused and not deleted (nothing to compare it with). Nobody real misses out.
+  If a foreign project doesn't use Enhanced Security, Expo might accept our request for it and send
+  den.'s ping to that other app. Then the address stays, but it only ever gets Mallory's own suite's
+  pings, which she can see anyway, and it costs 3 requests instead of 1 for her suite's pings.
+- ⚠️ Still not tried live: what Expo really returns for a foreign address. The code doesn't depend on it.
+
 ## 2. 🟠 A roommate can ping the suite ~4 times a minute, all night
 
 **What's wrong.** The only brakes are the 10 s debounce and "skip a repeat of the last ping". Switching
@@ -93,6 +115,15 @@ latest status (nothing is lost, only bunched). New `last_sent_at` column on `pin
 trigger sets `send_after = greatest(now() + debounce, last_sent_at + cooldown)`. The cooldown lives in
 `private.ping_timing` next to the other two numbers, so it can be tuned without a migration.
 Suggested: **2 minutes** (≤ 30 pings an hour, and normal use never notices it).
+
+**✅ Fixed (2026-12-18), `0024_ping_cooldown.sql`: 2 minutes.** `private.ping_timing.cooldown_seconds = 120`
+(0–1800 allowed, 0 = off; one `update` changes it). `ping_queue.last_sent_at` is set by
+`claim_due_pings` when a ping is really sent (not for skipped ones). The trigger waits until
+`greatest(now() + debounce, last_sent_at + cooldown)`. Changes during the cooldown overwrite the one
+waiting row, so the suite gets **one ping for the latest status** when it ends; going back to the status
+the suite last heard cancels it. A quiet change cancels what's waiting but **doesn't reset the cooldown**.
+Worst case now 30 pings an hour (was ~300). Tests: `rls_check.sql` 420–444 (and 416), also run on local
+Postgres (PGlite): all pass with `0024`, 21 fail without it. `claim_due_pings` stays `service_role` only (443).
 
 ## 3. 🟡 The Expo access token in Supabase can do far more than send pings
 
@@ -135,6 +166,8 @@ phone tells anyone holding it when the room is empty (the same safety worry as `
 - Or hide the text on the lock screen (`lockscreenVisibility: PRIVATE`, the lock screen shows "den."
   only). Android won't let an app change an existing channel, so this needs a **new channel id**: JS
   plus a send-pings change, no build. Everyone's custom sound / importance for the old channel resets.
+
+**Decided (2026-12-18): leave it.** Lock-screen text stays as it is.
 
 ## 6. ⚪ The sender still had direct rights on `ping_queue` (fixed)
 
@@ -200,8 +233,8 @@ it's only a guess. **Accept:** that's what quiet means.
 
 ## Suggested order
 
-1. Run `0023` + `rls_check.sql` (all PASS). Done in code, waiting on you.
-2. Finding 1: per-ping requests + `PUSH_TOO_MANY_EXPERIENCE_IDS` recovery (send-pings redeploy).
-3. Finding 2: the cooldown, once you pick the number (migration `0024` + tests).
+1. ~~Run `0023` + `rls_check.sql`~~ Done (all PASS, 2026-12-18).
+2. ~~Finding 1~~ Built: per-ping requests + `PUSH_TOO_MANY_EXPERIENCE_IDS` recovery. Waiting on: redeploy send-pings.
+3. ~~Finding 2~~ Built: 2-minute cooldown (`0024` + tests 420–444). Waiting on: run `0024` + `rls_check.sql`.
 4. Before release: finding 3 (robot token; update code signing in the release build).
-5. Finding 5: only if you want lock-screen hiding.
+5. ~~Finding 5~~ Decided: leave it.

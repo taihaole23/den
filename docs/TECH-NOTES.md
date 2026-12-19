@@ -94,7 +94,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | **Supabase Auth** | Email code sign-in (`signInWithOtp`, `verifyOtp`), changing your email (`updateUser({ email })` + `verifyOtp` type `email_change`), session refresh, sign-out | `src/lib/auth.ts`, `src/state/Session.tsx`, `src/lib/supabase.ts` | API, through the SDK |
 | **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers. `send-pings` (B3b): sends the due status pings through Expo | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts`; `send-pings` is called by Supabase Cron only (`supabase/functions/send-pings/`) | Our own server code (Deno) |
 | **Supabase Cron + pg_net + Vault** (B3b) | Cron (`pg_cron`) runs `private.kick_send_pings()` every 5 s (0022; was 30 s); it calls `send-pings` over the web with `pg_net` only when a ping is due. Vault keeps `project_url` and `send_pings_secret` encrypted in the database | `supabase/migrations/0020_send_pings_cron.sql` | Database extensions |
-| **Expo Push Service** (B3b) | Takes our pings and hands them to Firebase: `POST https://exp.host/--/api/v2/push/send`, ≤ 100 per request | `supabase/functions/send-pings/index.ts` (and `scripts/push-test.ps1` by hand) | API (plain `fetch`) |
+| **Expo Push Service** (B3b) | Takes our pings and hands them to Firebase: `POST https://exp.host/--/api/v2/push/send`, one request per ping since B7 (≤ 100 per request) | `supabase/functions/send-pings/expo.ts` (and `scripts/push-test.ps1` by hand) | API (plain `fetch`) |
 | **Supabase Realtime** | Live updates over one WebSocket: Postgres Changes on a private channel | `src/lib/realtime.ts`, `src/state/LiveUpdates.tsx` | API (WebSocket), through the SDK |
 | **Resend (SMTP)** | Sends the sign-in and change-email code emails from `codes@den.ericzhong.ca`. **Supabase** talks to Resend, not the app. | Supabase dashboard → SMTP settings. Templates in `supabase/email-templates/` | Email service |
 | **OpenFreeMap** | Map tiles, map label fonts ("glyphs") and icon sprites | `src/components/map/den-map-style.json` (`tiles.openfreemap.org`) | Public tile API, no key |
@@ -523,7 +523,7 @@ Decisions and reasons: section 8, "Step B4".
 | `suite_removals` | removed person | `user_id`, `suite_id` (no foreign key, so the note outlives the suite), `suite_name`, `removed_at` |
 | `locations` | person | `lat`, `lng` (both or neither), `updated_at` (latest only) |
 | `push_tokens` | phone | `token` (primary key, Expo format), `user_id`, `created_at`, `updated_at` (0017; no grants, only 3 functions) |
-| `ping_queue` | person | `status` + `ends_at` (waiting to be announced), `send_after` (null = nothing waiting), `sent_status` + `sent_ends_at` (last actually pinged), `updated_at` (0018; app: no grants; `service_role`: none since 0023, it only gets in through 0019's `claim_due_pings`) |
+| `ping_queue` | person | `status` + `ends_at` (waiting to be announced), `send_after` (null = nothing waiting), `sent_status` + `sent_ends_at` (last actually pinged), `last_sent_at` (when, for the cooldown, 0024), `updated_at` (0018; app: no grants; `service_role`: none since 0023, it only gets in through 0019's `claim_due_pings`) |
 | `notification_prefs` | person who changed a setting | `pings_on`, `ping_home` … `ping_hang`, `sleep_time`, `quiet_on`, `quiet_from` / `quiet_until` (`time`, from ≠ until), `quiet_nights` (`smallint[]`, 0 = Sunday), `time_zone` (IANA name Postgres knows) (0021; only my own row: read, insert, update; no row = defaults) |
 | `ping_mutes` | (muter, muted) pair | `user_id` (who muted), `muted_id`, `created_at` (0021; only the muter can read / add / delete; only suitemates; cleared when either leaves) |
 | `private.join_attempts` | wrong code guess | `user_id`, `attempted_at` (unreachable from the app) |
@@ -557,6 +557,7 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0021 | Notification settings: `notification_prefs` + `ping_mutes` (own rows only), `private.is_time_zone()`, `private.in_quiet_hours()`, trigger `suite_members_forget_mutes`, and `claim_due_pings` replaced (same shape) to respect everyone's settings. |
 | 0022 | Faster pings: one-row `private.ping_timing` (debounce 10 s, cron tick 5 s; was 30 / 30), trigger `ping_timing_reschedule` re-times the `send-pings` job via `cron.alter_job`, `queue_status_ping` reads its wait from the table. |
 | 0023 | Push red-team clean-up (B7): takes back 0018's unused `service_role` rights on `ping_queue`. The sender now only gets in through `claim_due_pings`. |
+| 0024 | Ping cooldown (B7 fix #2): `private.ping_timing.cooldown_seconds` (120, 0–1800), `ping_queue.last_sent_at`; `queue_status_ping` waits for `greatest(now + debounce, last_sent_at + cooldown)`; `claim_due_pings` (same shape) stamps `last_sent_at`. |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -586,8 +587,8 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `public.set_suite_home(lat, lng)` | Owner only. Rounds to ~10 m. `null, null` clears it. Bad input → `bad_spot`. |
 | `public.rename_suite(name)` | Owner only (0013). Trims spaces, 1–40 letters, else `bad_name`. Returns the name as saved. |
 | `private.my_avatar_file_count()` | How many files are in *my* `avatars` folder (0016). Used by the "fewer than 3" upload rule. `security definer`, only ever counts the asker's folder. |
-| `public.claim_due_pings(max_rows)` | `service_role` only (0019). Locks due `ping_queue` rows (`for update skip locked`), marks them handled, skips `no_suite` / `ran_out` / `stale`, returns name + status + recipients' tokens. |
-| `public.forget_dead_push_tokens(dead, checked_before)` | `service_role` only (0019). Deletes tokens Expo called `DeviceNotRegistered`, unless re-saved after `checked_before`. |
+| `public.claim_due_pings(max_rows)` | `service_role` only (0019). Locks due `ping_queue` rows (`for update skip locked`), marks them handled, skips `no_suite` / `ran_out` / `stale`, returns name + status + recipients' tokens. Since 0024 also stamps `last_sent_at` on sent (not skipped) pings. |
+| `public.forget_dead_push_tokens(dead, checked_before)` | `service_role` only (0019). Deletes tokens Expo called `DeviceNotRegistered`, or (since B7) refused as another Expo project's, unless re-saved after `checked_before`. |
 | `private.kick_send_pings()` | Run by Cron every 5 s (0020; 5 s since 0022). Nothing due → nothing. Else `net.http_post` to `send-pings` with the `x-den-secret` header. |
 | `private.in_quiet_hours(at, zone, from, until, nights)` | (0021) Is `at` inside these quiet hours, read in that time zone? Handles hours that wrap past midnight ("the night it starts") and the week wrapping (Sun 3 am = Saturday night). Unknown zone / no nights → never quiet. Used by `claim_due_pings`. |
 | `private.is_time_zone(zone)` | (0021) Does Postgres know this zone name? The `time_zone` column's check rule; `authenticated` may run it because check rules run as the person saving. |
@@ -760,6 +761,7 @@ These are OK while den. is a few suites of people who know each other. Revisit b
 | **Vault** | Encrypted storage for secrets inside the database. | `project_url`, `send_pings_secret` (0020). |
 | **`for update skip locked`** ★ | "Lock these rows for me; skip any someone else already locked." The standard way to let several workers share one queue without doing a job twice. | `claim_due_pings` (0019). |
 | **At most once / at least once** ★ | Delivery promises: never twice (but maybe lost), or never lost (but maybe twice). | Pings are at most once: a late ping is worse than none. |
+| **Cooldown** | A minimum gap between two of the same thing. | After your ping is sent, your next one waits 2 min (0024). |
 | **Push ticket / receipt** | Expo's two answers: the ticket (right away: "accepted") and the receipt (later: "delivered to Google/Apple, or why not"). | Tickets checked in `send-pings`; receipts are a TODO. |
 | **Stale-while-revalidate** ★ | Show the saved copy at once, then fetch the fresh one. | `deviceCache.ts`: profile, suite, members, status, list. |
 | **Cache tagging** | Save the owner's id with each copy, and ignore copies that aren't yours. | `readCache(key, userId)`. |
@@ -1965,7 +1967,42 @@ TypeScript + ESLint are the checks.
     (B6 left it as "consider"), plus update code signing in the release build.
   - Accepted: token hijack needs the unlocked phone (#4); rare 401 sign-out leaves a token (#7); public
     `send-pings` URL counts invocations (#9); a missing ping hints at a quiet change (#10).
-  - Open decisions: #2's number, #5 lock-screen hiding (recommend leave it).
+  - Decided 2026-12-18 (user): #2 = **2 minutes**; #5 = **leave lock-screen text as is**.
+- **B7 fixes (2026-12-18): findings #1 and #2 fixed.** Both in `docs/push-security-review.md` as Fixed.
+  - **#1, send-pings only (redeploy):** one Expo request per ping, 4 in parallel (`eachLimited`), never
+    two suites in one request. The Expo part moved to `supabase/functions/send-pings/expo.ts` (no
+    Deno-only code, so Node can test it). On `PUSH_TOO_MANY_EXPERIENCE_IDS` the ping is split: by
+    `details` groups if readable, else one request per phone. Groups refused as a whole while another
+    group got through = another project's addresses → deleted via the existing `forget_dead_push_tokens`.
+    Nothing went through = nothing deleted (protects real phones if *our* token breaks).
+    - **Why not "keep only `@owner/den` from `details`"** (the review's first idea): it needs our exact
+      experience name in a new secret, and Expo's docs don't show `details`' shape (checked 2026-12-18:
+      only "a mapping of experience names to their associated push tokens", keys like
+      `@username/projectAAA`; no example). "Send the groups apart and see which work" needs neither.
+    - **Docs checked (2026-12-18):** ticket errors only list `DeviceNotRegistered`; receipts add
+      `MessageTooBig`, `MessageRateExceeded`, `MismatchSenderId`, `InvalidCredentials`. No ticket error says
+      "wrong project": that's only the whole-request error. `expo-server-sdk-node` doesn't special-case it
+      either (passes `details` through untyped).
+    - ⚠️ What Expo really returns for a foreign address under Enhanced Security wasn't tried live (needs
+      a second Expo project). The code doesn't rely on it: any refused 4xx counts.
+    - New log counts: `pings`, `requests`, `lost`, `splitPings`, `foreignTokens` (still numbers only).
+    - **Tests:** `node supabase/tests/send_pings_check.mjs` (19 checks with a pretend Expo and a pretend
+      `fetch`). Node 24 reads `.ts` by itself; its "MODULE_TYPELESS_PACKAGE_JSON" warning is harmless.
+  - **#2, `0024_ping_cooldown.sql`:** per-person **cooldown 120 s**, in `private.ping_timing` next to the
+    debounce and tick (one row, admin only, change with one `update`, 0 = off, max 1800). New
+    `ping_queue.last_sent_at`, stamped by `claim_due_pings` only for pings really sent (skipped ones
+    were never heard, so they don't start a cooldown). Trigger: `send_after = greatest(now() + debounce,
+    last_sent_at + cooldown)` (`greatest` ignores null = never pinged). Merging comes free from the
+    one-row-per-person queue: each change overwrites the waiting row, so one ping for the latest status;
+    returning to the last-announced status cancels it (0018's repeat rule). A quiet change keeps
+    `last_sent_at`, so it can't be used to skip the cooldown. Worst case 30 pings/hour (was ~300).
+    - **Why a table column, not a code constant:** the other two timing numbers already live there
+      (0022), so all three are in one place and changeable without a migration.
+    - **Tests:** `rls_check.sql` 420–444; 416 now also sets the cooldown to 0 so 418 still tests the
+      plain debounce (tests run in number order, so a setup step can't be squeezed in between).
+      Run on local Postgres (PGlite) with stand-in tables: all pass with 0024, 21 fail without.
+    - `claim_due_pings` keeps its name and shape, so this file alone needs no redeploy, and it stays
+      `service_role` only (re-stated in 0024, test 443).
 - **Known limit (2026-12-09): signing out needs a connection.** Normal sign-out deletes this phone's push
   token first (since B1), so offline it's blocked with "Can't reach den. right now. Still signed in."
   (only on a phone that saved a token). **Revisit:** let

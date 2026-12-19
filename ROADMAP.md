@@ -31,10 +31,12 @@ Tick things off as you go (`- [x]`).
   - [x] B6: Enhanced Security for Push on (Expo access token only in Supabase secrets). Tested 2026-12-18:
         real pings still arrive, a send without the token is refused.
   - [ ] B7: red-team the push system (report: docs/push-security-review.md, 2026-12-18)
-    - [ ] Run `0023` (takes back the server's unused `ping_queue` rights) + rls_check (all PASS)
+    - [x] Run `0023` (takes back the server's unused `ping_queue` rights) + rls_check (all PASS, 2026-12-18)
     - [ ] Fix #1: one bad phone address can wipe out other suites' pings (send-pings redeploy)
-    - [ ] Fix #2: cooldown so one roommate can't ping the suite every 11 s (pick the number)
-    - [ ] Decide #5: hide pings on the lock screen, or leave it
+          Built 2026-12-18 + tested locally (send_pings_check.mjs); redeploy + phone test still to do.
+    - [ ] Fix #2: 2-minute cooldown so one roommate can't ping the suite every 11 s
+          Built 2026-12-18 (`0024`, tests 420–444); run it + rls_check + phone test still to do.
+    - [x] Decide #5: leave lock-screen text as is (2026-12-18)
 - [ ] Get your real roommates using it for a week; note what annoys you
 - [ ] README with screenshots / GIF, tech stack, and a security section
 - [ ] 30–60s demo video: two phones, live status change, list item dropping in

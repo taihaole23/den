@@ -15,12 +15,15 @@
 //      it already applied every "who gets it" rule (same suite, not the sender, has
 //      a phone, not asleep) and skipped people who left their suite or whose status
 //      already ran out.
-//   3. Sends to Expo's push service, at most 100 messages per request (Expo's
-//      limit). One message per phone. If the EXPO_ACCESS_TOKEN secret exists, it's
-//      sent as "Authorization: Bearer ..." (needed once Enhanced Security for Push
-//      is on: step B6 is then only flipping that switch on expo.dev).
-//   4. Phones Expo calls DeviceNotRegistered (app uninstalled) are deleted with
-//      public.forget_dead_push_tokens() (0019).
+//   3. Sends to Expo's push service: ONE request per ping (one person's change →
+//      their suitemates' phones), 4 pings at a time. Never mixes suites in one
+//      request, so a bad address can't sink other suites' pings (B7 fix #1, see
+//      expo.ts). One message per phone. The EXPO_ACCESS_TOKEN secret is sent as
+//      "Authorization: Bearer ..." (Enhanced Security for Push, B6).
+//   4. Deletes, with public.forget_dead_push_tokens() (0019):
+//      - phones Expo calls DeviceNotRegistered (app uninstalled)
+//      - addresses Expo refused because they belong to ANOTHER Expo project
+//        (PUSH_TOO_MANY_EXPERIENCE_IDS, B7 fix #1), so they can't keep failing.
 //
 // Logs: counts only. Never a token, a name or a status.
 //
@@ -30,14 +33,16 @@
 // Deploy (from the project folder; JWT check off, because cron sends our secret,
 // not a sign-in token):
 //   npx supabase@3.5.0 functions deploy send-pings --no-verify-jwt --use-api --remote=<project ref>
+// (Deploys every file in this folder: index.ts, copy.ts, expo.ts.)
 // =====================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { isStatusKey, pingLines } from './copy.ts';
+import { eachLimited, makeExpoPost, sendPing } from './expo.ts';
+import type { ExpoMessage } from './expo.ts';
 
-const EXPO_SEND_URL = 'https://exp.host/--/api/v2/push/send';
-const EXPO_BATCH = 100; // Expo: "an array of up to 100 message objects"
+const PARALLEL = 4; // pings sent at the same time (a tick normally has 0–3)
 const CLAIM_SIZE = 50; // rows per claim; a tick normally has 0–3
 const MAX_ROUNDS = 5; // claim at most 5 × 50 rows per run; the rest waits for the next tick
 const PING_TTL_S = 30 * 60; // a status ping older than 30 min is stale: let it expire
@@ -50,26 +55,18 @@ type Claimed = {
   tokens: string[] | null;
 };
 
-type ExpoMessage = {
-  to: string;
-  title: string;
-  body: string;
-  channelId: 'status';
-  data: { type: 'status'; userId: string };
-  priority: 'high';
-  ttl: number;
-};
-
-type Ticket = { status: 'ok'; id: string } | { status: 'error'; message?: string; details?: { error?: string } };
-
 type Counts = {
   claimed: number;
   skipped: number;
-  messages: number;
+  pings: number; // pings with at least one phone to go to
+  messages: number; // phones, over all pings
+  requests: number; // requests made to Expo
   accepted: number;
   rejected: number;
-  failedBatches: number;
-  deadTokensDeleted: number;
+  lost: number; // messages that never got a ticket (refused request / Expo down)
+  splitPings: number; // pings split up after PUSH_TOO_MANY_EXPERIENCE_IDS
+  foreignTokens: number; // addresses refused as another project's (deleted below)
+  deadTokensDeleted: number; // rows actually deleted (dead + foreign)
 };
 
 function reply(status: number, body: Record<string, unknown>) {
@@ -105,8 +102,6 @@ async function sameSecret(given: string, expected: string): Promise<boolean> {
   for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
 }
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return reply(405, { error: 'use_post' });
@@ -148,10 +143,14 @@ async function sendDuePings(): Promise<Counts> {
   const counts: Counts = {
     claimed: 0,
     skipped: 0,
+    pings: 0,
     messages: 0,
+    requests: 0,
     accepted: 0,
     rejected: 0,
-    failedBatches: 0,
+    lost: 0,
+    splitPings: 0,
+    foreignTokens: 0,
     deadTokensDeleted: 0,
   };
 
@@ -159,8 +158,9 @@ async function sendDuePings(): Promise<Counts> {
   // DeviceNotRegistered from this run mustn't delete it.
   const checkedBefore = new Date().toISOString();
 
-  // 2. Claim, in rounds of 50, until a round comes back short.
-  const messages: ExpoMessage[] = [];
+  // 2. Claim, in rounds of 50, until a round comes back short. Each claimed row is one
+  //    ping: its messages are kept together and never mixed with another suite's.
+  const pings: ExpoMessage[][] = [];
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const { data, error } = await admin.rpc('claim_due_pings', { max_rows: CLAIM_SIZE });
     if (error) fail('claim_due_pings', error);
@@ -173,43 +173,39 @@ async function sendDuePings(): Promise<Counts> {
         continue;
       }
       const line = pingLines[row.status];
-      for (const to of row.tokens ?? []) {
-        messages.push({
-          to,
-          title: line.title(row.name),
-          body: line.body,
-          channelId: 'status',
-          data: { type: 'status', userId: row.user_id },
-          priority: 'high', // Expo: high "may wake sleeping devices"; normal may be delayed
-          ttl: PING_TTL_S,
-        });
-      }
+      const messages = (row.tokens ?? []).map((to): ExpoMessage => ({
+        to,
+        title: line.title(row.name),
+        body: line.body,
+        channelId: 'status',
+        data: { type: 'status', userId: row.user_id },
+        priority: 'high', // Expo: high "may wake sleeping devices"; normal may be delayed
+        ttl: PING_TTL_S,
+      }));
+      if (messages.length > 0) pings.push(messages);
     }
     if (rows.length < CLAIM_SIZE) break;
   }
-  counts.messages = messages.length;
+  counts.pings = pings.length;
+  counts.messages = pings.reduce((n, p) => n + p.length, 0);
 
-  // 3. Send, 100 at a time.
+  // 3. Send: one ping per request, a few at a time. Already marked handled, so a
+  //    ping Expo refuses is lost, not retried later (at most once).
+  const post = makeExpoPost(Deno.env.get('EXPO_ACCESS_TOKEN'));
   const dead: string[] = [];
-  for (let i = 0; i < messages.length; i += EXPO_BATCH) {
-    const batch = messages.slice(i, i + EXPO_BATCH);
-    const tickets = await sendBatch(batch);
-    if (!tickets) {
-      counts.failedBatches++;
-      continue; // already marked handled: these pings are lost, not retried (at most once)
-    }
-    // Tickets come back "in the same order in which the messages were sent".
-    tickets.forEach((ticket, j) => {
-      if (ticket.status === 'ok') {
-        counts.accepted++;
-      } else {
-        counts.rejected++;
-        if (ticket.details?.error === 'DeviceNotRegistered' && batch[j]) dead.push(batch[j].to);
-      }
-    });
-  }
+  await eachLimited(pings, PARALLEL, async (messages) => {
+    const r = await sendPing(messages, post);
+    counts.requests += r.requests;
+    counts.accepted += r.accepted;
+    counts.rejected += r.rejected;
+    counts.lost += r.lost;
+    if (r.split) counts.splitPings++;
+    counts.foreignTokens += r.refused.length;
+    dead.push(...r.dead, ...r.refused);
+  });
 
-  // 4. Forget dead phones.
+  // 4. Forget dead phones and other projects' addresses (same door: "Expo won't
+  //    deliver to these"). Re-saved since checkedBefore = kept.
   if (dead.length > 0) {
     const { data, error } = await admin.rpc('forget_dead_push_tokens', {
       dead,
@@ -220,41 +216,4 @@ async function sendDuePings(): Promise<Counts> {
   }
 
   return counts;
-}
-
-// One request to Expo. Retries twice on 429 (too many requests) or a 5xx (Expo's side),
-// waiting 1 s, then 2 s (Expo: "use exponential backoff"). Returns the tickets, or null
-// if the batch couldn't be sent. Other 4xx (a malformed request) aren't retried: they
-// won't fix themselves.
-async function sendBatch(batch: ExpoMessage[]): Promise<Ticket[] | null> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'Accept-Encoding': 'gzip, deflate',
-    'Content-Type': 'application/json',
-  };
-  const expoToken = Deno.env.get('EXPO_ACCESS_TOKEN');
-  if (expoToken) headers.Authorization = `Bearer ${expoToken}`;
-
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0) await wait(1000 * 2 ** (attempt - 1));
-    let res: Response;
-    try {
-      res = await fetch(EXPO_SEND_URL, { method: 'POST', headers, body: JSON.stringify(batch) });
-    } catch {
-      console.error('expo: network error');
-      continue;
-    }
-    const body = (await res.json().catch(() => null)) as {
-      data?: Ticket[];
-      errors?: { code?: string }[];
-    } | null;
-
-    if (res.ok && Array.isArray(body?.data) && !body?.errors?.length) return body.data;
-
-    // A whole-request failure: log Expo's error CODE only (e.g. UNAUTHORIZED,
-    // TOO_MANY_REQUESTS, PUSH_TOO_MANY_NOTIFICATIONS).
-    console.error('expo refused the batch:', res.status, body?.errors?.map((e) => e.code).join(',') ?? '');
-    if (res.status !== 429 && res.status < 500) return null;
-  }
-  return null;
 }

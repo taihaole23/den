@@ -51,6 +51,10 @@
 -- Test 419 and the changed 245 / 246 are the push red-team clean-up (0023_revoke_sender_queue_grants.sql):
 -- the sender can no longer read or change ping_queue directly, only through claim_due_pings.
 -- Before 0023, 245 and 419 FAIL. After: all PASS.
+-- Tests 420–444 and the changed 416 are the per-person cooldown (0024_ping_cooldown.sql, red-team
+-- finding 2): after someone's ping is sent, their next one waits 2 minutes, changes in between merge
+-- into one ping for the latest status, a quiet change can't skip it, only the admin can change it,
+-- and claim_due_pings is still the sender's only. Before 0024, 416 and 420–444 FAIL (no cooldown yet).
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -734,9 +738,37 @@ begin
         (413, 'admin', 'a second timing row',                     'refused', $q$insert into private.ping_timing (id, debounce_seconds, tick_seconds) values (false, 10, 5)$q$),
         (414, 'admin', 'ticks every 7 s (setup)',                 'ok',      $q$update private.ping_timing set tick_seconds = 7$q$),
         (415, 'admin', '...re-times the cron job by itself',      'count:1', $q$select count(*) from cron.job where jobname = 'send-pings' and schedule = '7 seconds'$q$),
-        (416, 'admin', 'debounce 20 s (setup)',                   'ok',      $q$update private.ping_timing set debounce_seconds = 20$q$),
+        (416, 'admin', 'debounce 20 s, cooldown off for now (setup; 425 turns it back on)', 'ok', $q$update private.ping_timing set debounce_seconds = 20, cooldown_seconds = 0$q$),
         (417, 'erin',  'changes to home, out loud',               'ok',      $q$update public.statuses set status = 'home' where user_id = {erin}$q$),
-        (418, 'admin', '...and her ping waits the new 20 s',      'count:1', $q$select count(*) from public.ping_queue where user_id = {erin} and status = 'home' and send_after = now() + interval '20 seconds'$q$)
+        (418, 'admin', '...and her ping waits the new 20 s',      'count:1', $q$select count(*) from public.ping_queue where user_id = {erin} and status = 'home' and send_after = now() + interval '20 seconds'$q$),
+
+        -- Z. Cooldown (0024_ping_cooldown.sql, red-team finding 2): after someone's ping is sent,
+        --    their next one waits 2 minutes; changes in between merge into one ping for the latest.
+        (420, 'admin', 'the cooldown''s built-in value: 2 minutes (120 s)', 'count:1', $q$select count(*) from information_schema.columns where table_schema = 'private' and table_name = 'ping_timing' and column_name = 'cooldown_seconds' and column_default = '120'$q$),
+        (421, 'bob',   'reads the cooldown',                      'none',    $q$select count(*) from private.ping_timing where cooldown_seconds >= 0$q$),
+        (422, 'bob',   'turns the cooldown off for everyone',     'none',    $q$update private.ping_timing set cooldown_seconds = 0$q$),
+        (423, 'admin', 'a negative cooldown',                     'refused', $q$update private.ping_timing set cooldown_seconds = -1$q$),
+        (424, 'admin', 'a cooldown over 30 minutes',              'refused', $q$update private.ping_timing set cooldown_seconds = 1801$q$),
+        (425, 'admin', 'cooldown back to 2 minutes (setup)',      'ok',      $q$update private.ping_timing set cooldown_seconds = 120$q$),
+        (426, 'admin', 'Erin''s "home" ping is due (setup)',      'ok',      $q$update public.ping_queue set send_after = now() - interval '1 second' where user_id = {erin}$q$),
+        (427, 'sender', 'claims it: "Erin, home", sent',          'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin} and c.status = 'home' and c.skip_reason is null$q$),
+        (428, 'admin', '...and remembers WHEN it was sent',       'count:1', $q$select count(*) from public.ping_queue where user_id = {erin} and last_sent_at = now()$q$),
+        (429, 'erin',  'changes to out, right away',              'ok',      $q$update public.statuses set status = 'out' where user_id = {erin}$q$),
+        (430, 'admin', '...waits out the 2-minute cooldown, not just the 10 s', 'count:1', $q$select count(*) from public.ping_queue where user_id = {erin} and status = 'out' and send_after = now() + interval '120 seconds'$q$),
+        (431, 'erin',  '...then studying',                        'ok',      $q$update public.statuses set status = 'studying' where user_id = {erin}$q$),
+        (432, 'admin', 'still ONE waiting ping, for the latest (studying), same time', 'count:1', $q$select count(*) from public.ping_queue where user_id = {erin} and status = 'studying' and send_after = now() + interval '120 seconds'$q$),
+        (433, 'sender', 'finds nothing of Erin''s to send during the cooldown', 'count:0', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin}$q$),
+        (434, 'erin',  'goes back to home (what the suite last heard)', 'ok', $q$update public.statuses set status = 'home' where user_id = {erin}$q$),
+        (435, 'admin', 'nothing waiting: Home → Out → Studying → Home sent no extra ping', 'count:1', $q$select count(*) from public.ping_queue where user_id = {erin} and send_after is null$q$),
+        (436, 'erin',  'goes to sleep, quietly',                  'ok',      $q$update public.statuses set status = 'sleeping', let_suite_know = false where user_id = {erin}$q$),
+        (437, 'erin',  '...then guests over, out loud',           'ok',      $q$update public.statuses set status = 'guests', let_suite_know = true where user_id = {erin}$q$),
+        (438, 'admin', 'a quiet change doesn''t reset the cooldown: still waits for it', 'count:1', $q$select count(*) from public.ping_queue where user_id = {erin} and status = 'guests' and send_after = now() + interval '120 seconds'$q$),
+        (439, 'admin', 'cooldown 0 = off (setup)',                'ok',      $q$update private.ping_timing set cooldown_seconds = 0$q$),
+        (440, 'erin',  'changes to out',                          'ok',      $q$update public.statuses set status = 'out' where user_id = {erin}$q$),
+        (441, 'admin', '...waits only the 20 s debounce again',   'count:1', $q$select count(*) from public.ping_queue where user_id = {erin} and status = 'out' and send_after = now() + interval '20 seconds'$q$),
+        (442, 'sender', 'reads "last sent" times directly',       'none',    $q$select count(*) from public.ping_queue where last_sent_at is not null$q$),
+        (443, 'admin', 'claim_due_pings: still the sender''s only (anon no, signed-in no, sender yes)', 'count:3', $q$select count(*) from (values ('anon', false), ('authenticated', false), ('service_role', true)) r(role, should) where has_function_privilege(r.role, 'public.claim_due_pings(integer)', 'execute') = r.should$q$),
+        (444, 'erin',  'claims the due pings herself',            'none',    $q$select count(*) from public.claim_due_pings()$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop

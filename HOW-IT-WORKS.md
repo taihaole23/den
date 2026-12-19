@@ -982,8 +982,8 @@ Tiptoe mode."**, even with den. closed.
   over 5 minutes late (the server was down): old news isn't worth a buzz.
 - **The words** are all in one small table, `supabase/functions/send-pings/copy.ts`. Change a line there and
   redeploy the function: no app update needed.
-- **Expo** delivers them (up to 100 per request). If Expo says a phone doesn't exist any more (den. was
-  uninstalled), that phone's address is deleted from `push_tokens`.
+- **Expo** delivers them, one request per ping (since B7). If Expo says a phone doesn't exist any more
+  (den. was uninstalled), that phone's address is deleted from `push_tokens`.
 - **Never twice, maybe never:** if Expo is down, that ping is dropped instead of arriving late.
 - **How fast:** the server waits 10 seconds after your *last* change (so tapping Home then Studying sends
   one ping, for Studying), and the timer checks every 5 seconds. Both numbers live in one place, the
@@ -1043,6 +1043,23 @@ Tap "Jordan's home." and den. opens on Jordan's page.
 - **No code changed:** `send-pings` was written in B3b to send the password whenever that secret exists.
 - **`scripts/push-test.ps1`** now only works if you first put the token in that PowerShell window
   (`$env:EXPO_ACCESS_TOKEN = "…"`). Close the window afterwards to forget it.
+
+### Push notifications, step B7: the red-team fixes
+The red-team review (`docs/push-security-review.md`) found two ways to spoil pings. Both are fixed.
+- **One bad address can't sink everyone any more.** `send-pings` used to put every suite's pings into
+  one envelope to Expo, and Expo throws the whole envelope away if one address belongs to a different
+  Expo app. Now each ping gets its own envelope. If Expo still refuses one because of a foreign address,
+  `send-pings` splits it up, sends the good part, and deletes the foreign address so it can't happen
+  again. If nothing at all goes through, it deletes nothing (the problem is probably ours, not theirs).
+  The Expo part lives in `supabase/functions/send-pings/expo.ts`.
+- **A 2-minute cooldown per person.** After your ping goes out, your next one waits until 2 minutes have
+  passed. Change your mind three times in that window and your roommates get one ping, for where you
+  ended up. End up back where you started and they get nothing. So the most anyone can buzz the suite is
+  30 times an hour, instead of ~300. The number is `cooldown_seconds` in `private.ping_timing`, next to
+  the other two timing numbers (`0024_ping_cooldown.sql`).
+- **Lock-screen text stays as it is** (decided): the quick glance is the point of a ping.
+- *Test it:* `node supabase/tests/send_pings_check.mjs` (a pretend Expo, all PASS), run `0024`, then
+  `rls_check.sql` (420–444 PASS).
 
 ---
 
