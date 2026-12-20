@@ -405,6 +405,11 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
    "profile but no suite" people to `/join/<CODE>` instead of "find your suite." when there is one, and the
    profile screen does the same after Continue. A tiny store read once at startup, shared through
    `useSyncExternalStore` (React's hook for "a value that lives outside React").
+8. **Peek before joining** (0026): `peekSuite(code)` (`src/lib/suite.ts`) → RPC `peek_suite(code)`. Gives back
+   only `{ name, members: [{ name, color, emoji }] }`: the suite's name and each member's **first** name,
+   colour and emoji, in the order they moved in. No photos, ids, statuses or locations. Signed-in only.
+   A wrong code returns null and is written to the same `private.join_attempts` as `join_suite`, so peeks
+   and joins share ONE 10-wrong-per-hour limit (`too_many_tries`). Feeds the "Join Suite 4B?" card.
 
 - **Key techniques:** RPC functions as the only way into a table (`SECURITY DEFINER`), a row lock for the
   8-person cap, rate limiting.
@@ -643,6 +648,7 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0023 | Push red-team clean-up (B7): takes back 0018's unused `service_role` rights on `ping_queue`. The sender now only gets in through `claim_due_pings`. |
 | 0024 | Ping cooldown (B7 fix #2): `private.ping_timing.cooldown_seconds` (120, 0–1800), `ping_queue.last_sent_at`; `queue_status_ping` waits for `greatest(now + debounce, last_sent_at + cooldown)`; `claim_due_pings` (same shape) stamps `last_sent_at`. |
 | 0025 | Ping faces + Poke: `private.is_quiet_now(person)` (Sleep time + Sleeping that hasn't run out, or quiet hours; one rule for pings and pokes), `claim_due_pings` re-made (uses it, also returns the sender's `avatar_path`), `public.poke_targets(sender, target)` (`service_role` only). |
+| 0026 | Invite links: `public.peek_suite(code)` (signed-in only), the suite's name + members' first names, colours and emoji before joining; wrong codes share `join_suite`'s 10-an-hour limit. |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -679,6 +685,7 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `private.is_time_zone(zone)` | (0021) Does Postgres know this zone name? The `time_zone` column's check rule; `authenticated` may run it because check rules run as the person saving. |
 | `private.reschedule_send_pings()` | (0022) Trigger function on `private.ping_timing`: when `tick_seconds` is set, `cron.alter_job` re-times job `send-pings` to `'<n> seconds'`. |
 | `private.is_quiet_now(person)` | (0025) Is this person quiet right now? (Sleep time on + Sleeping that hasn't run out) or (quiet hours on + inside them, in their zone). No settings row = defaults. Used by `claim_due_pings` and `poke_targets`; nobody can call it directly. |
+| `public.peek_suite(code)` | (0026) Signed-in only. The suite's name + members' first names, colours and emoji, for the join card. Wrong code → null and one row in `private.join_attempts`; 10 wrong in an hour (peeks + joins) → `too_many_tries`. Locks your profile row, like `join_suite`, so a burst of guesses can't slip past the count. |
 | `public.poke_targets(sender, target)` | (0025) `service_role` only: the poke function's one question. One row: `refusal` (`self` / `not_same_suite`, which also covers no suite and unknown ids), sender's name + photo path, `quiet`, the target's phones (none if they muted the sender). |
 
 ### Triggers (code the database runs by itself when a row changes)
@@ -726,7 +733,7 @@ treat it as public) and their own normal account. They have no secret key.
 | My notification settings | Only my own row, read and write. Junk refused by check rules (made-up time zones, night 7, from = until) (0021, tests 340–354). |
 
 ### The test scripts
-- **`supabase/tests/rls_check.sql`** (419 numbered tests): paste it into the SQL Editor. It plays fake users
+- **`supabase/tests/rls_check.sql`** (483 numbered tests): paste it into the SQL Editor. It plays fake users
   (Alice, Bob, Carol, Casey, Dana; Erin, Finn and Gus since B4) by setting `role` and `request.jwt.claims`, tries every attack, and prints
   PASS/FAIL. It all runs inside a function that **rolls itself back**, so nothing is saved. New features add
   tests *first*, so you see them FAIL, then PASS after the migration.
@@ -1130,6 +1137,16 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   can't be used to guess faster. Signed out: the code is remembered through sign-in and profile (24 h).
 - **Trade-off:** anyone holding a valid code can see first names before joining. That's acceptable because
   the code is already the secret.
+
+**Peek shows first names only, and locks like a join** (2026-12-19, while building Task 2)
+- **Context:** the plan said "first name, colour, emoji". Profiles store one `name` field, which some people
+  might fill with a full name.
+- **Choice:** `peek_suite` sends only the first word of each name. It also locks the asker's profile row the
+  same way `join_suite` does, so ten guesses fired at the same instant are counted one after another. A
+  signed-in person with no profile gets `no_profile` (the join screen only peeks after profile anyway).
+  Member count isn't a separate field: it's the length of `members`. My call.
+- **Testing:** run on PGlite (Postgres in Node) before you run it: tests 472–484 FAIL without 0026, PASS with it.
+- **Revisit if:** the card should say "this suite is full" before you tap Join (today `join_suite` says so).
 
 **Pending invite is saved under a "device." key, not a "den." key** (2026-12-19, while building Task 1)
 - **Context:** the plan said `den.pendingInvite`. But every `den.` key is wiped by `clearDeviceCache()` whenever

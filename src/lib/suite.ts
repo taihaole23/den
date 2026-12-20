@@ -5,6 +5,7 @@
 //                               to go the instant it opens
 //   createSuite(name)         → start a new suite (I'm its owner), get its invite code
 //   joinSuite(code)           → join a roommate's suite with their invite code
+//   peekSuite(code)           → the suite's name + who's in it, BEFORE joining (invite links)
 //   leaveSuite()              → leave the suite I'm in (and forget it on this device)
 //   removeMember(personId)    → owner only: take someone out of the suite (their code goes stale too)
 //   resetSuiteCode()          → owner only: a new invite code; the old one stops working
@@ -24,6 +25,7 @@
 import type { PostgrestError } from '@supabase/supabase-js';
 
 import type { LngLat } from '../data/mockMap';
+import type { AvatarColorKey } from '../theme';
 import { supabase } from './supabase';
 import { readCache, writeCache } from './deviceCache';
 
@@ -98,6 +100,39 @@ export const createSuite = (name: string) => callSuiteFunction('create_suite', {
 
 // Codes are stored in capitals; the database also tidies spaces and case itself.
 export const joinSuite = (code: string) => callSuiteFunction('join_suite', { invite_code: code.trim().toUpperCase() });
+
+// ─── Peek before joining (0026_peek_suite.sql) ────────────────────────────────
+// For the "Join Suite 4B?" card an invite link opens. The database hands back only the suite's
+// name and each member's first name, colour and emoji: no photos, ids or statuses. A wrong code
+// counts toward the same 10-wrong-per-hour limit as joining, and gives back nothing (null).
+export type PeekMember = { name: string; color: AvatarColorKey; emoji: string | null };
+export type PeekResult =
+  | { ok: true; suite: { name: string; members: PeekMember[] } }
+  | { ok: false; reason: 'badCode' | 'tooManyTries' | 'offline' | 'unknown' };
+
+type PeekReply = { name: string; members: { name: string; color: string; emoji: string | null }[] } | null;
+
+export async function peekSuite(code: string): Promise<PeekResult> {
+  const { data: auth } = await supabase.auth.getSession();
+  // The join screen only peeks once you're signed in with a profile; anything else is a surprise.
+  if (!auth.session) return { ok: false, reason: 'unknown' };
+
+  const { data, error, status } = await supabase.rpc('peek_suite', { invite_code: code.trim().toUpperCase() });
+  if (error) {
+    const reason = reasonFrom(error, status, 'peek_suite', { too_many_tries: 'tooManyTries' as const });
+    return { ok: false, reason };
+  }
+  const reply = data as PeekReply;
+  if (!reply?.name) return { ok: false, reason: 'badCode' };
+  return {
+    ok: true,
+    suite: {
+      name: reply.name,
+      // The database only allows the app's colour names, so the cast is safe.
+      members: (reply.members ?? []).map((m) => ({ name: m.name, color: m.color as AvatarColorKey, emoji: m.emoji })),
+    },
+  };
+}
 
 // The database's error words → our reasons.
 const problemWords: Record<string, SuiteActionProblem> = {

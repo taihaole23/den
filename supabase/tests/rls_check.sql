@@ -60,6 +60,10 @@
 -- carry the sender's photo path, and the poke lookup only answers for two people in the same suite,
 -- never for yourself, and hands over no phones when the target muted you. Before 0025 the checks
 -- among them FAIL (the functions don't exist yet). After: all PASS.
+-- Tests 472–484 are peeking at a suite before joining (0026_peek_suite.sql): signed-out people can't,
+-- a wrong code gives nothing back and counts as a wrong guess, the right code shows only the suite's
+-- name and each member's first name, colour and emoji, people already in a suite can peek too, and
+-- peeks and joins share ONE 10-wrong-per-hour limit. Before 0026 most of them FAIL. After: all PASS.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -131,8 +135,8 @@ declare
 begin
 
   -- Refuse to run if a real suite happens to use our test codes.
-  if exists (select 1 from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTXX')) then
-    raise exception 'A real suite already uses code TESTAA, TESTBB, TESTCC, TESTDD or TESTXX. Change the codes in this script.';
+  if exists (select 1 from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTEE','TESTXX')) then
+    raise exception 'A real suite already uses code TESTAA, TESTBB, TESTCC, TESTDD, TESTEE or TESTXX. Change the codes in this script.';
   end if;
 
   begin  -- ===== everything from here to "undo" gets rolled back =====
@@ -804,7 +808,36 @@ begin
         (468, 'admin', 'Gus mutes Erin (setup)',                  'ok',      $q$insert into public.ping_mutes (user_id, muted_id) values ({gus}, {erin})$q$),
         (469, 'sender', 'Erin pokes Gus: not refused (she can''t tell), but no phones to send to', 'count:1', $q$select count(*) from public.poke_targets({erin}, {gus}) t where t.refusal is null and cardinality(t.tokens) = 0$q$),
         (470, 'admin', 'Erin''s waiting "out" ping is due (setup)', 'ok',    $q$update public.ping_queue set send_after = now() - interval '1 second', ends_at = null where user_id = {erin}$q$),
-        (471, 'sender', 'a status ping from Erin also carries her photo path', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin} and c.skip_reason is null and c.avatar_path = {erin}::text || '/test-face.jpg'$q$)
+        (471, 'sender', 'a status ping from Erin also carries her photo path', 'count:1', $q$select count(*) from public.claim_due_pings() c where c.user_id = {erin} and c.skip_reason is null and c.avatar_path = {erin}::text || '/test-face.jpg'$q$),
+
+        -- AB. Peeking at a suite before joining (0026_peek_suite.sql). By now Bob is in no suite (left in 300,
+        --     and Suite B went with him), Alice, Carol, Casey, Dana and Finn are deleted, and Suite D
+        --     (code TESTDD) has Erin and Gus. Erin has a photo (460). Bob does the guessing.
+        (472, 'anon',  'peek at Suite D with the right code',     'none',    $q$select public.peek_suite('TESTDD')$q$),
+        (473, 'admin', 'forget Bob''s earlier wrong guesses, if any (setup)', 'ok', $q$with d as (delete from private.join_attempts where user_id = {bob} returning 1) select 1$q$),
+        (474, 'bob',   'peek with a wrong code: nothing comes back', 'count:1', $q$select count(*) from (select public.peek_suite('TESTXX') as p) s where s.p is null$q$),
+        (475, 'admin', '...and the wrong guess was written down', 'count:1', $q$select count(*) from private.join_attempts where user_id = {bob}$q$),
+        (476, 'bob',   'peek with the right code, typed sloppily: only "name" and "members"', 'count:1',
+             $q$select count(*) from (select public.peek_suite('  testdd ') as p) s
+                 where (select array_agg(k order by k) from jsonb_object_keys(s.p) k) = array['members', 'name']
+                   and s.p->>'name' = 'Suite D (test)'$q$),
+        (477, 'bob',   '...each of the 2 members has only "name", "color" and "emoji"', 'count:2',
+             $q$select count(*) from jsonb_array_elements(public.peek_suite('TESTDD')->'members') m
+                 where (select array_agg(k order by k) from jsonb_object_keys(m) k) = array['color', 'emoji', 'name']$q$),
+        (478, 'bob',   '...no ids, no photo, no status anywhere in it', 'none',
+             $q$select 1 from (select public.peek_suite('TESTDD')::text as t) s
+                 where t like '%' || {erin}::text || '%' or t like '%' || {suite_d}::text || '%'
+                    or t like '%test-face%' or t like '%avatar%' or t like '%status%'$q$),
+        (479, 'admin', 'a right peek is not counted as a guess (still 1)', 'count:1', $q$select count(*) from private.join_attempts where user_id = {bob}$q$),
+        (480, 'admin', 'an empty Suite E, code TESTEE (setup)',   'ok',      $q$insert into public.suites (name, code) values ('Suite E (test)', 'TESTEE')$q$),
+        (481, 'erin',  'someone already in a suite can peek at ANOTHER one (no one in it yet)', 'count:1', $q$select count(*) from (select public.peek_suite('TESTEE') as p) s where s.p->>'name' = 'Suite E (test)' and s.p->'members' = '[]'::jsonb$q$),
+        -- (Its own step: an attempt that ends in an error is undone, guesses and all.)
+        (482, 'bob',   '4 more wrong joins + 5 more wrong peeks (10 wrong in all)', 'count:9',
+             $q$select count(*) from generate_series(1, 9) g
+                 where case when g <= 4 then (public.join_suite('TESTXX')).id is null
+                            else public.peek_suite('TESTXX') is null end$q$),
+        (483, 'bob',   '...now even the RIGHT code can''t be peeked', 'error:too_many_tries', $q$select public.peek_suite('TESTDD')$q$),
+        (484, 'bob',   '...and joining is locked too (one shared limit)', 'error:too_many_tries', $q$select public.join_suite('TESTDD')$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
@@ -914,7 +947,7 @@ begin
 
   -- Proof nothing was left behind.
   select (select count(*) from auth.users where id in (alice, bob, carol, casey, dana, erin, finn, gus))
-       + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTFK') or id in (suite_a, suite_b, suite_d))
+       + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTEE','TESTFK') or id in (suite_a, suite_b, suite_d))
        + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item, bob_hidden_item))
        + (select count(*) from public.locations where user_id in (alice, bob, carol, casey, dana))
        + (select count(*) from public.push_tokens where token like 'ExponentPushToken[test-%')

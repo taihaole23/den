@@ -1124,6 +1124,16 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - *Test it:* `node scripts/test-invite-link.mts` (every line PASS). In the app: Home's + → Invite a
   roommate → **Share invite link** shows the https link.
 
+### Invite links (part 2: peeking before you join)
+- **Why.** Tapping a link should show "Join Suite 4B?" with who's in it *before* you join. But the database
+  only lets you see the suite you're already in. So there's a new door just for this: `peek_suite`
+  (`0026_peek_suite.sql`), used by `peekSuite()` in `src/lib/suite.ts`.
+- **What it shows.** The suite's name, and for each person only their first name, colour and emoji. Never
+  photos, statuses, locations or ids.
+- **No guessing.** A wrong code counts as a wrong guess, in the same pile as joining: 10 wrong tries an
+  hour, peeks and joins together, then even the right code is refused for a while.
+- *Test it:* run `0026`, then `rls_check.sql` (472–484 PASS).
+
 ---
 
 ## 13. The Map tab
