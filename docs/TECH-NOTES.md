@@ -1826,6 +1826,12 @@ TypeScript + ESLint are the checks.
     `splash-icon.png` (black "den." + green dot on transparent, same spacing as `Wordmark.tsx`, kept inside
     the centre circle because Android 12+ may crop the splash image to a circle).
   - `app.json`: adaptive icon `backgroundColor` changed from Expo's default blue to `#111114`.
+  - **Flipped to black "d" on white (2026-12-20, your call, in the App Links build).** Matches the app's
+    white-card look. `ICON_BG` / `ICON_LETTER` at the top of `make.js` hold the two colours; adaptive
+    `backgroundColor` is now `#FFFFFF`. Only the three launcher files changed: the notification and themed
+    icons are recoloured by Android anyway, the splash was already black on light grey, and the favicon
+    stays black (a white tile vanishes on a white browser tab). The old "edge disappears on a dark
+    wallpaper" note now applies the other way round: on a light wallpaper the white circle's edge fades.
   - **Interview angle:** an Android *adaptive icon* is two layers (background + foreground) so each phone
     maker can apply its own shape and parallax; that is why the artwork needs a "safe zone".
 - **Step A5 code (2026-12-09): test pings on the development build. Nothing saved yet.**

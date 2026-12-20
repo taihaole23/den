@@ -41,6 +41,10 @@ const INK = '#111114';
 const GREEN = '#3DBE6A';
 const WHITE = '#FFFFFF';
 
+// Launcher icon colours. Swap these two to flip the icon (2026-12-20: changed from white-on-black).
+const ICON_BG = WHITE;
+const ICON_LETTER = INK;
+
 // How big the "d." is on the icon, as a share of the icon's width (measured from the mockup).
 // To make the whole mark smaller everywhere, lower MARK_SCALE (e.g. 0.86 = 14% smaller).
 // 1 = mockup size. Tried 0.86 (design chat), compared 1 / 0.93 / 0.86 at real size, kept 1 (2026-12-09).
@@ -123,9 +127,9 @@ function write(name, size, markup) {
 
 const notifSvg = svg(96, dMark(96 * (20 / 24), 48, 48, WHITE, WHITE, NOTIF_MARK));
 
-write('icon.png', 1024, svg(1024, dMark(1024 * MARK_W, 512, 512, WHITE, GREEN), `fill="${INK}"`));
-write('android-icon-background.png', 512, svg(512, '', `fill="${INK}"`));
-write('android-icon-foreground.png', 1024, svg(1024, dMark(1024 * MARK_W * ADAPTIVE, 512, 512, WHITE, GREEN)));
+write('icon.png', 1024, svg(1024, dMark(1024 * MARK_W, 512, 512, ICON_LETTER, GREEN), `fill="${ICON_BG}"`));
+write('android-icon-background.png', 512, svg(512, '', `fill="${ICON_BG}"`));
+write('android-icon-foreground.png', 1024, svg(1024, dMark(1024 * MARK_W * ADAPTIVE, 512, 512, ICON_LETTER, GREEN)));
 write('android-icon-monochrome.png', 432, svg(432, dMark(432 * MARK_W * ADAPTIVE, 216, 216, WHITE, WHITE)));
 write('notification-icon.png', 96, notifSvg); // ~2dp padding inside 24dp
 write('favicon.png', 48, svg(48, dMark(48 * 0.56, 24, 24, WHITE, GREEN), `rx="11" fill="${INK}"`));
@@ -161,8 +165,8 @@ const compareRow = slots
     if (!slot.scale) return `<circle cx="${cx}" cy="${rowCy}" r="${ICON / 2}" fill="${slot.fill}"/>`;
     const caption = slot.scale.toFixed(2) + (slot.note || '');
     return (
-      `<circle cx="${cx}" cy="${rowCy}" r="${ICON / 2}" fill="${INK}"/>` +
-      dMark(ICON * 0.46 * slot.scale, cx, rowCy, WHITE, GREEN) +
+      `<circle cx="${cx}" cy="${rowCy}" r="${ICON / 2}" fill="${ICON_BG}"/>` +
+      dMark(ICON * 0.46 * slot.scale, cx, rowCy, ICON_LETTER, GREEN) +
       label(caption, cx, rowCy + ICON / 2 + 44, 30, '#FFFFFF')
     );
   })
@@ -173,8 +177,8 @@ const prev = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${ROW
 <stop offset="0" stop-color="#2B3447"/><stop offset="1" stop-color="#151821"/></linearGradient></defs>
 <rect width="1200" height="${ROW_Y}" fill="#F2F3F5"/>
 <rect y="${ROW_Y}" width="1200" height="300" fill="url(#wall)"/>${compareRow}
-<rect x="40" y="40" width="200" height="200" rx="46" fill="${INK}"/>${dMark(200 * MARK_W, 140, 140, WHITE, GREEN)}
-<circle cx="380" cy="140" r="100" fill="${INK}"/>${dMark(200 * MARK_W, 380, 140, WHITE, GREEN)}
+<rect x="40" y="40" width="200" height="200" rx="46" fill="${ICON_BG}" stroke="#D6D8DC"/>${dMark(200 * MARK_W, 140, 140, ICON_LETTER, GREEN)}
+<circle cx="380" cy="140" r="100" fill="${ICON_BG}" stroke="#D6D8DC"/>${dMark(200 * MARK_W, 380, 140, ICON_LETTER, GREEN)}
 <circle cx="620" cy="140" r="100" fill="#3B4A3F"/>${dMark(200 * MARK_W, 620, 140, '#CFE8D6', '#CFE8D6')}
 <rect x="750" y="80" width="120" height="120" rx="20" fill="#2A2C33"/>
 <image x="762" y="92" width="96" height="96" href="data:image/png;base64,${notif96}"/>
