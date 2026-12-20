@@ -82,9 +82,9 @@ console.cloud.google.com → project **den-app** → **APIs & Services** → **C
 - `https://den.ericzhong.ca/join/<a real code>` → lands on the join card (or sign-in, then the card).
 - Email code sign-in and Google sign-in both work at `https://den.ericzhong.ca/app`.
 - On a laptop: open Settings, press reload → still Settings.
-- In a terminal:
-  - `curl -i https://den.ericzhong.ca/.well-known/assetlinks.json` → `200`, `content-type: application/json`, no `location:` line.
-  - `curl -i https://den.ericzhong.ca/app/nope.js` → `404`.
+- In a terminal (type `curl.exe`, not `curl`: in PowerShell, `curl` is a nickname for a different command):
+  - `curl.exe -i https://den.ericzhong.ca/.well-known/assetlinks.json` → `200`, `content-type: application/json`, no `location:` line.
+  - `curl.exe -i https://den.ericzhong.ca/app/nope.js` → `404`.
 
 ## Running it on your computer
 
