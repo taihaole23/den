@@ -74,6 +74,9 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `design/map-style/make_den_style.py` | ours | Builds the "den. muted" map style from OpenFreeMap's Positron. |
 | `scripts/make-avatar-emoji.mjs` | ours | Builds the avatar emoji list from Unicode's `emoji-test.txt` (downloaded by hand from unicode.org): the app's copy, plus SQL rows for a migration. |
 | `scripts/test-photo-metadata.mts` | ours | Tests the "no location in photos" check (14 tests), or checks one real file: `node scripts/test-photo-metadata.mts photo.jpg`. Node runs TypeScript directly, so `tsconfig.json` now has `allowImportingTsExtensions` (lets it import `jpegMetadata.ts` by its real name). |
+| `wrangler` | ^4.176 | Cloudflare's command-line tool (added 2026-12-20, hosting phase). `npm run site:dev` runs the website locally exactly like Cloudflare does; Cloudflare's own build runs `wrangler deploy` to publish it. Settings: `site/wrangler.jsonc`. |
+| `scripts/build-site.mjs` | ours | Builds the website: `expo export -p web` into `site/public/app` with `DEN_WEB_BASE_URL=/app` set for that one run, then fails if the page doesn't load its files from `/app/_expo/`. |
+| `scripts/test-site-worker.mts`, `scripts/test-app-config.mts` | ours | Tests the Worker's link rules with a fake file list, and that the `/app` prefix is only switched on by `DEN_WEB_BASE_URL` (and refused on an EAS build). |
 | `scripts/push-test.ps1` | ours | **Temporary (Part A5).** Sends ONE test ping ("Jordan's asleep." / "Tiptoe mode.", channel `status`, data `{ userId: "test" }`, optional `-Image` as `richContent.image`) to one Expo push token, then prints Expo's ticket. Run it yourself: `.\scripts\push-test.ps1 -To "ExponentPushToken[...]"`. Reads the Expo access token only from `$env:EXPO_ACCESS_TOKEN` (never a file, never printed); without it, it warns and sends anyway, which works only while Enhanced Security for Push is off. Kept plain ASCII because Windows PowerShell 5.1 reads BOM-less files as ANSI. |
 
 ### Supporting packages (installed, but our code doesn't import them)
@@ -102,7 +105,8 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | **OpenFreeMap** | Map tiles, map label fonts ("glyphs") and icon sprites | `src/components/map/den-map-style.json` (`tiles.openfreemap.org`) | Public tile API, no key |
 | **EAS (Expo Application Services)** | Builds the Android development app in the cloud. Also holds the FCM V1 service account key (expo.dev → Credentials → Android → `ca.ericzhong.den`), so Expo's push service can hand pings to Firebase | `eas.json`, `npx eas build` | Cloud service |
 | **Firebase Cloud Messaging** (set up 2026-12-09, nothing sent yet) | The road Android push notifications travel. Project `den-app` (ID `den-app-a5906`, Analytics off). `google-services.json` in the repo root (public identifiers; committed so the cloud build gets it). The secret service account key lives **only** in EAS; the downloaded copy was deleted. Expo's GitHub integration was skipped on purpose. | Not called by our code: Expo's push service talks to it | Push service |
-| **Google Sign-In (Google Cloud OAuth)** (built 2026-12-19) | Proves who you are with your Google account. Lives in the same Google Cloud project as Firebase (`den-app`). Three things are set up there: the consent screen (in Testing mode, so only the listed test users can sign in), a **Web** OAuth client (its ID is in `.env.local` / EAS as `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, and its secret is only in the Supabase dashboard), and an **Android** OAuth client (package `ca.ericzhong.den` + the EAS signing key's SHA-1, never used in code). | Phone: `src/lib/googleSignIn.ts` → Google Play services. Web: Supabase sends the browser to Google (`src/lib/googleSignIn.web.ts`) | OAuth / OpenID Connect |
+| **Google Sign-In (Google Cloud OAuth)** (built 2026-12-19) | Proves who you are with your Google account. Lives in the same Google Cloud project as Firebase (`den-app`). Three things are set up there: the consent screen (in Testing mode, so only the listed test users can sign in), a **Web** OAuth client (its ID is in `.env.local` as `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`; checked 2026-12-20: **not** in EAS, which has no variables at all. Fine for development builds (Metro on your PC reads `.env.local`), but the three `EXPO_PUBLIC_…` values must be added to EAS before the first preview/production build, and its secret is only in the Supabase dashboard), and an **Android** OAuth client (package `ca.ericzhong.den` + the EAS signing key's SHA-1, never used in code). | Phone: `src/lib/googleSignIn.ts` → Google Play services. Web: Supabase sends the browser to Google (`src/lib/googleSignIn.web.ts`) | OAuth / OpenID Connect |
+| **Cloudflare Workers (static assets)** (2026-12-20) | Hosts `den.ericzhong.ca`: the front page at `/`, the web app at `/app`, `assetlinks.json`. A ~30-line Worker handles `/join/*` redirects and refreshes on deep `/app` pages. Workers Builds rebuilds on every push to `main`. `ericzhong.ca`'s DNS was already on Cloudflare | `site/` (`worker.js`, `wrangler.jsonc`, `public/`), `docs/web-deploy.md` | Hosting + a small serverless function |
 | **Google Fonts** | ⚠️ **Not called at runtime.** `@expo-google-fonts/figtree` ships the `.ttf` files inside the npm package, so the app loads them from its own bundle. Google Fonts is only where the files came from. | `src/app/_layout.tsx` | Library (font files) |
 
 ### Device APIs
@@ -1194,6 +1198,34 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Shared logic:** `useRoommateRows`, `RoommateSection`, `usePlusMenu` were pulled out of Home so the
   phone Home and the board can't drift apart.
 
+**Hosting: Cloudflare Workers, app at `/app`** (2026-12-20, hosting phase Task 2)
+- **Workers, not Pages** (replaces the earlier "Cloudflare Pages" plan). Both hosts' built-in
+  "single-page app" mode sends unknown addresses to the **root** `index.html`, which here is the front
+  page, not the app. A Pages redirect rule `/app/* → /app/index.html` would also hand back HTML for the
+  app's own missing `.js` files. A Worker can say "real file first; if there's none *and* the address
+  has no file extension, serve `/app/index.html`". Cloudflare also now recommends Workers for new sites.
+- **`run_worker_first`** lists `/app`, `/app/*`, `/join`, `/join/*`: page visits skip the Worker
+  unless their address is listed, so the refresh rule would never run otherwise. Everything else
+  (front page, `assetlinks.json`) is a plain file with no code in the way.
+- **`/join/CODE` → 302 to `/app/join/CODE`**, not a hidden rewrite: the app's router adds `/app` to
+  every address it writes, so a rewritten page would flip to `/app/...` on the first tap anyway. 302
+  rather than 301 because browsers remember 301s forever. App Links don't care: Android checks
+  `assetlinks.json` per website at install time and matches the address that was tapped.
+- **`baseUrl` is website-only** ★ (`app.config.js`). Expo's `experiments.baseUrl` is what makes the
+  app live under `/app`, but the CLI applies it to *every* platform, so putting it in `app.json` would
+  break the phone app. It's switched on by `DEN_WEB_BASE_URL`, which only `scripts/build-site.mjs` sets,
+  never `eas.json` or EAS variables (your condition). As a safety net, `app.config.js` throws if it ever
+  sees that variable together with `EAS_BUILD` (EAS sets `EAS_BUILD=true` on its build servers,
+  docs.expo.dev/eas/environment-variables/usage).
+- **`site/package.json`** (`"type": "module"`) is only there so Node treats `worker.js` as a modern
+  module when the test imports it. **`tsconfig.json`** now skips `site/public/app`: TypeScript crashed
+  (stack overflow) trying to read the built bundle.
+- **Checked locally** with `wrangler dev`: every redirect and 404 rule, `assetlinks.json` served as
+  `application/json` (the dot-folder `.well-known` *is* uploaded), the app loading under `/app`, and an
+  invite link carried through to the sign-in screen.
+- **Cost:** two hops for a bare `/join` (`/join` → `/app` → `/app/`), harmless. Someone who copies the
+  address *after* the redirect gets `/app/join/CODE`, which opens the website, not the phone app.
+
 **Peek shows first names only, and locks like a join** (2026-12-19, while building Task 2)
 - **Context:** the plan said "first name, colour, emoji". Profiles store one `name` field, which some people
   might fill with a full name.
@@ -1607,6 +1639,16 @@ TypeScript + ESLint are the checks.
 - **What mattered:** effort, review time, the Play Store's data-safety and privacy rules, how roommates install it.
 - **Choice:** undecided (you asked not to decide yet; nothing in Map step 6 locks it in).
 - **Revisit when:** roommates are ready for a week-long trial.
+
+**Website preview builds** (discussed 2026-12-20)
+- **Context:** Cloudflare can build a test copy of the site for every non-`main` branch.
+- **For now:** off. Everything is pushed straight to `main`, so previews would never run; `npm run site:dev`
+  is the local test copy, and Cloudflare's Deployments page can roll back a bad push.
+- **Plan for a real launch:** turn previews on (Worker → Settings → Build; preview command
+  `npx wrangler preview --config site/wrangler.jsonc`, not the default), work in branches, merge to
+  `main` through a pull request. At the same time: a separate Supabase project for real users (previews
+  stay on `den-dev`), and the Play Store key's SHA-256 added to `assetlinks.json`.
+- **Revisit when:** people outside the suite start using den.
 
 **How photos are cached on the device** (requirement decided 2026-12-08, method not yet)
 - **Requirement:** cache by file path, so a photo isn't downloaded again every time. Each upload gets a new

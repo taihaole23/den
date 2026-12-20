@@ -13,6 +13,10 @@
     "jest.config.js",
     "android",
     "ios",
-    "supabase/functions"
+    "supabase/functions",
+    // Website build output (npm run build:site): huge bundled JS, not our source.
+    "site/public/app",
+    "site/.wrangler",
+    ".wrangler"
   ]
 }

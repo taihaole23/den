@@ -1193,6 +1193,27 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - *Test it:* `node scripts/test-board-layout.mts` (the 768px rule), then `npx expo start --web` and drag
   the browser window wider and narrower.
 
+### den. on the web: den.ericzhong.ca (hosting phase, Task 2)
+- **What lives where:** `/` is the front page (a placeholder for now), `/app` is the whole den. app,
+  `/join/CODE` is an invite link, and `/.well-known/assetlinks.json` is the note that tells Android
+  "den.ericzhong.ca links belong to the den. app".
+- **How an invite link travels:** someone taps `https://den.ericzhong.ca/join/K7Q2MX`.
+  - Phone with den. installed → Android opens the app straight on the join screen (needs the App Links
+    build, invite-links Task 6). The website never sees the tap.
+  - Anywhere else → the browser asks the website, which answers "go to `/app/join/K7Q2MX`" (a 302
+    redirect). The web app opens on the join card, or remembers the code through sign-in.
+- **Refreshing a page like `/app/settings`:** there's no file called `settings`, so a plain file host
+  would say "not found". A tiny Cloudflare program (`site/worker.js`) catches that and hands back the
+  app's `index.html` instead; the app then reads the address and draws Settings. A file that is truly
+  missing (a `.js` or `.png`) still gets an honest 404.
+- **The `/app` prefix is website-only:** `app.config.js` adds `baseUrl: '/app'` only when
+  `DEN_WEB_BASE_URL` is set, and only `scripts/build-site.mjs` sets it. Phone builds never see it.
+- **Commands:** `npm run build:site` builds the web app into `site/public/app` (not saved in git);
+  `npm run site:dev` runs the whole site on your computer at `http://localhost:8787`, exactly like
+  Cloudflare will. Every push to `main` rebuilds and redeploys the live site.
+- *Test it:* `node scripts/test-site-worker.mts` (every link rule) and `node scripts/test-app-config.mts`
+  (the prefix never reaches phone builds). Setup steps for the live site: `docs/web-deploy.md`.
+
 ---
 
 ## 13. The Map tab

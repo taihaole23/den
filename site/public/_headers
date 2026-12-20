@@ -1,0 +1,3 @@
+# Android checks this file to trust den. links (App Links). It must be JSON, no redirect.
+/.well-known/assetlinks.json
+  Content-Type: application/json

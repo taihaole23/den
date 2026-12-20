@@ -45,3 +45,8 @@ yarn-error.*
 
 # Icon generator check sheet (scripts/icons/make.js)
 scripts/icons/preview.png
+
+# Website build output + wrangler's local cache (npm run build:site / site:dev)
+site/public/app/
+site/.wrangler/
+.wrangler/
