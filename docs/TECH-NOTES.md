@@ -59,6 +59,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `expo-crypto` | ~58.0.9 | `randomUUID()`: the phone makes a new list item's id itself (`src/lib/list.ts`). | So an optimistic row keeps the same id after it's saved. |
 | `expo-location` | ~58.0.24 | Asks for location permission and follows you while den. is open (`src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts`). | Foreground only for now (section 7). |
 | `expo-image-picker` | ~58.0.10 | Opens the camera or the photo picker for a profile photo, with Android's square crop screen (`src/lib/avatarPhoto.ts`). Its `app.json` plugin sets the camera question's text and blocks the microphone permission (we never record). | Expo's standard picker. On the web it opens a file picker. Native code: needs a new development build. |
+| `expo-camera` | ~58.0.15 | The live camera for the QR scanner (`src/app/scan.tsx`): `CameraView` with `barcodeScannerSettings={{ barcodeTypes: ['qr'] }}` + `onBarcodeScanned`, and `useCameraPermissions({ request: true })`. Its `app.json` plugin shares image-picker's camera text, and `recordAudioAndroid: false` keeps the microphone permission out. | Our own den.-styled screen on Google's ML Kit engine (Android), instead of Google's unstyled `launchScanner`. Native code: in the one new build (invite-links Task 6). |
 | `expo-image-manipulator` | ~58.0.16 | Crops, shrinks and re-saves a photo as a new JPEG (`ImageManipulator.manipulate(...).renderAsync()` → `saveAsync`). Re-saving is what drops the location data. | Expo's standard one; works on the web too (draws on a `<canvas>`). Native code. |
 | `expo-localization` | ~58.0.5 | `getCalendars()[0].timeZone`: this phone's time zone ("America/Toronto"), saved with my notification settings so quiet hours are worked out in MY zone (`phoneTimeZone()` in `src/lib/notificationPrefs.ts`, B4). | Installed in step A3 as insurance (native code: in the one build). On web it can be null in older versions, so we fall back to `Intl`. |
 | `expo-image` | ~58.0.19 | Shows photos (`Avatar.tsx`, `ProfileAvatar.tsx`). Its `cacheKey` saves a picture on the phone's disk under a name we choose (the file's path), with a fade-in (`transition`). | React Native's own `<Image>` can only cache by link, and our links change every hour. Native code. |
@@ -116,6 +117,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | Android settings intent | Settings → Motion opens the phone's accessibility settings | `Linking.sendIntent('android.settings.ACCESSIBILITY_SETTINGS')` in `settings.tsx` (Android only) | Built into React Native |
 | Crypto | Random ids for new list items | `expo-crypto` in `src/lib/list.ts` | Library |
 | Camera / photo picker | Taking or choosing a profile photo | `expo-image-picker` in `src/lib/avatarPhoto.ts` | Library over a device API |
+| Camera (live) | Scanning an invite QR, phones only | `expo-camera` in `src/app/scan.tsx` | Library over a device API |
 | Location | Your spot on the Map, foreground only | `expo-location` in `src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts` | Library over a device API |
 | AppState | Knows when den. goes to the background: pauses token refresh, restarts the live channel, stops location; re-checks notification permission on return | `src/lib/supabase.ts`, `src/lib/realtime.ts`, `src/state/MyLocation.tsx`, `src/components/home/PingsCard.tsx` | Built into React Native |
 | Screen reader check | Hold-to-confirm swaps to tap-twice for screen readers (phones only) | `HoldToConfirmRow.tsx` / `ConfirmRow.tsx` | Built into React Native |
@@ -418,6 +420,14 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
    `joinCopy` (`src/lib/suiteCopy.ts`).
 10. **Start route + pending invite, in a suite:** if a pending invite is left over when someone with a suite
    signs in, the start route sends them to `/join/<CODE>` once ("You're in Suite 3A"), and the screen clears it.
+11. **The QR scanner** (`src/app/scan.tsx`, phones only: the ⌗ on "find your suite." isn't drawn on web). Asks
+   for the camera when it opens. Every QR the camera sees goes through `parseInviteCode()`: a den. code →
+   `busy` ref set at once (the camera reports the same QR many times a second), picture paused, `joinSuite`,
+   green corners + tick, Home 0.4 s later. Not a den. code → "That's not a den. code." for 2 s. A code that
+   failed for good (wrong, full) is ignored for the rest of the visit so it can't burn the 10-an-hour limit;
+   offline retries after 3 s; too many tries / no profile / signed out stays frozen. Camera refused → a
+   "camera's off." card: Type the code instead, plus Allow camera (or Open settings once Android won't ask).
+   Words: `scanCopy` in `src/lib/suiteCopy.ts`.
 
 - **Key techniques:** RPC functions as the only way into a table (`SECURITY DEFINER`), a row lock for the
   8-person cap, rate limiting, dynamic routes, a "do it once" ref guard against React's development
@@ -1129,7 +1139,7 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   with a code.
 - **Revisit if:** people expect it to work offline (it can't: only the server can cancel other devices).
 
-**Invite links + QR scanner** (decided 2026-12-19, planned, not built yet)
+**Invite links + QR scanner** (decided 2026-12-19; links, join screen and scanner built, App Links + build to come)
 - **Context:** Scan QR and the `den://join/…` link were both fake. You want every button real before beta,
   and web as a full participant.
 - **Scanner options:** Google's built-in code scanner (`CameraView.launchScanner`: no camera permission,
@@ -1184,6 +1194,22 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   My call: rare, and they can still type a code later.
 - **Revisit if:** people miss the "already in" note, or want the card to show who's in a suite they're not
   allowed to join.
+
+**The QR scanner: what it decides on its own** (2026-12-20, while building Task 4)
+- **A failed code isn't scanned again.** The plan said "on error, resume scanning". But the same QR is still
+  in front of the camera, so a wrong code would be retried every frame and use up your 10 wrong guesses in a
+  second. So: wrong / full → ignored until you close the scanner; offline / unknown → tried again after 3 s;
+  too many tries / no profile / signed out → the scanner stays frozen (every code would fail the same way).
+- **The tick shows only after the join works.** While waiting: a spinner in the window, "Got it. Letting you
+  in…". The plan put the tick first, but then a failed join would show a tick followed by an error.
+- **Permission:** asked every time the scanner opens until it's allowed (`useCameraPermissions({ request: true })`).
+  Refused → "Allow camera" asks again; once Android stops asking, the button opens Settings instead.
+- **Plugin option name:** the plan said `recordAudioAndroidPermission`; the real `expo-camera` option is
+  `recordAudioAndroid: false` (checked in the plugin's types).
+- **One camera text:** image-picker and expo-camera both set the same iPhone camera question, so both now
+  say "…to take a profile photo or scan an invite code." (Android doesn't show this text.)
+- **Web:** no ⌗ button; `/scan` typed by hand still works (the browser asks for the webcam). Harmless, so left in.
+- **Revisit if:** holding still on a wrong code should say so again after a while, or people want a torch button.
 
 **Renaming the suite: owner only, checked by the database** (2026-12-08)
 - **Context:** you asked for "suite name (owner can rename)" in Settings. But since 0001, *any* member could

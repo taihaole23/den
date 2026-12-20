@@ -128,6 +128,16 @@ export default function RootLayout() {
                         contentStyle: { backgroundColor: 'transparent' },
                       }}
                     />
+                    {/* "find your suite." → ⌗: the QR scanner (phones only). See-through, fades
+                    its own background in, so "find your suite." underneath stays put. */}
+                    <Stack.Screen
+                      name="scan"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                    />
                     {/* Same as status: a see-through screen that draws its own sheet. */}
                     <Stack.Screen
                       name="invite"

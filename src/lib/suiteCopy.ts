@@ -128,6 +128,23 @@ export const joinCopy = {
   tryAgain: 'Try again',
 };
 
+// ─── The QR scanner (src/app/scan.tsx) ────────────────────────────────────────
+// Joining problems use suiteErrorCopy above, so the scanner and typing a code say the same thing.
+export const scanCopy = {
+  title: 'point it at the code.',
+  hint: "Your roommate's invite QR. We'll do the rest.",
+  notDen: "That's not a den. code.",
+  joining: 'Got it. Letting you in…',
+  joined: "You're in.",
+  typeInstead: 'Type the code instead',
+  close: 'Close the scanner',
+  // Camera not allowed.
+  deniedTitle: "camera's off.",
+  deniedLine: 'den. needs the camera to scan. You can type the code instead.',
+  allow: 'Allow camera',
+  openSettings: 'Open settings',
+};
+
 // ─── Leaving the suite (Settings) ─────────────────────────────────────────────
 // The warning under "Tap again to leave", worked out the moment you tap, from the people
 // Home has loaded. It picks the next owner the same way the database does

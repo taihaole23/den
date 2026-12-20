@@ -4,7 +4,8 @@
 //
 //   ┌ Got an invite code? ──────────────┐
 //   │ [        K 7 Q 2 M X         ]    │
-//   │ [   Join suite   ]  ( ⌗ )         │   ← Join turns black once all 6 are in
+//   │ [   Join suite   ]  ( ⌗ )         │   ← Join turns black once all 6 are in;
+//   │                                   │     ⌗ opens the QR scanner (src/app/scan.tsx), phones only
 //   │ Tapped an invite link? …          │
 //   └───────────────────────────────────┘
 //   ─────────────── or ───────────────
@@ -17,7 +18,7 @@
 //   already in one   → "Taking you there…", then Home
 
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -42,7 +43,6 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // The small line under the buttons changes to explain what just happened.
 // `problem` turns it red; `badCode` also turns the code box red.
 const IDLE_HINT = "Tapped an invite link? You'll skip this step.";
-const SCAN_HINT = 'QR scanning moves in soon. Type the code for now.';
 type Hint = { text: string; problem: boolean; badCode?: boolean };
 
 export default function FindSuiteScreen() {
@@ -129,14 +129,17 @@ export default function FindSuiteScreen() {
           <View style={styles.joinButton}>
             <ReadyButton label="Join suite" enabled={full} busy={joining} onPress={join} />
           </View>
-          <PressableScale
-            style={styles.scanButton}
-            onPress={() => setHint({ text: SCAN_HINT, problem: false })}
-            accessibilityRole="button"
-            accessibilityLabel="Scan a QR code"
-          >
-            <ScanQrCode size={24} color={colors.text} strokeWidth={2.2} />
-          </PressableScale>
+          {/* No scanner on web: a laptop camera is no way to scan a code. */}
+          {Platform.OS === 'web' ? null : (
+            <PressableScale
+              style={styles.scanButton}
+              onPress={() => router.push('/scan')}
+              accessibilityRole="button"
+              accessibilityLabel="Scan a QR code"
+            >
+              <ScanQrCode size={24} color={colors.text} strokeWidth={2.2} />
+            </PressableScale>
+          )}
         </View>
 
         <SwapText style={[styles.hint, hint.problem && styles.hintWrong]}>{hint.text}</SwapText>

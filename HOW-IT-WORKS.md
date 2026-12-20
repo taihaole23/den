@@ -122,6 +122,7 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/status.tsx` | `/status` | Change Status sheet |
 | `src/app/invite.tsx` | `/invite` | Invite sheet |
 | `src/app/join/[code].tsx` | `/join/K7Q2MX` | Tapped an invite link: "Join Suite 4B?" (or why not) |
+| `src/app/scan.tsx` | `/scan` | QR scanner, from the ⌗ on "find your suite." (phones only) |
 | `src/app/onboarding/...` | `/onboarding/...` | Welcome → Email → Code → Profile → Suite → Invite |
 
 Some special names:
@@ -1158,6 +1159,22 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - *Test it (browser):* sign in, make sure you're not in a suite, then open
   `http://localhost:8081/join/YOURCODE` (a real code from another account). Or open it signed out: you
   land on Welcome, and after signing in you're back on the card.
+
+### Invite links (part 4: the QR scanner)
+- **Where:** "find your suite." → the ⌗ button next to Join suite → `src/app/scan.tsx`. Phones only: on web
+  the button isn't there, and Join suite takes the whole row.
+- **What you see:** the camera, darkened around a rounded window with four corner marks, "point it at the
+  code." on top and **Type the code instead** at the bottom.
+- **The moment it sees a den. QR:** the picture freezes, a spinner, then the corners turn green, a tick pops
+  in, a success buzz, and Home. No "are you sure?" tap.
+- **Anything else:** a random QR → "That's not a den. code." for 2 seconds. A wrong or full suite → the same
+  line typing the code would give, and scanning carries on (that one QR is ignored from then on, so it can't
+  eat your 10 wrong guesses an hour).
+- **Camera refused:** a calm "camera's off." card with Type the code instead and Allow camera (Open settings
+  once Android stops asking).
+- **Library:** `expo-camera` (native code: it works after the next phone build, invite-links Task 6).
+- *Test it:* on the phone, after the new build. In the browser you can open `http://localhost:8081/scan`
+  by hand to see the layout (it asks for the webcam).
 
 ---
 

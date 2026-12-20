@@ -49,9 +49,17 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "den. uses the camera only when you take a profile photo.",
+          "cameraPermission": "den. uses the camera only to take a profile photo or scan an invite code.",
           "photosPermission": "den. opens your photos only when you choose a profile photo.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "den. uses the camera only to take a profile photo or scan an invite code.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       "expo-status-bar",
