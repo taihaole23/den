@@ -79,6 +79,11 @@ Tick things off as you go (`- [x]`).
 - [ ] Privacy policy + Google Play data safety form
 - [ ] Add the **Play App Signing** key's SHA-1 as a second Android OAuth client in Google Cloud (Play re-signs
       the app, so Google sign-in from a Play install fails with DEVELOPER_ERROR until this is done)
+- [ ] Add the **Play App Signing** key's SHA-256 to `site/public/.well-known/assetlinks.json` (second entry
+      in the list) and redeploy, or invite links open the browser instead of a Play-installed den.
+- [ ] Before the first Play build: switch background location OFF in `app.json`
+      (`isAndroidBackgroundLocationEnabled` + `isAndroidForegroundServiceEnabled` → `false`) unless Map v2
+      is built. Play rejects apps that list it without using it
 - [ ] Google sign-in: publish the consent screen (out of Testing mode) so anyone can sign in, not just test users
 - [ ] Google Play's "delete your account" web link (a page that lets people ask for deletion without the app)
 - [ ] Decide whether deleting your account should ask for a fresh sign-in code first

@@ -1198,8 +1198,13 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
   `/join/CODE` is an invite link, and `/.well-known/assetlinks.json` is the note that tells Android
   "den.ericzhong.ca links belong to the den. app".
 - **How an invite link travels:** someone taps `https://den.ericzhong.ca/join/K7Q2MX`.
-  - Phone with den. installed → Android opens the app straight on the join screen (needs the App Links
-    build, invite-links Task 6). The website never sees the tap.
+  - Phone with den. installed → Android opens the app straight on the join screen. The website never
+    sees the tap. This works because of a handshake with two halves: `app.json` says "den. handles
+    `https://den.ericzhong.ca/join…`" (`android.intentFilters`, with `autoVerify`), and the website's
+    `assetlinks.json` says "yes, and here is the fingerprint of den.'s signing key". Android checks the
+    website's half **once, when the app is installed**. If the two don't match, links quietly open in the
+    browser instead. Check it on the phone with
+    `adb shell pm get-app-links ca.ericzhong.den` (should say `verified`).
   - Anywhere else → the browser asks the website, which answers "go to `/app/join/K7Q2MX`" (a 302
     redirect). The web app opens on the join card, or remembers the code through sign-in.
 - **Refreshing a page like `/app/settings`:** there's no file called `settings`, so a plain file host

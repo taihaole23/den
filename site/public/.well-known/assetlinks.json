@@ -4,7 +4,7 @@
     "target": {
       "namespace": "android_app",
       "package_name": "ca.ericzhong.den",
-      "sha256_cert_fingerprints": ["35:2E:7B:D5:0F:90:27:62:DB:F2:37:E3:E9:31:48:15:3E:DB:81:1F:54:6B:54:EB:B3:54:87:D2:99:14:20:5"]
+      "sha256_cert_fingerprints": ["35:2E:7B:D5:0F:90:27:62:DB:F2:37:E3:E9:31:48:15:3E:DB:81:1F:54:6B:54:EB:B3:54:87:D2:99:14:20:54"]
     }
   }
 ]

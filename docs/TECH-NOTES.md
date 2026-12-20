@@ -57,7 +57,10 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `expo-haptics` | ~58.0.8 | Small vibrations on taps, saves and errors. | The design rules ask for it. |
 | `expo-clipboard` | ~58.0.4 | Copies the invite code/link. | |
 | `expo-crypto` | ~58.0.9 | `randomUUID()`: the phone makes a new list item's id itself (`src/lib/list.ts`). | So an optimistic row keeps the same id after it's saved. |
-| `expo-location` | ~58.0.24 | Asks for location permission and follows you while den. is open (`src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts`). | Foreground only for now (section 7). |
+| `expo-location` | ~58.0.24 | Asks for location permission and follows you while den. is open (`src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts`). | Foreground only in the code (section 7). Since 2026-12-20 the build *also* carries the background-location permissions (`isAndroidBackgroundLocationEnabled` + foreground service, with our notification icon), unused until Map v2. Must be switched off before a Play Store build unless Map v2 exists (section 7, "Ready-for-later build"). |
+| `expo-task-manager` | ~58.0.16 | Runs code when the app is closed (e.g. "a new location arrived"). Not used yet. | Installed early for Map v2's background sharing, so that feature doesn't need another build. Its `app.json` plugin only changes iOS. Native code. |
+| `expo-secure-store` | ~58.0.4 | Encrypted key → value storage on the phone (Android Keystore). Not used yet. | Installed early for "encrypted session storage" (before public release). Native code. |
+| `react-native-webview` | 14.0.1 | Shows a web page inside the app. Not used yet. | Installed early for the sign-in CAPTCHA (Cloudflare Turnstile runs in a web page). Native code; no `app.json` plugin needed. |
 | `expo-image-picker` | ~58.0.10 | Opens the camera or the photo picker for a profile photo, with Android's square crop screen (`src/lib/avatarPhoto.ts`). Its `app.json` plugin sets the camera question's text and blocks the microphone permission (we never record). | Expo's standard picker. On the web it opens a file picker. Native code: needs a new development build. |
 | `expo-camera` | ~58.0.15 | The live camera for the QR scanner (`src/app/scan.tsx`): `CameraView` with `barcodeScannerSettings={{ barcodeTypes: ['qr'] }}` + `onBarcodeScanned`, and `useCameraPermissions({ request: true })`. Its `app.json` plugin shares image-picker's camera text, and `recordAudioAndroid: false` keeps the microphone permission out. | Our own den.-styled screen on Google's ML Kit engine (Android), instead of Google's unstyled `launchScanner`. Native code: in the one new build (invite-links Task 6). |
 | `expo-image-manipulator` | ~58.0.16 | Crops, shrinks and re-saves a photo as a new JPEG (`ImageManipulator.manipulate(...).renderAsync()` → `saveAsync`). Re-saving is what drops the location data. | Expo's standard one; works on the web too (draws on a `<canvas>`). Native code. |
@@ -904,7 +907,7 @@ These are OK while den. is a few suites of people who know each other. Revisit b
 | **React Context** | Shared state any screen can read. | `MyStatus.tsx`, `Suite.tsx`, `ShoppingList.tsx`. |
 | **Development build vs Expo Go** | Your own app with native code baked in, vs Expo's ready-made app. | Needed for MapLibre on Android. |
 | **Foreground vs background** | App on screen vs not. Background location needs extra permissions and a Play declaration. | Location is foreground-only. |
-| **Deep link / App Link** | A link that opens an app. Verified `https://` App Links can't be hijacked by other apps. | `https://den.ericzhong.ca/join/CODE` (App Links coming in the next build; old `den://` QRs still read). |
+| **Deep link / App Link** | A link that opens an app. Verified `https://` App Links can't be hijacked by other apps. | `https://den.ericzhong.ca/join/CODE` (App Links on since the 2026-12-20 build; old `den://` QRs still read). |
 
 ---
 
@@ -1161,6 +1164,36 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   can't be used to guess faster. Signed out: the code is remembered through sign-in and profile (24 h).
 - **Trade-off:** anyone holding a valid code can see first names before joining. That's acceptable because
   the code is already the secret.
+
+**App Links switched on** (built 2026-12-20, invite-links Task 6)
+- `app.json` → `android.intentFilters`: `VIEW` on `https://den.ericzhong.ca` with `pathPrefix: "/join"`,
+  `autoVerify: true`, categories `BROWSABLE` + `DEFAULT`. Only `/join` links: the front page and `/app`
+  stay in the browser.
+- The website's half is `site/public/.well-known/assetlinks.json` with the **SHA-256** of the EAS
+  development key (from `npx eas credentials`). Not the same as the **SHA-1** in Google Cloud, which is
+  for Google sign-in: same key, different fingerprint format, different place.
+- **Order matters:** Android checks the website once, at install time. Deploy the real fingerprint first,
+  then install the build. Got it wrong? Fix the site, then reinstall (or `adb shell pm verify-app-links
+  --re-verify ca.ericzhong.den`).
+- Checked with a local `expo prebuild` (2026-12-20): the filter is in the manifest with
+  `autoVerify="true"`, CAMERA is there and RECORD_AUDIO is marked removed.
+- **Lesson:** a prebuild in a copied folder with a *linked* `node_modules` hung forever (spinning CPU).
+  Prebuild in the real project works: `android/` is git-ignored; delete it afterwards, and put back the
+  two `package.json` scripts prebuild rewrites (`android`/`ios` → `expo run:…`).
+
+**Ready-for-later build** (decided 2026-12-20)
+- **Context:** every native library needs a new build (~20 min in the cloud + reinstall). We were making
+  one anyway for App Links.
+- **Choice (your call):** put in the native pieces for features on the roadmap now, unused:
+  `expo-task-manager` + background location (Map v2), `expo-secure-store` (encrypted session),
+  `react-native-webview` (CAPTCHA).
+- **Left out:** dark mode (switching `userInterfaceStyle` would change today's look before a dark theme
+  exists), alternate icons (skipped before: buggy plugins), calendar access (schedules not designed yet).
+- **The catch:** Google Play reviews **permissions**, not libraries. Background location in a Play build
+  needs a declaration form + video, and apps that list it without using it get rejected. A development
+  build is sideloaded, so it declares nothing. Before the first Play build, set
+  `isAndroidBackgroundLocationEnabled` and `isAndroidForegroundServiceEnabled` back to `false` unless Map
+  v2 is built (ROADMAP). The libraries without permissions can stay.
 
 **Web version: desktop layout + front page + hosting** (decided 2026-12-20; desktop board built the same day)
 - **Context:** putting the web version online for invite links also makes `den.ericzhong.ca` a public
