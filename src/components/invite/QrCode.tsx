@@ -23,6 +23,7 @@ import type { SharedValue } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import QRCode from 'qrcode';
 
+import { IS_WEB, cssEase, setAfterFirstFrame, webTransition } from '../../lib/webMotion';
 import { colors } from '../../theme';
 
 const TARGET_SIZE = 156; // roughly how big (px) the code is drawn
@@ -41,7 +42,7 @@ export function QrCode({ value }: Props) {
   const { size, cell, bands } = useMemo(() => buildBands(value), [value]);
 
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion || IS_WEB) return; // the web draws in with CSS instead (WebBands below)
     progress.set(0);
     progress.set(withDelay(DRAW_DELAY, withTiming(1, { duration: DRAW_MS, easing: Easing.out(Easing.quad) })));
   }, [value, reduceMotion, progress]);
@@ -50,11 +51,40 @@ export function QrCode({ value }: Props) {
 
   return (
     <View style={{ width: px, height: px }} accessible accessibilityRole="image" accessibilityLabel="QR code for your suite's invite link">
-      {bands.map((d, i) => (
-        <Band key={i} index={i} path={d} px={px} progress={progress} />
-      ))}
+      {IS_WEB ? (
+        // key: a new code starts a fresh draw-in, from blank.
+        <WebBands key={value} bands={bands} px={px} instant={reduceMotion} />
+      ) : (
+        bands.map((d, i) => <Band key={i} index={i} path={d} px={px} progress={progress} />)
+      )}
     </View>
   );
+}
+
+// The web version of the sweep. Same look, but each stripe's fade is handed to the browser as
+// its own CSS transition (see lib/webMotion.ts), so it stays smooth while the sheet is still
+// sliding in. The phone version moves one `progress` along an ease-out curve and each stripe
+// fades over its slice of it; here we work out, once, when each stripe's slice starts and ends.
+const totalSlices = BANDS + OVERLAP;
+const timeAt = (p: number) => DRAW_MS * (1 - Math.sqrt(1 - p)); // when ease-out-quad progress reaches p
+const WEB_STRIPES = Array.from({ length: BANDS }, (_, i) => {
+  const start = timeAt(i / totalSlices);
+  const end = timeAt(Math.min(1, (i + OVERLAP) / totalSlices));
+  return webTransition(['opacity'], end - start, cssEase.outQuad, DRAW_DELAY + start);
+});
+
+function WebBands({ bands, px, instant }: { bands: string[]; px: number; instant: boolean }) {
+  const shown = useSharedValue(instant ? 1 : 0);
+  useEffect(() => (instant ? undefined : setAfterFirstFrame(shown, 1)), [instant, shown]);
+  const style = useAnimatedStyle(() => ({ opacity: shown.value }));
+
+  return bands.map((d, i) => (
+    <Animated.View key={i} style={[StyleSheet.absoluteFill, style, WEB_STRIPES[i]]} pointerEvents="none">
+      <Svg width={px} height={px}>
+        <Path d={d} fill={colors.text} />
+      </Svg>
+    </Animated.View>
+  ));
 }
 
 function Band({ index, path, px, progress }: { index: number; path: string; px: number; progress: SharedValue<number> }) {

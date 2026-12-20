@@ -200,8 +200,10 @@ export default function StatusScreen() {
 const SIDE = space.lg + 4; // the screen's side margin
 
 const styles = StyleSheet.create({
+  // Only as tall as its content (the sheet fits it); shrinks and scrolls on a short screen.
   scroll: {
-    flex: 1,
+    flexGrow: 0,
+    flexShrink: 1,
   },
   body: {
     paddingHorizontal: SIDE,

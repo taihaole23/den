@@ -22,6 +22,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from '../lib/haptics';
 import { useIsBoard } from '../lib/useIsBoard';
+import { IS_WEB, cssEase, webTransition } from '../lib/webMotion';
 import { useRouter } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { CircleDashed, House, MapPin, ShoppingBag, SlidersHorizontal } from 'lucide-react-native';
@@ -52,6 +53,8 @@ const CENTRE_LIFT = 22; // how far the button pokes up above the island
 // tiny wobbles. Ease-out = starts quick, slows gently into place.
 const pillGlide = { duration: 260, easing: Easing.out(Easing.cubic) };
 const settle = { duration: motion.normal, easing: Easing.out(Easing.cubic) };
+// The pill's glide on the website, as a CSS transition (see lib/webMotion.ts).
+const webPillGlide = webTransition(['transform'], 260, cssEase.outCubic);
 
 const ISLAND_BOTTOM_GAP = space.md; // space between the island and the bottom of the screen
 
@@ -84,11 +87,16 @@ export function IslandTabBar({ state, descriptors, emitter, navigateToTab }: Bot
   const activeSlot = useSharedValue(slotForTab(state.index));
 
   useEffect(() => {
-    activeSlot.set(withTiming(slotForTab(state.index), pillGlide));
+    activeSlot.set(IS_WEB ? slotForTab(state.index) : withTiming(slotForTab(state.index), pillGlide));
   }, [state.index, activeSlot]);
+
+  // Web: the glide switches on only once the pill has been drawn in its first spot. Otherwise
+  // measuring the island on page load (width 0 → real width) would slide it in from the left.
+  const [webGlide, setWebGlide] = useState(false);
 
   const onIslandLayout = (e: LayoutChangeEvent) => {
     slotWidth.set((e.nativeEvent.layout.width - ISLAND_PADDING * 2) / 5);
+    if (IS_WEB && !webGlide) requestAnimationFrame(() => requestAnimationFrame(() => setWebGlide(true)));
   };
 
   const pillStyle = useAnimatedStyle(() => ({
@@ -132,7 +140,7 @@ export function IslandTabBar({ state, descriptors, emitter, navigateToTab }: Bot
       style={[styles.wrapper, { bottom: insets.bottom + ISLAND_BOTTOM_GAP }]}
     >
       <View style={styles.island} onLayout={onIslandLayout}>
-        <Animated.View style={[styles.activePill, pillStyle]} />
+        <Animated.View style={[styles.activePill, pillStyle, webGlide && webPillGlide]} />
         {renderTab(0)}
         {renderTab(1)}
         <View style={styles.slot} />

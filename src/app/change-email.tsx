@@ -21,10 +21,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
-import { scheduleOnRN } from 'react-native-worklets';
 import * as Haptics from '../lib/haptics';
 
 import { CodeBoxes, FOCUS_AFTER_SLIDE_MS, type CodeTone } from '../components/onboarding/CodeBoxes';
@@ -42,6 +41,7 @@ import {
 import { changeEmailCopy, changeEmailHints, checkErrorCopy } from '../lib/authCopy';
 import { formatCountdown, useCountdown } from '../lib/useCountdown';
 import { useSession } from '../state/Session';
+import { useScreenFade } from '../lib/useScreenFade';
 import { colors, fonts, motion, radius, shadow, space, statusColors, touchTarget, type } from '../theme';
 
 const SCREEN_PADDING = 20;
@@ -71,24 +71,14 @@ function ChangeEmail({ currentEmail }: { currentEmail: string | null }) {
   const [codeRound, setCodeRound] = useState(0); // a fresh code step (and countdown) each time we get there
 
   // ─── Opening and closing (same as Profile) ───
-  const backdrop = useSharedValue(0);
-  const content = useSharedValue(1);
-  useEffect(() => {
-    backdrop.set(withTiming(1, { duration: motion.fast }));
-  }, [backdrop]);
+  const fade = useScreenFade();
 
   const closing = useRef(false);
   const close = useCallback(() => {
     if (closing.current) return;
     closing.current = true;
-    const go = () => (router.canGoBack() ? router.back() : router.replace('/profile'));
-    content.set(withTiming(0, { duration: motion.fast }));
-    backdrop.set(
-      withTiming(0, { duration: motion.normal }, (finished) => {
-        if (finished) scheduleOnRN(go);
-      })
-    );
-  }, [router, content, backdrop]);
+    fade.fadeOut(() => (router.canGoBack() ? router.back() : router.replace('/profile')));
+  }, [router, fade]);
 
   const back = useCallback(() => (step === 'code' ? setStep('pick') : close()), [step, close]);
 
@@ -103,13 +93,11 @@ function ChangeEmail({ currentEmail }: { currentEmail: string | null }) {
     }, [back])
   );
 
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: backdrop.value }));
-  const contentStyle = useAnimatedStyle(() => ({ opacity: content.value }));
 
   return (
     <View style={styles.screen}>
-      <Animated.View pointerEvents="none" style={[styles.backdrop, backdropStyle]} />
-      <Animated.View style={[styles.fill, contentStyle]}>
+      <Animated.View pointerEvents="none" style={[styles.backdrop, fade.backdropStyle]} />
+      <Animated.View style={[styles.fill, fade.contentStyle]}>
         <ScrollView
           contentContainerStyle={[
             styles.content,

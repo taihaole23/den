@@ -18,6 +18,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import * as Haptics from '../../lib/haptics';
+import { IS_WEB, cssEase, setAfterFirstFrame, webTransition } from '../../lib/webMotion';
 import type { LucideIcon } from 'lucide-react-native';
 
 import { colors, fonts, motion, radius, shadow, space } from '../../theme';
@@ -54,6 +55,12 @@ const easeIn = { duration: motion.fast, easing: Easing.in(Easing.quad) };
 // Easing.back overshoots its target once and settles: a "pop" with no wobble.
 const pop = { duration: 280, easing: Easing.out(Easing.back(1.6)) };
 
+// The same moves for the website, as CSS transitions (see lib/webMotion.ts).
+const webDimOpen = webTransition(['opacity'], motion.normal, cssEase.outCubic);
+const webDimClose = webTransition(['opacity'], motion.fast, cssEase.inQuad);
+const webMenuOpen = webTransition(['opacity', 'transform'], [motion.normal, 280], [cssEase.outCubic, cssEase.outBack]);
+const webMenuClose = webTransition(['opacity', 'transform'], motion.fast, cssEase.inQuad);
+
 export function PlusMenu({ open, anchor, edge, items, onClose }: Props) {
   const { width: screenWidth } = useWindowDimensions();
 
@@ -70,6 +77,22 @@ export function PlusMenu({ open, anchor, edge, items, onClose }: Props) {
   // so the animation doesn't start while the screen is still busy building it.
   useEffect(() => {
     if (!visible) return;
+
+    if (IS_WEB) {
+      if (open) {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        // A fresh open has only just been put on screen: let it draw small and clear first.
+        const id = requestAnimationFrame(() => {
+          shown.set(1);
+          scale.set(1);
+        });
+        return () => cancelAnimationFrame(id);
+      }
+      shown.set(0);
+      scale.set(0.92);
+      const timer = setTimeout(() => setVisible(false), motion.fast); // re-opening cancels this
+      return () => clearTimeout(timer);
+    }
 
     if (open) {
       if (shown.get() === 0) scale.set(START_SCALE); // fresh open: start small
@@ -114,12 +137,12 @@ export function PlusMenu({ open, anchor, edge, items, onClose }: Props) {
     >
       {/* Tap anywhere outside the menu to close it */}
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close menu">
-        <Animated.View style={[StyleSheet.absoluteFill, styles.dim, dimStyle]} />
+        <Animated.View style={[StyleSheet.absoluteFill, styles.dim, dimStyle, open ? webDimOpen : webDimClose]} />
       </Pressable>
 
       <Animated.View
         accessibilityRole="menu"
-        style={[styles.menu, { top, left, width }, menuStyle]}
+        style={[styles.menu, { top, left, width }, menuStyle, open ? webMenuOpen : webMenuClose]}
       >
         <View style={[styles.pointer, { left: pointerLeft }]} />
         {items.map((item, i) => (
@@ -143,6 +166,7 @@ function MenuRow({ item, index, open }: RowProps) {
   // Each row fades and slides up a beat after the one above it.
   useEffect(() => {
     if (!open) return; // on close, the whole menu fades together instead
+    if (IS_WEB) return setAfterFirstFrame(appear, 1);
     appear.set(0);
     appear.set(withDelay(60 + index * ROW_STAGGER, withTiming(1, { duration: 180, easing: Easing.out(Easing.cubic) })));
   }, [open, index, appear]);
@@ -155,7 +179,7 @@ function MenuRow({ item, index, open }: RowProps) {
   const Icon = item.icon;
 
   return (
-    <Animated.View style={style}>
+    <Animated.View style={[style, webTransition(['opacity', 'transform'], 180, cssEase.outCubic, 60 + index * ROW_STAGGER)]}>
       <PressableScale
         onPress={item.onPress}
         scaleTo={0.97}

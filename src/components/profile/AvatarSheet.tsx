@@ -179,7 +179,7 @@ export function AvatarSheet({ ref, person, onPick, onPhoto, onClosed }: Props) {
   });
 
   return (
-    <Sheet ref={sheet} onClosed={onClosed}>
+    <Sheet ref={sheet} onClosed={onClosed} size="full">
       <View style={styles.topRow}>
         <PressableScale
           onPress={() => sheet.current?.close()}

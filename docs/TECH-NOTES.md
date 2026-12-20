@@ -32,6 +32,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | Library | Version | What it does | Why this one |
 |---|---|---|---|
 | `react-native-reanimated` | 4.7.1 | Smooth animations that run off the main JS work (58 files use it). | The design rules ask for it. We use eased `withTiming`, not springs (too wobbly). |
+| ↳ Reanimated CSS transitions | (same package) | Website only: sheets, QR sweep, + menu, tab pill, screen fades are handed to the browser as CSS transitions (`src/lib/webMotion.ts`, `src/lib/useScreenFade.ts`). | Keeps them at full refresh rate while JavaScript is busy (see Decisions → Build and tooling). |
 | `react-native-worklets` | 0.13.0 | The engine Reanimated 4 uses to run animation code on the UI thread. | Required by Reanimated 4. |
 | `react-native-gesture-handler` | ~3.3.0 | Drags and swipes: sheet drag-to-close, swipe-to-hide on the list. | Works with Reanimated. |
 | `react-native-safe-area-context` | ~5.11.1 | Keeps content clear of the notch and the system bars. | Expo standard. |
@@ -907,6 +908,7 @@ These are OK while den. is a few suites of people who know each other. Revisit b
 | **React Context** | Shared state any screen can read. | `MyStatus.tsx`, `Suite.tsx`, `ShoppingList.tsx`. |
 | **Development build vs Expo Go** | Your own app with native code baked in, vs Expo's ready-made app. | Needed for MapLibre on Android. |
 | **Foreground vs background** | App on screen vs not. Background location needs extra permissions and a Play declaration. | Location is foreground-only. |
+| **Compositor thread** ★ | The browser's own drawing thread. It can run transform/opacity animations by itself, so they stay smooth while JavaScript is busy. | Website sheets, menu, fades (`src/lib/webMotion.ts`). |
 | **Deep link / App Link** | A link that opens an app. Verified `https://` App Links can't be hijacked by other apps. | `https://den.ericzhong.ca/join/CODE` (App Links on since the 2026-12-20 build; old `den://` QRs still read). |
 
 ---
@@ -1556,6 +1558,15 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   from ~36 KB to ~80 KB. English only for now.
 - **Revisit if:** den. gets other languages (CLDR has keywords for them too).
 
+**Sheets fit their content** (2026-12-20, your call)
+- **Context:** the mockups draw Change status and Invite as full-screen pages, so the sheets were built full
+  height. As sheets, that left a big empty bottom half ("way too long, so much dead space").
+- **Choice:** `Sheet` defaults to `size="fit"`: only as tall as its content, pinned to the bottom, capped just
+  below the top of the screen. The avatar picker keeps `size="full"` (its height changes while you search).
+  Invite now scrolls too, so a short phone can still reach "In the suite" (it was cut off before).
+- **Why:** Home stays visible above the sheet, so it feels like a quick layer, not a new page.
+- **Differs from the mockups** on purpose: they show these as whole pages.
+
 **Sheets on the web: plain scroll view + touch-action** (2026-12-08, bug you found)
 - **Bug:** on the web with a finger, a sheet couldn't be dragged down from its scrolling part, only
   closed with ✕. True for the status sheet too. Measured with fake touches (Chrome DevTools Protocol):
@@ -1687,6 +1698,24 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   showing it. On Android the row opens the phone's accessibility settings.
 - **Revisit if:** someone wants den. calmer than their phone. Reanimated's `<ReducedMotionConfig mode=…>`
   can force it (it logs a warning in development).
+
+**Website animations run as CSS transitions** (2026-12-20)
+- **Context:** on your S24 in Chrome, sheets on den.ericzhong.ca felt laggy, not 120Hz. Measured on a
+  production build with the CPU slowed 4×: right after a tap, building the new screen blocked JavaScript for
+  ~40ms + ~100ms. Reanimated's web animations are worked out frame by frame in JavaScript, so the invite sheet
+  first appeared already ~60% of the way up, and the rest ran at 12–18ms a frame (120Hz needs 8ms).
+- **Options:** make screens cheaper to build (helps, never fully fixes it); drop or shorten the animations
+  (you wanted to keep them); hand them to the browser as CSS transitions.
+- **Choice:** CSS transitions, website only, via Reanimated 4's own CSS support (on web it writes real
+  `transition` styles; checked in `node_modules/react-native-reanimated/src/css/web/managers/`). Same
+  durations, curves converted to their exact `cubic-bezier` twins. Phone code paths untouched.
+- **Why:** the browser's compositor runs transform/opacity transitions on its own thread, so they keep going
+  while JavaScript is blocked. After: the sheet starts fully off-screen and glides every frame.
+- **Cost:** two code paths in the converted files (web/phone). Only transform and opacity can be handed off.
+  Drags still run in JavaScript (they follow the finger), with the transition switched off meanwhile.
+- **Not converted:** press-shrink, chip pop, status word swap and similar small ones. Short, and they play
+  while nothing else is busy.
+- **Revisit if:** a new big animation feels choppy on the website: use the same `webTransition` pattern.
 
 **No Prettier.** **Why:** the files were never Prettier-formatted, and running it would rewrite everything.
 TypeScript + ESLint are the checks.
@@ -2499,6 +2528,16 @@ TypeScript + ESLint are the checks.
 - **Result:** found that Gradle rejects the project name "den." because of the trailing period, and wrote a
   small config plugin to give Gradle `den` while the app keeps "den.". One style file now drives both the web
   and Android maps.
+
+**6. Making the website feel native at 120Hz**
+- **Problem:** sheets on the website felt laggy on a 120Hz phone, but the animation code was simple.
+- **Options:** guess and tweak, or measure first. Measured frame gaps on a production build with the CPU
+  slowed down: building the new screen froze JavaScript for ~140ms right as the 300ms slide started, and
+  Reanimated on the web animates in JavaScript, so most of the slide was skipped.
+- **Chose:** handed the big animations to the browser's compositor as CSS transitions (website only), with
+  the same timings and curves, and switched them off while a finger drags the sheet.
+- **Result:** compared old vs new builds frame by frame. Old: the sheet first showed up 60% of the way up.
+  New: it starts off-screen and glides the whole way, even with a freeze in the middle.
 
 ---
 

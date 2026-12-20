@@ -12,7 +12,7 @@ import { X } from 'lucide-react-native';
 
 import { InvitePanel } from '../components/invite/InvitePanel';
 import { PressableScale } from '../components/PressableScale';
-import { Sheet } from '../components/Sheet';
+import { Sheet, SheetScrollView } from '../components/Sheet';
 import type { SheetHandle } from '../components/Sheet';
 import { useMyProfile } from '../state/MyStatus';
 import { useSession } from '../state/Session';
@@ -56,7 +56,12 @@ export default function InviteSheetScreen() {
 
   return (
     <Sheet ref={sheet} onClosed={leave}>
-      <View style={[styles.body, { paddingBottom: insets.bottom + space.lg }]}>
+      {/* Scrolls only on a phone too short to show it all. */}
+      <SheetScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.lg }]}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.header}>
           <View style={styles.headerText}>
             <Text style={type.title}>invite to {suite.name}.</Text>
@@ -80,14 +85,17 @@ export default function InviteSheetScreen() {
           enterDelay={null}
           onNewCode={isOwner ? newCode : undefined}
         />
-      </View>
+      </SheetScrollView>
     </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
+  scroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
   body: {
-    flex: 1,
     paddingHorizontal: space.lg + 4,
     gap: space.lg + 4,
   },

@@ -138,7 +138,11 @@ To move between screens the code uses `router.push('/status')` (go forward, "bac
 returns you) or `router.replace('/')` (swap, no going back, used when finishing onboarding).
 
 **Sheets** (Change Status, Invite) are see-through screens laid over the tabs;
-the screen draws its own white sheet that slides up.
+the screen draws its own white sheet that slides up. A sheet is **only as tall as what's inside**
+and sits on the bottom edge, so Home stays visible above it. The emoji picker passes `size="full"`
+(always reaches the top), because searching changes its height and a fitted sheet would jump around.
+Inside a fitted sheet, use `flexShrink: 1` (take what you need, give some back on a short screen),
+not `flex: 1` (fill everything), which would collapse to nothing in a sheet that has no set height.
 
 **When a sheet is taller than the screen** (`src/components/Sheet.tsx`):
 - Put the middle in a `<SheetScrollView>` and keep the main button outside it, so the button is
@@ -254,6 +258,16 @@ npx expo lint        # code style check
 - **Haptics go through `src/lib/haptics.ts`,** never straight to `expo-haptics`, so Settings → feel →
   Haptics can switch every buzz off at once. Same three functions, so files just import it instead.
 - **Web quirks:** in the browser, animations share time with everything else, so heavy work at the same moment can make them stutter. That's why tabs are all built at startup (`lazy: false`). Usually, though, a glitch has turned out to be our code, not "just the web".
+- **On the website, the big moves are CSS transitions** (`src/lib/webMotion.ts`). On a phone, Reanimated
+  animates on its own thread. In a browser it works out every frame in JavaScript, on the same thread that
+  builds the new screen, so a sheet opening used to lose the first half of its slide. Now the website hands
+  these to the browser, which keeps them going at the screen's full refresh rate (120Hz on your S24) even
+  while JavaScript is busy: sheets (open, close, flick, glide back), the QR sweep, the + menu, the tab bar's
+  grey pill, and the fades on Profile / Change email / Settings sub-pages (`src/lib/useScreenFade.ts`).
+  Same timings and curves as the phone; the phone code didn't change. **The pattern:** put
+  `webTransition([...])` in the Animated.View's style, then just `set` the value (no `withTiming`). A view
+  that has just appeared needs one drawn frame first (`setAfterFirstFrame`), or the browser jumps instead of
+  gliding. Small press/pop animations stay as they were: they only play while nothing else is happening.
 
 ---
 

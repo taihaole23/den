@@ -29,11 +29,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import * as Haptics from '../lib/haptics';
-import { scheduleOnRN } from 'react-native-worklets';
 import { Camera, ChevronLeft } from 'lucide-react-native';
 
 import { RoommateRow } from '../components/home/RoommateRow';
@@ -55,6 +54,7 @@ import { deleteCopy, deleteWarning, editCopy, photoCopy } from '../lib/profileCo
 import { useMyStatus } from '../state/MyStatus';
 import { useSession } from '../state/Session';
 import { useSuite } from '../state/Suite';
+import { useScreenFade } from '../lib/useScreenFade';
 import { allAvatarColors, colors, fonts, motion, radius, shadow, space, type } from '../theme';
 import type { AvatarColorKey } from '../theme';
 
@@ -249,25 +249,15 @@ function ProfilePage({ userId }: { userId: string }) {
   );
 
   // ─── Opening and closing ───
-  const backdrop = useSharedValue(0);
-  const content = useSharedValue(1);
-  useEffect(() => {
-    backdrop.set(withTiming(1, { duration: motion.fast }));
-  }, [backdrop]);
+  const fade = useScreenFade();
 
   const closing = useRef(false);
   const close = useCallback(() => {
     if (closing.current) return;
     closing.current = true;
     saveName();
-    const go = () => (router.canGoBack() ? router.back() : router.replace('/settings'));
-    content.set(withTiming(0, { duration: motion.fast }));
-    backdrop.set(
-      withTiming(0, { duration: motion.normal }, (finished) => {
-        if (finished) scheduleOnRN(go);
-      })
-    );
-  }, [router, saveName, content, backdrop]);
+    fade.fadeOut(() => (router.canGoBack() ? router.back() : router.replace('/settings')));
+  }, [router, saveName, fade]);
 
   // Android's back button, while this page is the one on screen.
   useFocusEffect(
@@ -281,17 +271,15 @@ function ProfilePage({ userId }: { userId: string }) {
     }, [close, picking])
   );
 
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: backdrop.value }));
-  const contentStyle = useAnimatedStyle(() => ({ opacity: content.value }));
 
   // Seven swatches across, as big as fit (48 at most).
   const swatch = Math.min(48, Math.floor((width - SCREEN_PADDING * 2 - 4 - SWATCH_GAP * 6) / 7));
 
   return (
     <View style={styles.screen}>
-      <Animated.View pointerEvents="none" style={[styles.backdrop, backdropStyle]} />
+      <Animated.View pointerEvents="none" style={[styles.backdrop, fade.backdropStyle]} />
 
-      <Animated.View style={[styles.fill, contentStyle]}>
+      <Animated.View style={[styles.fill, fade.contentStyle]}>
         <ScrollView
           contentContainerStyle={[
             styles.content,

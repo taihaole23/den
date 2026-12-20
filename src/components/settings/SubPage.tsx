@@ -11,13 +11,13 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { BackHandler, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import type { Href } from 'expo-router';
-import { scheduleOnRN } from 'react-native-worklets';
 import { ChevronLeft } from 'lucide-react-native';
 
+import { useScreenFade } from '../../lib/useScreenFade';
 import { colors, motion, radius, shadow, space, type } from '../../theme';
 import { PressableScale } from '../PressableScale';
 import { Toast } from '../Toast';
@@ -38,11 +38,7 @@ export function SubPage({ title, children, fallback, onLeave, toast }: Props) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
-  const backdrop = useSharedValue(0);
-  const content = useSharedValue(1);
-  useEffect(() => {
-    backdrop.set(withTiming(1, { duration: motion.fast }));
-  }, [backdrop]);
+  const fade = useScreenFade();
 
   const onLeaveRef = useRef(onLeave);
   useEffect(() => {
@@ -54,14 +50,8 @@ export function SubPage({ title, children, fallback, onLeave, toast }: Props) {
     if (closing.current) return;
     closing.current = true;
     onLeaveRef.current?.();
-    const go = () => (router.canGoBack() ? router.back() : router.replace(fallback));
-    content.set(withTiming(0, { duration: motion.fast }));
-    backdrop.set(
-      withTiming(0, { duration: motion.normal }, (finished) => {
-        if (finished) scheduleOnRN(go);
-      })
-    );
-  }, [router, fallback, content, backdrop]);
+    fade.fadeOut(() => (router.canGoBack() ? router.back() : router.replace(fallback)));
+  }, [router, fallback, fade]);
 
   // Android's back button, while this page is the one on screen.
   useFocusEffect(
@@ -74,13 +64,10 @@ export function SubPage({ title, children, fallback, onLeave, toast }: Props) {
     }, [close])
   );
 
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: backdrop.value }));
-  const contentStyle = useAnimatedStyle(() => ({ opacity: content.value }));
-
   return (
     <View style={styles.screen}>
-      <Animated.View pointerEvents="none" style={[styles.backdrop, backdropStyle]} />
-      <Animated.View style={[styles.fill, contentStyle]}>
+      <Animated.View pointerEvents="none" style={[styles.backdrop, fade.backdropStyle]} />
+      <Animated.View style={[styles.fill, fade.contentStyle]}>
         <ScrollView
           contentContainerStyle={[
             styles.content,

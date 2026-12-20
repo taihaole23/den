@@ -1,9 +1,10 @@
-// A sheet that slides up from the bottom over a dimmed background.
+// A sheet that slides up from the bottom over a dimmed background. It's only as tall as
+// what's inside (size="full" makes it reach the top whatever's inside).
 //
 //   - Opens: glides up as soon as it appears.
 //   - Swipe down: follows your finger. Let go far enough (or flick) to close,
 //     otherwise it glides back up.
-//   - Tap the dimmed strip at the top to close.
+//   - Tap the dimmed area above it to close.
 //
 // The screen using it can also close it from code (e.g. the X button):
 //
@@ -36,6 +37,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { useIsBoard } from '../lib/useIsBoard';
+import { IS_WEB, cssEase, webTransition } from '../lib/webMotion';
 import { colors, motion, radius, space } from '../theme';
 
 const CLOSE_DISTANCE = 120; // drag at least this far down to close…
@@ -45,6 +47,17 @@ const openEase = { duration: motion.slow, easing: Easing.out(Easing.cubic) };
 const closeEase: WithTimingConfig = { duration: motion.normal, easing: Easing.in(Easing.cubic) };
 // After a swipe the sheet is already moving, so keep going instead of starting slow.
 const flickEase: WithTimingConfig = { duration: 180, easing: Easing.out(Easing.quad) };
+
+// The same three moves, for the website: handed to the browser as CSS transitions so they stay
+// smooth while the new screen is still being built (see lib/webMotion.ts). Same timings, same curves.
+type WebMove = 'open' | 'close' | 'flick';
+const WEB_MOVES: Record<WebMove, { duration: number; curve: (typeof cssEase)[keyof typeof cssEase] }> = {
+  open: { duration: motion.slow, curve: cssEase.outCubic },
+  close: { duration: motion.normal, curve: cssEase.inCubic },
+  flick: { duration: 180, curve: cssEase.outQuad },
+};
+const webSheetMove = (move: WebMove) => webTransition(['transform'], WEB_MOVES[move].duration, WEB_MOVES[move].curve);
+const webBackdropMove = (move: WebMove) => webTransition(['opacity'], WEB_MOVES[move].duration, WEB_MOVES[move].curve);
 
 export type SheetHandle = {
   // Slide out, then call onClosed. `then` runs right after onClosed.
@@ -133,11 +146,15 @@ type Props = {
   ref?: Ref<SheetHandle>;
   onClosed: () => void;
   children: ReactNode;
+  // 'fit' (default): only as tall as what's inside, sitting on the bottom edge. If that's taller
+  // than the screen, it stops just below the top and the inside shrinks (so use a SheetScrollView).
+  // 'full': always reaches up to just below the top, for content that changes height (search results).
+  size?: 'fit' | 'full';
 };
 
 const SHEET_MAX_WIDTH = 560; // desktop board only
 
-export function Sheet({ ref, onClosed, children }: Props) {
+export function Sheet({ ref, onClosed, children, size = 'fit' }: Props) {
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isBoard = useIsBoard(); // wide browser window: a centred sheet, not one stretched edge to edge
@@ -160,16 +177,39 @@ export function Sheet({ ref, onClosed, children }: Props) {
     scrollEdge.current = y;
   };
 
+  // Web only: which CSS move is switched on (null while a finger is dragging the sheet, so it
+  // follows the finger exactly), and where to send the sheet once that move is in place.
+  // The target is set in an effect, after the screen has updated: the browser has to know
+  // about the transition BEFORE the position changes, or it just jumps.
+  const [web, setWeb] = useState<{ move: WebMove | null; to?: number }>({ move: 'open' });
+  const webDone = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
   useEffect(() => {
+    if (IS_WEB) {
+      // Let the browser draw the sheet below the screen once, so it has a "before" to glide from.
+      const id = requestAnimationFrame(() => setWeb({ move: 'open', to: 0 }));
+      return () => cancelAnimationFrame(id);
+    }
     offset.set(withTiming(0, openEase));
   }, [offset]);
+
+  useEffect(() => {
+    if (web.to !== undefined) offset.set(web.to);
+  }, [web, offset]);
+
+  useEffect(() => () => clearTimeout(webDone.current), []);
 
   const finish = () => {
     onClosed();
     afterClose.current?.();
   };
 
-  const slideOut = (ease: WithTimingConfig) => {
+  const slideOut = (ease: WithTimingConfig, move: WebMove) => {
+    if (IS_WEB) {
+      setWeb({ move, to: height });
+      webDone.current = setTimeout(finish, WEB_MOVES[move].duration);
+      return;
+    }
     offset.set(
       withTiming(height, ease, (finished) => {
         // This runs on the animation thread; hop back to normal JavaScript.
@@ -178,11 +218,11 @@ export function Sheet({ ref, onClosed, children }: Props) {
     );
   };
 
-  const close = (then?: () => void, ease = closeEase) => {
+  const close = (then?: () => void, ease = closeEase, move: WebMove = 'close') => {
     if (closing.current) return; // already on its way out
     closing.current = true;
     afterClose.current = then;
-    slideOut(ease);
+    slideOut(ease, move);
   };
 
   useImperativeHandle(ref, () => ({ close }));
@@ -195,6 +235,7 @@ export function Sheet({ ref, onClosed, children }: Props) {
       // Where the finger went down, measured from the sheet's top: where it is now, minus how far it's come.
       const startY = e.y - e.translationY;
       draggingSheet.current = startY < scrollEdge.current || scrollTop.current <= 1;
+      if (IS_WEB && draggingSheet.current && !closing.current) setWeb({ move: null }); // follow the finger, no easing
     },
     onUpdate: (e) => {
       if (closing.current || !draggingSheet.current) return;
@@ -204,7 +245,9 @@ export function Sheet({ ref, onClosed, children }: Props) {
       if (closing.current || !draggingSheet.current) return;
       draggingSheet.current = false;
       if (e.translationY > CLOSE_DISTANCE || e.velocityY > CLOSE_VELOCITY) {
-        close(undefined, flickEase);
+        close(undefined, flickEase, 'flick');
+      } else if (IS_WEB) {
+        setWeb({ move: 'open', to: 0 }); // not far enough: glide back up
       } else {
         offset.set(withTiming(0, openEase)); // not far enough: glide back up
       }
@@ -222,8 +265,10 @@ export function Sheet({ ref, onClosed, children }: Props) {
 
   return (
     <SheetGestureContext.Provider value={{ pan, setScrollTop, setScrollEdge, body }}>
-      <View style={styles.fill}>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
+      <View style={[styles.fill, styles.bottom]}>
+        <Animated.View
+          style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle, web.move && webBackdropMove(web.move)]}
+        >
           <Pressable
             style={styles.fill}
             onPress={() => close()}
@@ -234,10 +279,17 @@ export function Sheet({ ref, onClosed, children }: Props) {
 
         <GestureDetector gesture={pan}>
           <Animated.View
-            style={[styles.sheet, { marginTop: insets.top + space.md }, isBoard && styles.sheetBoard, sheetStyle]}
+            style={[
+              styles.sheet,
+              size === 'full' && styles.fill,
+              { marginTop: insets.top + space.md },
+              isBoard && styles.sheetBoard,
+              sheetStyle,
+              web.move && webSheetMove(web.move),
+            ]}
           >
             {/* collapsable={false}: Android keeps this view, so there's something to measure against. */}
-            <View ref={body} style={styles.fill} collapsable={false}>
+            <View ref={body} style={size === 'full' ? styles.fill : styles.shrink} collapsable={false}>
               <View style={styles.grabber} />
               {children}
             </View>
@@ -252,11 +304,18 @@ const styles = StyleSheet.create({
   fill: {
     flex: 1,
   },
+  // Take what the content needs, and give some back if the screen is too short.
+  shrink: {
+    flexShrink: 1,
+  },
+  bottom: {
+    justifyContent: 'flex-end',
+  },
   backdrop: {
     backgroundColor: 'rgba(17, 17, 20, 0.28)',
   },
   sheet: {
-    flex: 1,
+    flexShrink: 1,
     backgroundColor: colors.background,
     borderTopLeftRadius: radius.cardLg,
     borderTopRightRadius: radius.cardLg,
