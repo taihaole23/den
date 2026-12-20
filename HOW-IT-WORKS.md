@@ -121,6 +121,7 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/location-sharing.tsx` | `/location-sharing` | Settings → Location sharing (a stand-in for now) |
 | `src/app/status.tsx` | `/status` | Change Status sheet |
 | `src/app/invite.tsx` | `/invite` | Invite sheet |
+| `src/app/join/[code].tsx` | `/join/K7Q2MX` | Tapped an invite link: "Join Suite 4B?" (or why not) |
 | `src/app/onboarding/...` | `/onboarding/...` | Welcome → Email → Code → Profile → Suite → Invite |
 
 Some special names:
@@ -1133,6 +1134,30 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - **No guessing.** A wrong code counts as a wrong guess, in the same pile as joining: 10 wrong tries an
   hour, peeks and joins together, then even the right code is refused for a while.
 - *Test it:* run `0026`, then `rls_check.sql` (472–484 PASS).
+
+### Invite links (part 3: the join screen)
+- **Where links land.** `src/app/join/[code].tsx` is the page for `/join/K7Q2MX`. The `[code]` in the file
+  name means "any code": Expo Router hands it to the screen. Phone or web, it's the same screen.
+- **What you see** depends on who you are:
+  - *Signed out* → the code is remembered, and you go to Welcome. After sign-in + profile you come back here.
+  - *No profile yet* → remembered too, then Profile.
+  - *No suite* → a quick peek, then the **"Join Suite 4B?"** card (`src/components/join/JoinCard.tsx`):
+    roommates' initials or emoji in their colours, a black **Join**, and **Not now** (→ "find your suite.").
+  - *Already in that suite* → "You're already in Suite 4B. Taking you home…", then Home.
+  - *In a different suite* → "You're in Suite 3A. Leave it first…" and a Back home button. Nothing is left for you.
+  - *The link's no good* (stale code, full, too many tries, offline, or not a code at all) → a short line
+    saying why, and **Type a code instead**. Offline also gets **Try again**.
+- **Peeks once.** A wrong code counts as one of your 10 wrong guesses, so the screen peeks only once per
+  code. A link that isn't even a code (`/join/hello`) never asks the server.
+- **Forgetting the remembered code.** After Join, Not now, Type a code instead, a dead code, or finding
+  out you're in a suite already. Offline keeps it, so it can try again next time.
+- **Signed in to an account that's already in a suite?** The start route (`src/state/startRoute.ts`) now
+  shows you "You're in Suite 3A" once if a code is still remembered, then forgets it, so it can't pop up
+  later after you leave.
+- Words: `joinCopy` in `src/lib/suiteCopy.ts`.
+- *Test it (browser):* sign in, make sure you're not in a suite, then open
+  `http://localhost:8081/join/YOURCODE` (a real code from another account). Or open it signed out: you
+  land on Welcome, and after signing in you're back on the card.
 
 ---
 

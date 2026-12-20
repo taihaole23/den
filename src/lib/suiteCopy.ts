@@ -81,6 +81,53 @@ export const suiteErrorCopy: ProblemCopy = {
   unknown: "That didn't work. Give it another tap?",
 };
 
+// ─── Tapped an invite link (src/app/join/[code].tsx) ──────────────────────────
+// "Jordan's in." / "Jordan and Sam are in." / "Jordan, Sam and Priya are in." / "…and 2 more are in."
+function whoIsIn(names: string[]): string {
+  if (names.length === 0) return "Nobody's moved in yet. You'd be first.";
+  if (names.length === 1) return `${names[0]}'s in.`;
+  const shown = names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
+  return `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]} are in.`;
+}
+
+export const joinCopy = {
+  // The "Join Suite 4B?" card.
+  title: "you're invited.",
+  looking: 'Looking up that suite…',
+  question: (suiteName: string) => `Join ${suiteName}?`,
+  whoIsIn,
+  join: 'Join',
+  notNow: 'Not now',
+  // Already in the suite the link is for (then Home by itself).
+  alreadyTitle: 'welcome back.',
+  alreadyIn: (suiteName: string | null) => (suiteName ? `You're already in ${suiteName}.` : "You're already in a suite."),
+  alreadyLine: 'Taking you home…',
+  // In a different suite. (Also shown for your own suite's OLD code, so it doesn't say "another".)
+  elsewhereTitle: 'one at a time.',
+  elsewhereLine: (suiteName: string) => `You're in ${suiteName}.`,
+  elsewhereHint: 'Leave it first (in Settings) to join a different one.',
+  goHome: 'Back home',
+  // The link didn't work: [bold line, muted line]. badCode also covers a
+  // code the owner has since reset.
+  problemTitle: "that link didn't work.",
+  problems: {
+    badCode: ["That code's gone stale.", 'Ask your roommate for a fresh link, or type their code instead.'],
+    suiteFull: ["That suite's full up (8 max).", "Ask them if there's room, or start your own."],
+    tooManyTries: ["That's a lot of wrong codes.", 'Take a breather and try again in an hour.'],
+    offline: ["Can't reach den. right now.", 'Check your connection, then try again.'],
+    unknown: ['Something went sideways.', 'Give it another go, or type the code instead.'],
+    noProfile: ["We don't have your name yet.", 'Head back a step and add it?'],
+    signedOut: ["You're not signed in.", 'Sign in, then tap the link again.'],
+  } satisfies Record<Exclude<SuiteActionProblem, 'alreadyInSuite'>, [title: string, line: string]>,
+  // Under the Join button when joining fails but trying again might work.
+  joinProblems: {
+    offline: suiteErrorCopy.offline,
+    unknown: suiteErrorCopy.unknown,
+  },
+  typeInstead: 'Type a code instead',
+  tryAgain: 'Try again',
+};
+
 // ─── Leaving the suite (Settings) ─────────────────────────────────────────────
 // The warning under "Tap again to leave", worked out the moment you tap, from the people
 // Home has loaded. It picks the next owner the same way the database does

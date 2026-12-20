@@ -410,11 +410,20 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
    colour and emoji, in the order they moved in. No photos, ids, statuses or locations. Signed-in only.
    A wrong code returns null and is written to the same `private.join_attempts` as `join_suite`, so peeks
    and joins share ONE 10-wrong-per-hour limit (`too_many_tries`). Feeds the "Join Suite 4B?" card.
+9. **The join screen** (`src/app/join/[code].tsx` + `src/components/join/JoinCard.tsx`): every invite link
+   lands here (a *dynamic route*: `[code]` in the file name matches any value). Signed out / no profile →
+   save the pending invite and go set up. No suite → peek once, then the card (Join → `joinSuite`, success
+   haptic, Home). Already in that suite → Home after a moment. In another suite → "leave it first", no
+   auto-leave. Bad code / full / too many / offline → a short reason + "Type a code instead". Words in
+   `joinCopy` (`src/lib/suiteCopy.ts`).
+10. **Start route + pending invite, in a suite:** if a pending invite is left over when someone with a suite
+   signs in, the start route sends them to `/join/<CODE>` once ("You're in Suite 3A"), and the screen clears it.
 
 - **Key techniques:** RPC functions as the only way into a table (`SECURITY DEFINER`), a row lock for the
-  8-person cap, rate limiting.
-- ⚠️ **Unsure:** whether tapping a `den://join/…` link actually opens den. and fills in the code. I found
-  the link text and the QR, but no code that handles an incoming link.
+  8-person cap, rate limiting, dynamic routes, a "do it once" ref guard against React's development
+  double-run (so one link = one counted guess).
+- `den://join/<CODE>` links and old QRs open the same screen once den. is open (the `den` scheme is already
+  registered; Expo Router maps `den://join/X` to `/join/X`). Phone check comes with the one build (Task 6).
 
 ### Statuses
 1. Centre island button → `src/app/status.tsx` (status wheel + time pills: 30 min / 1 hour / Tonight /
@@ -1158,6 +1167,23 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   checks for a pending invite too. Otherwise the link would be forgotten right at the last step.
 - **Revisit if:** a shared device matters (person A taps a link, signs out, person B signs in within 24 h and
   sees A's card). Sign-out clears it, so only a link tapped while signed out carries over.
+
+**The join screen: what it decides on its own** (2026-12-19, while building Task 3)
+- **"Already in that suite"** is an inline note ("Taking you home…", ~1.4 s) rather than a toast on Home:
+  toasts here belong to one screen each, and this needs no new shared toast. The spec left it to the builder.
+- **In a suite: no peek.** It compares the link's code with your own suite's code and otherwise just says
+  "You're in Suite 3A". Peeking would spend one of your 10 guesses for nothing. So your own suite's *old*
+  code also says "You're in Suite 3A" (worded so it still makes sense).
+- **Start route, extended:** the plan only sent "no suite" people to `/join/<CODE>`. Review Focus 3 wants a
+  person who signs in to an account that's *already* in a suite to see that card and have the code cleared,
+  so the rule now applies whenever there's a pending invite. Without it, a leftover code would pop up within
+  24 h if they left their suite.
+- **When it forgets the pending code:** join, Not now, Type a code instead, dead code, too many tries, in a
+  suite already. Offline and "something went sideways" keep it.
+- **Signed out with a junk link** (`/join/hello`): goes to Welcome without saving anything or saying why.
+  My call: rare, and they can still type a code later.
+- **Revisit if:** people miss the "already in" note, or want the card to show who's in a suite they're not
+  allowed to join.
 
 **Renaming the suite: owner only, checked by the database** (2026-12-08)
 - **Context:** you asked for "suite name (owner can rename)" in Settings. But since 0001, *any* member could

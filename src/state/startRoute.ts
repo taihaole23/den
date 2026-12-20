@@ -6,6 +6,8 @@
 //     …but tapped an invite link (pending invite, src/lib/pendingInvite.ts)
 //                          → "Join Suite 4B?"   /join/K7Q2MX
 //   all set                → Home               /
+//     …but an invite link is still remembered (signed in to an account that's already in
+//      a suite)            → "You're in Suite 3A" /join/K7Q2MX, once: that screen forgets it
 //
 // Used by the tabs (src/app/(tabs)/_layout.tsx), which redirect before drawing
 // anything, and by the sign-in code screen, to know where to go next.
@@ -30,9 +32,7 @@ export function useStartRoute(): StartRoute {
   if (!userId) return { loading: false, href: '/onboarding' };
   if (!profileChecked || !suiteChecked) return { loading: true };
   if (!savedProfile) return { loading: false, href: '/onboarding/profile' };
-  if (!savedSuite) {
-    if (!pendingChecked) return { loading: true }; // a split second at most, on startup
-    return { loading: false, href: pendingInvite ? `/join/${pendingInvite}` : '/onboarding/suite' };
-  }
-  return { loading: false, href: '/' };
+  if (!pendingChecked) return { loading: true }; // a split second at most, on startup
+  if (pendingInvite) return { loading: false, href: `/join/${pendingInvite}` };
+  return { loading: false, href: savedSuite ? '/' : '/onboarding/suite' };
 }

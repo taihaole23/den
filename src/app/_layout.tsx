@@ -69,6 +69,9 @@ export default function RootLayout() {
                     <Stack.Screen name="(tabs)" />
                     {/* Swapped in for the tabs (router.replace), so there's no "back" into the app. */}
                     <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+                    {/* Tapped an invite link (https://den.ericzhong.ca/join/CODE): "Join Suite 4B?".
+                    Fades in like onboarding; you always leave it with router.replace. */}
+                    <Stack.Screen name="join/[code]" options={{ animation: 'fade' }} />
                     {/* See-through, with no built-in animation: the screen draws its own
                     sheet that slides up over the tabs (and can be swiped down). */}
                     <Stack.Screen
