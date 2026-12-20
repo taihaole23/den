@@ -1214,6 +1214,20 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - *Test it:* `node scripts/test-site-worker.mts` (every link rule) and `node scripts/test-app-config.mts`
   (the prefix never reaches phone builds). Setup steps for the live site: `docs/web-deploy.md`.
 
+### The front page and link previews (hosting phase, Task 3)
+- **What you see at `den.ericzhong.ca`:** the den. logo (its dot slowly cycles through the status
+  colours), "your suite, in sync.", one line about the app, a black **Open den. in your browser**
+  button that goes to `/app`, and "Android app coming soon". It's a placeholder until the animated
+  front page is built.
+- **It's just one file**, `site/public/index.html`: HTML and CSS, no JavaScript. Motion is a quick
+  fade-in plus the logo dot, both off if your device asks for reduced motion.
+- **Link previews:** when someone pastes the address into Discord or Messages, the app reads a few
+  hidden tags in the page (title, description, picture) and draws a card. The picture is
+  `site/public/og.png`.
+- **Changing the preview picture:** edit `site/og/og-image.html` (open it in a browser to look), then
+  run `npm install --no-save playwright-core` and `node scripts/make-og-image.mjs`.
+- *Note:* invite links don't get the preview card yet, only the front page does.
+
 ---
 
 ## 13. The Map tab

@@ -76,6 +76,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `scripts/test-photo-metadata.mts` | ours | Tests the "no location in photos" check (14 tests), or checks one real file: `node scripts/test-photo-metadata.mts photo.jpg`. Node runs TypeScript directly, so `tsconfig.json` now has `allowImportingTsExtensions` (lets it import `jpegMetadata.ts` by its real name). |
 | `wrangler` | ^4.176 | Cloudflare's command-line tool (added 2026-12-20, hosting phase). `npm run site:dev` runs the website locally exactly like Cloudflare does; Cloudflare's own build runs `wrangler deploy` to publish it. Settings: `site/wrangler.jsonc`. |
 | `scripts/build-site.mjs` | ours | Builds the website: `expo export -p web` into `site/public/app` with `DEN_WEB_BASE_URL=/app` set for that one run, then fails if the page doesn't load its files from `/app/_expo/`. |
+| `scripts/make-og-image.mjs` | ours | Screenshots `site/og/og-image.html` into `site/public/og.png` (1200×630, the link-preview picture) using Edge through `playwright-core`. `playwright-core` is **not** in `package.json`: install it with `npm install --no-save playwright-core` just for the run, like the icon script's tools. |
 | `scripts/test-site-worker.mts`, `scripts/test-app-config.mts` | ours | Tests the Worker's link rules with a fake file list, and that the `/app` prefix is only switched on by `DEN_WEB_BASE_URL` (and refused on an EAS build). |
 | `scripts/push-test.ps1` | ours | **Temporary (Part A5).** Sends ONE test ping ("Jordan's asleep." / "Tiptoe mode.", channel `status`, data `{ userId: "test" }`, optional `-Image` as `richContent.image`) to one Expo push token, then prints Expo's ticket. Run it yourself: `.\scripts\push-test.ps1 -To "ExponentPushToken[...]"`. Reads the Expo access token only from `$env:EXPO_ACCESS_TOKEN` (never a file, never printed); without it, it warns and sends anyway, which works only while Enhanced Security for Push is off. Kept plain ASCII because Windows PowerShell 5.1 reads BOM-less files as ANSI. |
 
@@ -1225,6 +1226,23 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   invite link carried through to the sign-in screen.
 - **Cost:** two hops for a bare `/join` (`/join` → `/app` → `/app/`), harmless. Someone who copies the
   address *after* the redirect gets `/app/join/CODE`, which opens the website, not the phone app.
+
+**Placeholder front page + link previews** (2026-12-20, hosting phase Task 3)
+- **Plain HTML + CSS, no framework, no JavaScript** (`site/public/index.html`). It's one screen that
+  only has to look right and link to `/app`; a framework would add a build step for nothing. The
+  animated front page (scroll motion, Lenis) is a separate later plan and replaces this file.
+- **The logo dot is a CSS animation** copying the app's `Wordmark` exactly (five colours, 1.8 s hold,
+  0.6 s fade, small swell; grey "out" skipped). The entrance is a 300 ms rise-and-fade. Both switch off
+  under `prefers-reduced-motion`.
+- **Open Graph tags** ★ (`og:title`, `og:description`, `og:image`, `og:url`, `twitter:card`): the tags
+  Discord, iMessage, WhatsApp etc. read to draw a preview card. `og:image` must be a **full** address
+  (`https://den.ericzhong.ca/og.png`); 1200×630 is the size every app crops well. Apps **cache**
+  previews for a while, so a changed image may not show up at once.
+- **`og.png` is made from HTML** (`site/og/og-image.html` → `scripts/make-og-image.mjs`), so the image
+  uses the real Figtree font and status colours and can be re-made after a design change.
+- **Known gap:** invite links (`/join/CODE`) redirect into the app, whose page has no preview tags, so
+  a pasted invite shows a bare link. Fix later in the Worker (give link-preview bots a small page
+  with the tags) or in the app's web HTML.
 
 **Peek shows first names only, and locks like a join** (2026-12-19, while building Task 2)
 - **Context:** the plan said "first name, colour, emoji". Profiles store one `name` field, which some people

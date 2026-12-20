@@ -3,10 +3,176 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>den.</title>
+  <title>den. · your suite, in sync.</title>
+  <meta name="description" content="See who's home, who's asleep and who's down to hang. One glance, whole suite.">
+  <meta name="theme-color" content="#F2F3F5">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="canonical" href="https://den.ericzhong.ca/">
+
+  <!-- Link previews (Discord, iMessage, WhatsApp...) read these tags. The image URL must be absolute. -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="den.">
+  <meta property="og:title" content="den. · your suite, in sync.">
+  <meta property="og:description" content="See who's home, who's asleep and who's down to hang. One glance, whole suite.">
+  <meta property="og:url" content="https://den.ericzhong.ca/">
+  <meta property="og:image" content="https://den.ericzhong.ca/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="den. logo and the words: your suite, in sync.">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;600;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg: #F2F3F5;
+      --ink: #111114;
+      --muted: #6B6E76;
+      --home: #3DBE6A;
+      --sleeping: #8B7CF6;
+      --studying: #F5B342;
+      --guests: #F06A9E;
+      --hang: #FF7A59;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { height: 100%; margin: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      -webkit-font-smoothing: antialiased;
+      display: flex;
+      flex-direction: column;
+      min-height: 100dvh;
+    }
+
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 48px 24px;
+    }
+
+    /* "den." with the period as a status dot, same as the app's Wordmark. */
+    .logo {
+      display: inline-flex;
+      align-items: flex-end;
+      font-weight: 800;
+      font-size: 30px;
+      line-height: 34px;
+      letter-spacing: -0.9px;
+      margin: 0 0 40px;
+    }
+    .logo .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      margin: 0 0 7px 2px;
+      background: var(--home);
+      animation: dot 12s linear infinite;
+    }
+
+    /* Five colours, 2.4s each: hold 1.8s (15%), cross-fade 0.6s (5%) with a small swell.
+       Grey "out" is skipped, as in the app: it looks like the logo switched off. */
+    @keyframes dot {
+      0%, 15%   { background: var(--home);     transform: scale(1); }
+      17.5%     { transform: scale(1.18); }
+      20%, 35%  { background: var(--sleeping); transform: scale(1); }
+      37.5%     { transform: scale(1.18); }
+      40%, 55%  { background: var(--studying); transform: scale(1); }
+      57.5%     { transform: scale(1.18); }
+      60%, 75%  { background: var(--guests);   transform: scale(1); }
+      77.5%     { transform: scale(1.18); }
+      80%, 95%  { background: var(--hang);     transform: scale(1); }
+      97.5%     { transform: scale(1.18); }
+      100%      { background: var(--home);     transform: scale(1); }
+    }
+
+    h1 {
+      font-weight: 800;
+      font-size: clamp(44px, 9vw, 88px);
+      line-height: 1;
+      letter-spacing: -0.045em;
+      margin: 0;
+    }
+
+    .line {
+      font-weight: 500;
+      font-size: clamp(17px, 2.2vw, 20px);
+      line-height: 1.45;
+      color: var(--muted);
+      margin: 20px 0 36px;
+      max-width: 30ch;
+      text-wrap: balance;
+    }
+
+    .open {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 52px;
+      padding: 0 28px;
+      border-radius: 999px;
+      background: var(--ink);
+      color: #fff;
+      font-weight: 700;
+      font-size: 16px;
+      text-decoration: none;
+      box-shadow: 0 6px 18px rgba(17, 17, 20, 0.12);
+      transition: transform 150ms ease-out, box-shadow 150ms ease-out;
+    }
+    .open:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(17, 17, 20, 0.16); }
+    .open:active { transform: scale(0.97); }
+    .open:focus-visible { outline: 3px solid var(--sleeping); outline-offset: 3px; }
+
+    .soon {
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--muted);
+      margin: 18px 0 0;
+    }
+
+    footer {
+      text-align: center;
+      font-weight: 500;
+      font-size: 13px;
+      color: var(--muted);
+      padding: 0 24px 28px;
+    }
+
+    /* Quick, small entrance: everything rises 8px and fades in, a beat apart. */
+    .in { animation: rise 300ms ease-out both; }
+    .in:nth-child(2) { animation-delay: 40ms; }
+    .in:nth-child(3) { animation-delay: 80ms; }
+    .in:nth-child(4) { animation-delay: 120ms; }
+    .in:nth-child(5) { animation-delay: 160ms; }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .in, .logo .dot { animation: none; }
+      .open { transition: none; }
+    }
+  </style>
 </head>
-<body style="font-family: system-ui, sans-serif; background: #F2F3F5; color: #111114; padding: 48px;">
-  <h1>den.</h1>
-  <p>your suite, in sync. <a href="/app">Open den.</a></p>
+<body>
+  <main>
+    <p class="logo in" aria-label="den."><span aria-hidden="true">den</span><span class="dot" aria-hidden="true"></span></p>
+    <h1 class="in">your suite,<br>in sync.</h1>
+    <p class="line in">See who's home, who's asleep and who's down to hang. One glance, whole suite.</p>
+    <a class="open in" href="/app">Open den. in your browser</a>
+    <p class="soon in">Android app coming soon</p>
+  </main>
+  <footer>made in a dorm, for dorms.</footer>
 </body>
 </html>
