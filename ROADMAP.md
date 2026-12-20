@@ -26,6 +26,9 @@ Tick things off as you go (`- [x]`).
 - [x] Push notifications B5–B7 (2026-12-18): tap a ping → roommate's page · Enhanced Security for Push
       (token only in Supabase secrets) · red-team review (docs/push-security-review.md) with fixes:
       `0023` revoked unused queue rights, send-pings sends one request per ping, `0024` 2-minute cooldown
+- [x] Invite links + QR scanner (2026-12-20): `den.ericzhong.ca/join/CODE` opens the app (verified App Links,
+      no chooser, works signed out), den.-styled scanner, web version at den.ericzhong.ca/app. Phone-tested.
+      Same build carries background location, secure store and webview for later, plus the white app icon
 
 ## 🔜 Next (in order)
 - [ ] Ping faces + Poke (built 2026-12-18; `0025` run, rls_check PASS, send-pings + poke deployed). Phone test still to do:
