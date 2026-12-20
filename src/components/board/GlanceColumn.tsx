@@ -28,7 +28,10 @@ import { useRoommateRows } from '../home/useRoommateRows';
 import { VibeBanner } from '../home/VibeBanner';
 import { Wordmark } from '../onboarding/Wordmark';
 
-const WIDE_FROM = 1180; // window width; narrower → the column slims down
+// The column grows with the window, so it never feels squeezed next to the (centred) panel.
+// Window width → column size. Below WIDE_FROM it slims down; from ROOMY_FROM it gets the most air.
+const WIDE_FROM = 1180;
+const ROOMY_FROM = 1440;
 const ROWS_START = 200;
 const SECTION_GAP = space.lg + 2;
 
@@ -45,6 +48,8 @@ export function GlanceColumn() {
   const pathname = usePathname();
   const { width: windowWidth } = useWindowDimensions();
   const wide = windowWidth >= WIDE_FROM;
+  const roomy = windowWidth >= ROOMY_FROM;
+  const columnWidth = roomy ? 500 : wide ? 460 : 400;
   const clock = useLoopClock();
   const { me, myView, myCheckIn, extendMyStatus } = useMyStatus();
   const { suite } = useSuite();
@@ -62,8 +67,8 @@ export function GlanceColumn() {
 
   return (
     <ScrollView
-      style={[styles.column, { width: wide ? 440 : 400 }]}
-      contentContainerStyle={[styles.content, wide ? styles.contentWide : styles.contentSlim]}
+      style={[styles.column, { width: columnWidth }]}
+      contentContainerStyle={[styles.content, roomy ? styles.contentRoomy : wide ? styles.contentWide : styles.contentSlim]}
       showsVerticalScrollIndicator={false}
     >
       <Animated.View entering={enter(0)} style={styles.header}>
@@ -121,10 +126,16 @@ const styles = StyleSheet.create({
     paddingBottom: space.xxl,
   },
   // Content stays at least ~360px wide, like a phone, so the status card never cuts off.
+  // Big windows: 40px of air on both sides of the content, so it doesn't crowd the panel.
+  contentRoomy: {
+    paddingTop: space.xxl + 4,
+    paddingLeft: space.xxl + 8,
+    paddingRight: space.xxl + 8,
+  },
   contentWide: {
     paddingTop: space.xxl + 4,
     paddingLeft: space.xxl + 8,
-    paddingRight: space.xl,
+    paddingRight: space.xxl,
   },
   contentSlim: {
     paddingTop: space.xl + 4,

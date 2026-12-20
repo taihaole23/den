@@ -18,6 +18,7 @@ import type { ReactNode } from 'react';
 import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { usePathname } from 'expo-router';
 
+import { READING_WIDTH } from '../../lib/boardLayout';
 import { isPanelTab, rememberPanelTab } from '../../lib/boardPanelTab';
 import { colors, radius, shadow, space } from '../../theme';
 import { PlusButton } from '../home/PlusButton';
@@ -81,6 +82,10 @@ const styles = StyleSheet.create({
     ...shadow.floating,
   },
   bar: {
+    // Same width as the centred pages below, so the switcher and + sit over the page's edges.
+    width: '100%',
+    maxWidth: READING_WIDTH,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

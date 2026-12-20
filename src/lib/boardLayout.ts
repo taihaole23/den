@@ -9,6 +9,11 @@
 
 export const BOARD_MIN_WIDTH = 768;
 
+// On the board, pages that read like a column (List, Settings, a roommate) stop growing at this
+// width and sit centred in the right panel. The panel's top bar uses the same width, so the
+// switcher and the + line up with the page's edges. The Map ignores it and fills the panel.
+export const READING_WIDTH = 760;
+
 export function isBoardWidth(os: string, width: number): boolean {
   return os === 'web' && width >= BOARD_MIN_WIDTH;
 }

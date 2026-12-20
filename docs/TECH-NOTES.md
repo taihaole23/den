@@ -1229,6 +1229,17 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   white as in the mockup. **Why:** every screen uses white cards on grey; on a white panel they'd vanish.
 - **Not done (yet):** List and the roommate page stay single-column (capped at 760px) instead of the
   mockup's two columns. The roommate page opens without the avatar flight (the row is in another column).
+- **Centred reading column** (2026-12-20): List, Settings and the roommate page are capped at 760px
+  (`READING_WIDTH`) and **centred** in the panel with `marginHorizontal: 'auto'`; the panel's top bar uses
+  the same width so the switcher and + line up with the page's edges. **Why:** left-aligned, a wide monitor
+  left a big empty strip on the right, and the + floated far from the page it belongs to. **Why not just
+  stretch:** lines and rows over ~760px get hard to scan. **Alternative for later:** use the spare width
+  (two columns for the List, like the mockup) instead of margins. Your call to centre.
+- **Left column grows in three steps** (2026-12-20): 400px under a 1180px window, 460px up to 1440px,
+  500px above that (40px padding on both sides). **Why:** once the panel's pages were centred, the
+  panel had spare width while the left column's content was only 376px: narrower than a phone, and
+  the status card felt squeezed. **Why steps, not a %:** fixed sizes keep the status card's layout
+  predictable; a percentage would keep changing as the window is dragged.
 - **Shared logic:** `useRoommateRows`, `RoommateSection`, `usePlusMenu` were pulled out of Home so the
   phone Home and the board can't drift apart.
 

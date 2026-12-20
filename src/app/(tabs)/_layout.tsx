@@ -22,6 +22,7 @@ import { IslandTabBar, useIslandClearance } from '../../components/IslandTabBar'
 import { PingTapOpener } from '../../components/PingTapOpener';
 import { Toast } from '../../components/Toast';
 import { dropPingTap } from '../../lib/push';
+import { READING_WIDTH } from '../../lib/boardLayout';
 import { useIsBoard } from '../../lib/useIsBoard';
 import { useMyStatus } from '../../state/MyStatus';
 import { useStartRoute } from '../../state/startRoute';
@@ -41,9 +42,11 @@ export default function TabsLayout() {
   if (start.href !== '/') return <Redirect href={start.href} />;
 
   // Board: pages that read like a column (List, Settings, a roommate) stop growing at
-  // READING_WIDTH; the Map fills the whole panel.
+  // READING_WIDTH and sit centred in the panel ('auto' side margins); the Map fills the whole panel.
   const sceneStyle = { backgroundColor: colors.background };
-  const columnScene = isBoard ? { ...sceneStyle, width: '100%' as const, maxWidth: READING_WIDTH } : sceneStyle;
+  const columnScene = isBoard
+    ? { ...sceneStyle, width: '100%' as const, maxWidth: READING_WIDTH, marginHorizontal: 'auto' as const }
+    : sceneStyle;
 
   const tabs = (
     <Tabs
@@ -88,8 +91,6 @@ export default function TabsLayout() {
     </View>
   );
 }
-
-const READING_WIDTH = 760;
 
 const styles = StyleSheet.create({
   root: {

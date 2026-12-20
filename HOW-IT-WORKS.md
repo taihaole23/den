@@ -1182,9 +1182,14 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - **Left column** (`src/components/board/GlanceColumn.tsx`): den. logo, "who's home.", suite and day,
   the vibe line, your black status card (→ Change status), then your roommates. Click one and their page
   opens on the right; their row slides out a little while it's open.
+  It grows with the window: 400px wide below 1180px, 460px up to 1440px, then 500px with equal air
+  on both sides.
 - **Right panel** (`src/components/board/BoardPanel.tsx`): a List / Map / Settings switcher
   (`BoardTabSwitcher.tsx`) and the + menu. It starts on the List. Closing a roommate's page brings back
   whichever tab you were on (`src/lib/boardPanelTab.ts`).
+- **Centred column:** List, Settings and a roommate's page stop at 760px wide (`READING_WIDTH` in
+  `src/lib/boardLayout.ts`) and sit in the middle of the panel. The switcher and + use the same width, so
+  they line up with the page's edges. The Map ignores it and fills the panel.
 - **The trick:** it's the *same* tab navigator as on a phone, only with the island hidden and a column
   next to it. Resizing never rebuilds it, so you stay on the same page. Home's logic is shared too
   (`useRoommateRows`, `RoommateSection`, `usePlusMenu` in `src/components/home/`), so both layouts always agree.
