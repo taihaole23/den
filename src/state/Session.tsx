@@ -21,6 +21,7 @@ import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 
 import { signOutOfGoogle } from '../lib/auth';
 import { clearDeviceCache } from '../lib/deviceCache';
+import { clearPendingInvite } from '../lib/pendingInvite';
 import { forgetPhotoLinks } from '../lib/photoLinks';
 import { forgetAllMyPushTokens, forgetThisPhonesPushToken, savePushToken } from '../lib/push';
 import { supabase } from '../lib/supabase';
@@ -99,6 +100,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         forgetPhotoLinks(); // photo links made for the last person's suite
         signOutOfGoogle(); // phone only, never throws (src/lib/googleSignIn.ts)
       }
+      // A remembered invite link goes on a real sign-out only. Not when den. merely opens
+      // signed out: that's exactly when someone has just tapped a link (src/lib/pendingInvite.ts).
+      if (event === 'SIGNED_OUT') clearPendingInvite();
     });
     return () => data.subscription.unsubscribe();
   }, []);

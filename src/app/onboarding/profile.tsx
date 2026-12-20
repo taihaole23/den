@@ -20,6 +20,7 @@ import { ProfileAvatar } from '../../components/onboarding/ProfileAvatar';
 import { ReadyButton } from '../../components/onboarding/ReadyButton';
 import { Toast, useToast } from '../../components/Toast';
 import { suggestedFirstName } from '../../lib/auth';
+import { usePendingInvite } from '../../lib/pendingInvite';
 import { saveErrorCopy } from '../../lib/profileCopy';
 import { useMyProfile } from '../../state/MyStatus';
 import { useSuite } from '../../state/Suite';
@@ -39,6 +40,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { me, savedProfile, updateProfile } = useMyProfile();
   const { savedSuite } = useSuite();
+  const pendingInvite = usePendingInvite();
   const [name, setName] = useState(savedProfile?.name ?? '');
   const [color, setColor] = useState<AvatarColorKey>(savedProfile?.color ?? me.color);
   const [saving, setSaving] = useState(false);
@@ -79,6 +81,8 @@ export default function ProfileScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       // Already in a suite (e.g. signed back in on a new phone)? Nothing left to set up.
       if (savedSuite) router.replace('/');
+      // Came from an invite link? Skip "find your suite." and go straight to its card.
+      else if (pendingInvite) router.replace(`/join/${pendingInvite}`);
       else router.push('/onboarding/suite');
     } else {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});

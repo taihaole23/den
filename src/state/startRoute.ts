@@ -3,6 +3,8 @@
 //   signed out             → Welcome            /onboarding
 //   signed in, no profile  → Profile            /onboarding/profile
 //   profile, no suite      → Find your suite    /onboarding/suite
+//     …but tapped an invite link (pending invite, src/lib/pendingInvite.ts)
+//                          → "Join Suite 4B?"   /join/K7Q2MX
 //   all set                → Home               /
 //
 // Used by the tabs (src/app/(tabs)/_layout.tsx), which redirect before drawing
@@ -10,21 +12,27 @@
 // `loading` means we're still checking (usually only the first moment after signing in,
 // since the copies saved on the device answer instantly when the app opens).
 
+import { usePendingInvite, usePendingInviteChecked } from '../lib/pendingInvite';
 import { useMyProfile } from './MyStatus';
 import { useSession } from './Session';
 import { useSuite } from './Suite';
 
-export type StartHref = '/onboarding' | '/onboarding/profile' | '/onboarding/suite' | '/';
+export type StartHref = '/onboarding' | '/onboarding/profile' | '/onboarding/suite' | `/join/${string}` | '/';
 export type StartRoute = { loading: true } | { loading: false; href: StartHref };
 
 export function useStartRoute(): StartRoute {
   const { userId } = useSession();
   const { savedProfile, profileChecked } = useMyProfile();
   const { savedSuite, suiteChecked } = useSuite();
+  const pendingInvite = usePendingInvite();
+  const pendingChecked = usePendingInviteChecked();
 
   if (!userId) return { loading: false, href: '/onboarding' };
   if (!profileChecked || !suiteChecked) return { loading: true };
   if (!savedProfile) return { loading: false, href: '/onboarding/profile' };
-  if (!savedSuite) return { loading: false, href: '/onboarding/suite' };
+  if (!savedSuite) {
+    if (!pendingChecked) return { loading: true }; // a split second at most, on startup
+    return { loading: false, href: pendingInvite ? `/join/${pendingInvite}` : '/onboarding/suite' };
+  }
   return { loading: false, href: '/' };
 }

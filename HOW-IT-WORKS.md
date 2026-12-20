@@ -1110,6 +1110,20 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - *Test it:* run `0025`, then `rls_check.sql` (445–471 PASS); `node supabase/tests/poke_check.mjs` and
   `node supabase/tests/send_pings_check.mjs` (all PASS). Deploy `send-pings`, then `poke`.
 
+### Invite links (part 1: the link and remembering it)
+- **The link.** The QR and "Share invite link" now use `https://den.ericzhong.ca/join/K7Q2MX` instead of
+  `den://join/K7Q2MX`. A normal web address is tappable in every chat app. (It doesn't open anything yet:
+  the website and the "open in den." part come in later steps.)
+- **Reading a code.** `parseInviteCode()` (`src/lib/inviteLink.ts`) turns whatever was scanned or tapped
+  into a code: the https link, an old `den://` link, or just `k7q2mx` typed lowercase all give `K7Q2MX`.
+  Anything else (another website, wrong length) gives nothing.
+- **Remembering it.** If someone taps a link before signing in, the code is saved on the device (the
+  "pending invite", `src/lib/pendingInvite.ts`) for 24 hours. After sign-in and profile, instead of
+  "find your suite." they go straight to that suite's join card. It's forgotten once they join, tap
+  "Not now", or sign out.
+- *Test it:* `node scripts/test-invite-link.mts` (every line PASS). In the app: Home's + → Invite a
+  roommate → **Share invite link** shows the https link.
+
 ---
 
 ## 13. The Map tab

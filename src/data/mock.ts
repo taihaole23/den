@@ -28,11 +28,6 @@ export const suite: Suite = {
   code: 'K7Q2MX',
 };
 
-// The link inside the QR code and the "Share invite link" message.
-// Uses the app's own scheme (den://, set in app.json) for now. Once there's a
-// website, this becomes an https:// link that opens the app (or the store).
-export const inviteLink = (code: string) => `den://join/${code}`;
-
 // Me, the person holding the phone (starting value only, see above).
 export const me: Person = {
   id: 'me',

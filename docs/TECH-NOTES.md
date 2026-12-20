@@ -387,13 +387,24 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
 2. Join: `onboarding/suite.tsx` → `joinSuite(code)` → RPC `join_suite(code)`. A wrong code is written down
    and returns **no suite** (null). After 10 wrong codes in an hour → `too_many_tries`.
 3. Invite screens (`src/app/invite.tsx`, `onboarding/invite.tsx`, `InvitePanel.tsx`) show the code, a QR of
-   `den://join/<CODE>` and a Share button.
+   `https://den.ericzhong.ca/join/<CODE>` and a Share button. The link is built in one place,
+   `inviteLink()` in `src/lib/inviteLink.ts` (base address in `INVITE_BASE`).
 4. Owner only: **New code** (tap twice, `NewCodeButton.tsx`) → RPC `reset_suite_code()`. The old code dies at once.
 4b. Owner only: **Rename** (Settings → your suite, `SuiteNameRow.tsx`) → RPC `rename_suite(name)` (0013). Trims
    spaces, 1–40 letters (the app stops at 24, like onboarding). Roommates get the new name live: it's an
    UPDATE on the `suites` row, which the app already listens for (0009 → `recheckSuite`).
 5. Errors come back as words (`bad_code`, `suite_full`, `already_in_suite`…) and are turned into friendly
    lines in `src/lib/suiteCopy.ts`.
+6. Reading a code back out of a link or QR: `parseInviteCode()` (`src/lib/inviteLink.ts`). Accepts the https
+   link, the old `den://join/<CODE>`, or a bare code; trims and uppercases; anything else → `null`. Only our
+   exact address counts, so `https://evil.com/join/…` or `den.ericzhong.ca.evil.com` are refused. Tested by
+   `node scripts/test-invite-link.mts`.
+7. **Pending invite** (`src/lib/pendingInvite.ts`): a code from a tapped link, remembered on the device as
+   `{ code, savedAt }` while a signed-out person signs in and makes a profile. Ignored after 24 h; cleared on
+   join, "Not now" and a real sign-out (`Session.tsx`). The start route (`src/state/startRoute.ts`) sends
+   "profile but no suite" people to `/join/<CODE>` instead of "find your suite." when there is one, and the
+   profile screen does the same after Continue. A tiny store read once at startup, shared through
+   `useSyncExternalStore` (React's hook for "a value that lives outside React").
 
 - **Key techniques:** RPC functions as the only way into a table (`SECURITY DEFINER`), a row lock for the
   8-person cap, rate limiting.
@@ -862,7 +873,7 @@ These are OK while den. is a few suites of people who know each other. Revisit b
 | **React Context** | Shared state any screen can read. | `MyStatus.tsx`, `Suite.tsx`, `ShoppingList.tsx`. |
 | **Development build vs Expo Go** | Your own app with native code baked in, vs Expo's ready-made app. | Needed for MapLibre on Android. |
 | **Foreground vs background** | App on screen vs not. Background location needs extra permissions and a Play declaration. | Location is foreground-only. |
-| **Deep link / App Link** | A link that opens an app. Verified `https://` App Links can't be hijacked by other apps. | `den://join/CODE` for now. |
+| **Deep link / App Link** | A link that opens an app. Verified `https://` App Links can't be hijacked by other apps. | `https://den.ericzhong.ca/join/CODE` (App Links coming in the next build; old `den://` QRs still read). |
 
 ---
 
@@ -1101,6 +1112,35 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Tap twice (not hold):** your choice in the request. Like Sign out, it's undoable: you sign back in
   with a code.
 - **Revisit if:** people expect it to work offline (it can't: only the server can cancel other devices).
+
+**Invite links + QR scanner** (decided 2026-12-19, planned, not built yet)
+- **Context:** Scan QR and the `den://join/…` link were both fake. You want every button real before beta,
+  and web as a full participant.
+- **Scanner options:** Google's built-in code scanner (`CameraView.launchScanner`: no camera permission,
+  closes itself, but a Google screen we can't style) vs our own screen (`expo-camera`'s `CameraView` +
+  `onBarcodeScanned`, the same ML Kit engine underneath on Android).
+- **Choice:** our own den.-styled screen, phones only. It freezes and joins on the first den. code, with no
+  confirm tap. No scanner on web (your call: a laptop camera pointed at a phone makes no sense).
+- **Link options:** custom scheme only (`den://`, not tappable in most chat apps, no browser fallback) vs
+  verified Android App Links on `https://den.ericzhong.ca/join/<CODE>`.
+- **Choice:** App Links, Discord-style: the app opens if installed, otherwise the web version opens. Needs
+  the web version online (Cloudflare Pages) and a new build.
+- **Signed-in link tap:** a "Join Suite 4B?" card (name + roommates' initials/emoji, never photos) before
+  joining. It needs a new `peek_suite` function. Wrong codes count toward the same 10-an-hour limit, so it
+  can't be used to guess faster. Signed out: the code is remembered through sign-in and profile (24 h).
+- **Trade-off:** anyone holding a valid code can see first names before joining. That's acceptable because
+  the code is already the secret.
+
+**Pending invite is saved under a "device." key, not a "den." key** (2026-12-19, while building Task 1)
+- **Context:** the plan said `den.pendingInvite`. But every `den.` key is wiped by `clearDeviceCache()` whenever
+  den. opens signed out, which is exactly when someone taps an invite link before signing in. The code
+  would be erased the moment it was saved.
+- **Choice:** `device.pendingInvite` (like the Haptics switch and `device.pingsCard`), cleared on a real
+  `SIGNED_OUT` only, not when den. merely opens signed out. My call.
+- **Also:** the profile screen went straight to "find your suite." without asking the start route, so it now
+  checks for a pending invite too. Otherwise the link would be forgotten right at the last step.
+- **Revisit if:** a shared device matters (person A taps a link, signs out, person B signs in within 24 h and
+  sees A's card). Sign-out clears it, so only a link tapped while signed out carries over.
 
 **Renaming the suite: owner only, checked by the database** (2026-12-08)
 - **Context:** you asked for "suite name (owner can rename)" in Settings. But since 0001, *any* member could

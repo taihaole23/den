@@ -27,8 +27,8 @@ import { CopyButton } from './CopyButton';
 import { EmptySeat } from './EmptySeat';
 import { NewCodeButton } from './NewCodeButton';
 import { QrCode } from './QrCode';
-import { inviteLink } from '../../data/mock';
 import type { Person, Suite } from '../../data/mock';
+import { inviteLink } from '../../lib/inviteLink';
 import { colors, fonts, motion, radius, shadow, space, type } from '../../theme';
 import { Avatar } from '../Avatar';
 
