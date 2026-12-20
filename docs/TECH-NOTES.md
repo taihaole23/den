@@ -1157,6 +1157,24 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Trade-off:** anyone holding a valid code can see first names before joining. That's acceptable because
   the code is already the secret.
 
+**Web version: desktop layout + front page + hosting** (decided 2026-12-20; nothing built yet)
+- **Context:** putting the web version online for invite links also makes `den.ericzhong.ca` a public
+  front door. On a laptop the phone screens just stretched to the window's width.
+- **Desktop options:** a phone-sized column centred on the page (quick) vs a real desktop layout.
+- **Choice:** a real desktop layout, the "glance board": who's home stays on the left, and List / Map /
+  Settings / a roommate's page show on the right. Under 768px wide (every phone) the normal phone layout
+  is used. That switch goes by window width, not by device type.
+- **Front page options:** a small separate static website vs screens built inside the Expo app vs a site
+  framework (Astro).
+- **Choice:** a separate static site at `/`, with the app moved to `/app` (like Discord). The front page
+  needs smooth scrolling (Lenis), parallax and CSS animation, which fight with React Native Web. It also
+  loads instantly instead of waiting for the whole app.
+- **Trade-off:** two things in one deploy, and den.'s colours written down in two places.
+- **Order:** desktop board → deploy (app at `/app`, invite-link redirects, `assetlinks.json`, a simple
+  placeholder at `/`) → App Links build → animated front page, privacy policy and delete-account page.
+- ⚠️ Still to check before building: the redirect from `/join/CODE` to `/app`, Supabase/Google sign-in
+  addresses after the move, refresh on deep pages, and Expo's setting for living under `/app`.
+
 **Peek shows first names only, and locks like a join** (2026-12-19, while building Task 2)
 - **Context:** the plan said "first name, colour, emoji". Profiles store one `name` field, which some people
   might fill with a full name.
