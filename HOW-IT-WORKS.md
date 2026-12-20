@@ -1238,13 +1238,27 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - *Test it:* `node scripts/test-site-worker.mts` (every link rule) and `node scripts/test-app-config.mts`
   (the prefix never reaches phone builds). Setup steps for the live site: `docs/web-deploy.md`.
 
-### The front page and link previews (hosting phase, Task 3)
-- **What you see at `den.ericzhong.ca`:** the den. logo (its dot slowly cycles through the status
-  colours), "your suite, in sync.", one line about the app, a black **Open den. in your browser**
-  button that goes to `/app`, and "Android app coming soon". It's a placeholder until the animated
-  front page is built.
-- **It's just one file**, `site/public/index.html`: HTML and CSS, no JavaScript. Motion is a quick
-  fade-in plus the logo dot, both off if your device asks for reduced motion.
+### The front page (den.ericzhong.ca)
+- **What you see, top to bottom:** the sticky top bar (logo, Statuses / The list / Map / Privacy, black
+  **Open den.**) · the giant "your suite, in sync." whose full stop is a round **status dot** (it starts
+  purple because Jordan's asleep) · a pretend suite's **who's home.** board with four roommates and two
+  little cards floating beside it (desktop only) · a big card with the **six statuses** as buttons · the
+  **shared list** · the **map** ("Around, only if you say so.") · three **pokes**, one of them silent ·
+  "get your suite in sync." with another Open den. button · the footer (Privacy, Delete your account,
+  Contact).
+- **Every Open den. button goes to `/app`**, the real web app. The names are made up (Jordan, Sam,
+  Priya, Alex, Maya); the sentences are the app's real ones ("Jordan's asleep. Tiptoe mode.", "Boop.").
+- **Where the files are** (all in `site/public/`): `index.html` (the page and its own styles),
+  `site.css` (colours, fonts, top bar, buttons and footer, shared with the privacy pages coming next),
+  `fonts/` (Figtree), `vendor/` (Lenis, the smooth-scroll helper the motion step uses).
+- **Everything is written straight into the HTML**, so the page reads fine even if its script never
+  loads. The moving parts (board changing by itself, status buttons, swipeable pokes) come in the next
+  step.
+- **Nothing is loaded from other websites**, not even the font: visitors' browsers only ever talk to
+  den.ericzhong.ca. `node scripts/test-site-pages.mts` checks this, plus links, preview tags and the
+  pieces the script will need.
+- **Try it on your computer:** `npm run site:dev`, then open the address it prints.
+- **Logo dot:** the small "den." in the top bar still cycles through the status colours, as in the app.
 - **Link previews:** when someone pastes the address into Discord or Messages, the app reads a few
   hidden tags in the page (title, description, picture) and draws a card. The picture is
   `site/public/og.png`.

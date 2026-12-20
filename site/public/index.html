@@ -21,158 +21,284 @@
   <meta property="og:image:alt" content="den. logo and the words: your suite, in sync.">
   <meta name="twitter:card" content="summary_large_image">
 
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preload" href="/fonts/Figtree_800ExtraBold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="/site.css">
 
   <style>
-    :root {
-      --bg: #F2F3F5;
-      --ink: #111114;
-      --muted: #6B6E76;
-      --home: #3DBE6A;
-      --sleeping: #8B7CF6;
-      --studying: #F5B342;
-      --guests: #F06A9E;
-      --hang: #FF7A59;
+    /* ─── Front page only. Shared bits (colours, nav, buttons, footer) are in /site.css. ─── */
+
+    section[id] { scroll-margin-top: var(--nav-h); }
+
+    /* Hero */
+    .hero { text-align: center; padding-top: 72px; }
+    .hero h1 { font-weight: 800; font-size: clamp(56px, 9vw, 128px); letter-spacing: -.045em; line-height: .92; }
+    /* The full stop is a status dot: den.'s logo, at headline size. It wears the colour of the
+       board's latest status (front.js keeps it in step; purple = Jordan's asleep). */
+    .hero h1 .stop {
+      display: inline-block; width: .19em; height: .19em; border-radius: 50%;
+      margin-left: .035em; background: var(--sd);
+      transition: background-color .3s var(--ease);
+    }
+    .lede { font-size: 21px; color: var(--muted); font-weight: 500; max-width: 40ch; margin: 28px auto 0; line-height: 1.45; text-wrap: balance; }
+    .ctas { display: flex; flex-direction: column; gap: 14px; align-items: center; margin-top: 34px; }
+    .soon { font-size: 14px; color: var(--muted); font-weight: 600; }
+
+    /* The live suite */
+    .stagewrap { position: relative; max-width: 980px; margin: 72px auto 0; padding-bottom: 110px; }
+    .board { background: var(--card); border-radius: 36px; box-shadow: var(--lift); padding: 40px 44px 44px; text-align: left; }
+    .board .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+    .board h2 { font-weight: 800; font-size: 40px; letter-spacing: -1.2px; line-height: 1.1; }
+    .say { color: var(--muted); font-size: 17px; font-weight: 500; margin-top: 6px; min-height: 24px; transition: opacity .2s; }
+    .count { color: var(--muted); font-weight: 600; font-size: 15px; white-space: nowrap; }
+    .mates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 28px; }
+    .mate { display: flex; align-items: center; gap: 16px; background: var(--bg); border-radius: 26px; padding: 16px 18px; min-width: 0; }
+    .av {
+      width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; flex: none;
+      font-weight: 800; font-size: 21px; background: var(--sb); color: var(--sf);
+      transition: background-color .3s var(--ease), color .3s var(--ease);
+    }
+    .mate .who { min-width: 0; }
+    .mate b { display: block; font-size: 19px; font-weight: 700; }
+    .mate small { display: block; color: var(--muted); font-size: 15px; font-weight: 500; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tag {
+      margin-left: auto; border-radius: 99px; padding: 7px 14px; white-space: nowrap;
+      font-weight: 700; font-size: 14px; background: var(--sb); color: var(--sf);
+      transition: background-color .3s var(--ease), color .3s var(--ease);
     }
 
-    * { box-sizing: border-box; }
-
-    html, body { height: 100%; margin: 0; }
-
-    body {
-      background: var(--bg);
-      color: var(--ink);
-      font-family: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
-      -webkit-font-smoothing: antialiased;
-      display: flex;
-      flex-direction: column;
-      min-height: 100dvh;
+    /* Cards floating around the board (desktop only) */
+    .float {
+      position: absolute; display: flex; align-items: center; gap: 12px; text-align: left;
+      background: var(--card); border-radius: 24px; box-shadow: var(--lift); padding: 14px 18px;
+      font-weight: 600; font-size: 15px; will-change: transform;
     }
+    .float small { display: block; color: var(--muted); font-weight: 500; font-size: 13px; }
+    .f1 { left: -60px; bottom: 40px; }
+    .f2 { right: -50px; top: -36px; }
+    .tick { width: 24px; height: 24px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; flex: none; }
+    .face { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; background: var(--sb); flex: none; }
 
-    main {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      padding: 48px 24px;
-    }
+    /* Feature sections */
+    section.feature { padding: 120px 0; }
+    .kicker { font-weight: 700; font-size: 17px; color: var(--muted); }
+    .feature h3 { font-weight: 800; font-size: clamp(40px, 5vw, 64px); letter-spacing: -.04em; line-height: 1; margin-top: 10px; text-wrap: balance; }
+    .copy p { font-size: 19px; color: var(--muted); font-weight: 500; line-height: 1.5; max-width: 30em; margin-top: 20px; }
+    .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 72px; align-items: center; }
+    .split.rev .copy { order: 2; }
 
-    /* "den." with the period as a status dot, same as the app's Wordmark. */
-    .logo {
-      display: inline-flex;
-      align-items: flex-end;
-      font-weight: 800;
-      font-size: 30px;
-      line-height: 34px;
-      letter-spacing: -0.9px;
-      margin: 0 0 40px;
+    /* Six statuses: pick one, the sentence changes (click-only; front.js) */
+    .say-big { background: var(--card); border-radius: 44px; box-shadow: var(--soft); padding: 72px 64px; text-align: center; }
+    .sentence {
+      font-weight: 800; font-size: clamp(36px, 6vw, 80px); letter-spacing: -.04em; line-height: 1.02;
+      min-height: 2.1em; display: flex; align-items: center; justify-content: center;
+      margin-top: 20px; color: var(--sf); transition: color .3s var(--ease); text-wrap: balance;
     }
-    .logo .dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 999px;
-      margin: 0 0 7px 2px;
-      background: var(--home);
-      animation: dot 12s linear infinite;
+    .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 36px; }
+    .chip {
+      display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 22px; border-radius: 99px;
+      background: var(--bg); font-weight: 700; font-size: 16px;
+      transition: transform .2s var(--ease), background-color .2s var(--ease), color .2s;
     }
+    .chip.on { background: var(--sb); color: var(--sf); transform: scale(1.06); }
+    .chip:active { transform: scale(.96); }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--sd); flex: none; }
 
-    /* Five colours, 2.4s each: hold 1.8s (15%), cross-fade 0.6s (5%) with a small swell.
-       Grey "out" is skipped, as in the app: it looks like the logo switched off. */
-    @keyframes dot {
-      0%, 15%   { background: var(--home);     transform: scale(1); }
-      17.5%     { transform: scale(1.18); }
-      20%, 35%  { background: var(--sleeping); transform: scale(1); }
-      37.5%     { transform: scale(1.18); }
-      40%, 55%  { background: var(--studying); transform: scale(1); }
-      57.5%     { transform: scale(1.18); }
-      60%, 75%  { background: var(--guests);   transform: scale(1); }
-      77.5%     { transform: scale(1.18); }
-      80%, 95%  { background: var(--hang);     transform: scale(1); }
-      97.5%     { transform: scale(1.18); }
-      100%      { background: var(--home);     transform: scale(1); }
+    /* The shared list */
+    .panel { background: var(--card); border-radius: 36px; box-shadow: var(--soft); padding: 32px; }
+    .item {
+      display: flex; align-items: center; gap: 16px; width: 100%; text-align: left;
+      padding: 16px 18px; border-radius: 22px; background: var(--bg); margin-bottom: 10px;
+      font-size: 18px; font-weight: 600; transition: opacity .25s;
     }
+    .item:last-child { margin-bottom: 0; }
+    .item:focus-visible { border-radius: 22px; }
+    .item .tag { font-size: 13px; }
+    .ring { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #C4C6CB; flex: none; display: grid; place-items: center; transition: background-color .2s, border-color .2s; }
+    .item[aria-pressed="true"] { opacity: .45; }
+    .item[aria-pressed="true"] .name { text-decoration: line-through; }
+    .item[aria-pressed="true"] .ring { background: var(--ink); border-color: var(--ink); }
 
-    h1 {
-      font-weight: 800;
-      font-size: clamp(44px, 9vw, 88px);
-      line-height: 1;
-      letter-spacing: -0.045em;
-      margin: 0;
+    /* The map */
+    .map { height: 380px; border-radius: 30px; position: relative; overflow: hidden; background: #ECEEE9; box-shadow: var(--soft); }
+    .map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .pin { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 6px; transform: translate(-50%, -100%); }
+    .pin .av { border: 3px solid #fff; box-shadow: var(--lift); }
+    .pin span { background: #fff; border-radius: 99px; padding: 5px 12px; font-size: 14px; font-weight: 700; box-shadow: var(--soft); }
+    .toggle { position: absolute; left: 18px; bottom: 18px; right: 18px; background: #fff; border-radius: 22px; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; font-weight: 700; box-shadow: var(--lift); }
+    .sw { width: 50px; height: 30px; border-radius: 99px; background: var(--ink); position: relative; }
+    .sw::after { content: ""; position: absolute; right: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+
+    /* Pokes: three slots; each buzzes in as you scroll past it, swipe to clear (front.js).
+       Without the script (no "js" class on <html>) they simply show. */
+    .poke { display: flex; flex-direction: column; gap: 12px; max-width: 440px; width: 100%; margin: 0 auto; }
+    .slot-p { height: 84px; position: relative; }
+    .bubble {
+      position: absolute; inset: 0; display: flex; gap: 14px; align-items: center;
+      background: var(--card); border-radius: 26px; box-shadow: var(--soft); padding: 16px 18px;
+      font-size: 17px; font-weight: 700; user-select: none; touch-action: pan-y;
     }
-
-    .line {
-      font-weight: 500;
-      font-size: clamp(17px, 2.2vw, 20px);
-      line-height: 1.45;
-      color: var(--muted);
-      margin: 20px 0 36px;
-      max-width: 30ch;
-      text-wrap: balance;
+    .js .bubble {
+      opacity: 0; transform: translateY(-14px) scale(.97); pointer-events: none; cursor: grab;
+      transition: opacity .3s var(--ease), transform .3s var(--ease);
     }
+    .js .bubble.in { opacity: 1; transform: none; pointer-events: auto; }
+    .bubble .txt { flex: 1; min-width: 0; }
+    .bubble .app { font-size: 13px; font-weight: 700; color: var(--muted); display: flex; justify-content: space-between; }
+    .bubble small { display: block; color: var(--muted); font-weight: 500; font-size: 15px; margin-top: 1px; }
+    .bubble .av { width: 48px; height: 48px; font-size: 19px; }
+    .bubble.quiet { box-shadow: none; background: #F7F7F9; }
+    .swipe-hint { text-align: center; color: var(--muted); font-size: 14px; font-weight: 600; margin-top: 6px; opacity: 0; transition: opacity .3s; }
 
-    .open {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 52px;
-      padding: 0 28px;
-      border-radius: 999px;
-      background: var(--ink);
-      color: #fff;
-      font-weight: 700;
-      font-size: 16px;
-      text-decoration: none;
-      box-shadow: 0 6px 18px rgba(17, 17, 20, 0.12);
-      transition: transform 150ms ease-out, box-shadow 150ms ease-out;
+    /* Closing */
+    .closing { text-align: center; padding-top: 140px; padding-bottom: 120px; }
+    .closing h3 { font-weight: 800; font-size: clamp(48px, 7vw, 96px); letter-spacing: -.045em; line-height: .95; }
+    .closing .lede { font-size: 20px; }
+
+    @media (max-width: 900px) {
+      .hero { padding-top: 48px; }
+      .lede { font-size: 19px; }
+      .stagewrap { margin-top: 48px; padding-bottom: 24px; }
+      .board { padding: 28px 22px; border-radius: 30px; }
+      .board h2 { font-size: 32px; }
+      .mates { grid-template-columns: 1fr; }
+      .float { display: none; }
+      .split { grid-template-columns: 1fr; gap: 36px; }
+      .split.rev .copy { order: 0; }
+      section.feature { padding: 72px 0; }
+      .say-big { padding: 48px 22px; border-radius: 30px; }
+      .panel { padding: 18px; border-radius: 30px; }
+      .map { height: 320px; }
+      .closing { padding-top: 96px; padding-bottom: 88px; }
     }
-    .open:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(17, 17, 20, 0.16); }
-    .open:active { transform: scale(0.97); }
-    .open:focus-visible { outline: 3px solid var(--sleeping); outline-offset: 3px; }
-
-    .soon {
-      font-weight: 600;
-      font-size: 14px;
-      color: var(--muted);
-      margin: 18px 0 0;
-    }
-
-    footer {
-      text-align: center;
-      font-weight: 500;
-      font-size: 13px;
-      color: var(--muted);
-      padding: 0 24px 28px;
-    }
-
-    /* Quick, small entrance: everything rises 8px and fades in, a beat apart. */
-    .in { animation: rise 300ms ease-out both; }
-    .in:nth-child(2) { animation-delay: 40ms; }
-    .in:nth-child(3) { animation-delay: 80ms; }
-    .in:nth-child(4) { animation-delay: 120ms; }
-    .in:nth-child(5) { animation-delay: 160ms; }
-    @keyframes rise {
-      from { opacity: 0; transform: translateY(8px); }
-      to   { opacity: 1; transform: none; }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .in, .logo .dot { animation: none; }
-      .open { transition: none; }
+    @media (max-width: 420px) {
+      .board .top { flex-direction: column; align-items: flex-start; gap: 4px; }
+      .count { order: -1; }
     }
   </style>
 </head>
 <body>
-  <main>
-    <p class="logo in" aria-label="den."><span aria-hidden="true">den</span><span class="dot" aria-hidden="true"></span></p>
-    <h1 class="in">your suite,<br>in sync.</h1>
-    <p class="line in">See who's home, who's asleep and who's down to hang. One glance, whole suite.</p>
-    <a class="open in" href="/app">Open den. in your browser</a>
-    <p class="soon in">Android app coming soon</p>
-  </main>
-  <footer>made in a dorm, for dorms.</footer>
+
+<header class="nav"><div class="wrap">
+  <a class="logo" href="/" aria-label="den. home"><span aria-hidden="true">den</span><span class="dot" aria-hidden="true"></span></a>
+  <nav class="links" aria-label="Sections">
+    <a href="#status">Statuses</a><a href="#list">The list</a><a href="#map">Map</a><a href="/privacy">Privacy</a>
+  </nav>
+  <a class="pill black" href="/app">Open den.</a>
+</div></header>
+
+<main>
+  <section class="hero wrap">
+    <h1>your suite,<br>in sync<span class="stop s-sleep" id="stop" aria-hidden="true"></span><span class="sr">.</span></h1>
+    <p class="lede">One glance tells you who's home, who's asleep and who's down to hang. Made for dorm roommates.</p>
+    <div class="ctas">
+      <a class="pill black big" href="/app">Open den. in your browser</a>
+      <span class="soon">Android app coming soon</span>
+    </div>
+
+    <div class="stagewrap">
+      <div class="board">
+        <div class="top">
+          <div><h2>who's home.</h2><p class="say" id="say">Jordan's asleep. Tiptoe mode.</p></div>
+          <span class="count">Suite 4B</span>
+        </div>
+        <div class="mates" id="mates" aria-live="off">
+          <div class="mate s-sleep" id="m0"><div class="av" aria-hidden="true">J</div><div class="who"><b>Jordan</b><small>until 9:00 am</small></div><span class="tag">Sleeping</span></div>
+          <div class="mate s-home" id="m1"><div class="av" aria-hidden="true">S</div><div class="who"><b>Sam</b><small>since 8:40 pm</small></div><span class="tag">Home</span></div>
+          <div class="mate s-guest" id="m2"><div class="av" aria-hidden="true">P</div><div class="who"><b>Priya</b><small>2 friends over</small></div><span class="tag">Guests over</span></div>
+          <div class="mate s-out" id="m3"><div class="av" aria-hidden="true">A</div><div class="who"><b>Alex</b><small>back around 1:00 am</small></div><span class="tag">Out</span></div>
+        </div>
+      </div>
+      <div class="float f2" aria-hidden="true">
+        <span class="tick"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span>
+        <div>Oat milk<small>Sam got it</small></div>
+      </div>
+      <div class="float f1 s-guest" aria-hidden="true">
+        <span class="face">👋</span>
+        <div>Priya poked you<small>just now</small></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="feature" id="status"><div class="wrap">
+    <div class="say-big s-sleep" id="sayBig">
+      <div class="kicker">Six statuses. Pick one, everyone knows.</div>
+      <p class="sentence" id="sentence">Jordan's asleep. Tiptoe mode.</p>
+      <div class="chips" id="chips">
+        <button class="chip s-home" data-k="home" aria-pressed="false"><span class="dot"></span>Home</button>
+        <button class="chip s-sleep on" data-k="sleep" aria-pressed="true"><span class="dot"></span>Sleeping</button>
+        <button class="chip s-study" data-k="study" aria-pressed="false"><span class="dot"></span>Studying</button>
+        <button class="chip s-guest" data-k="guest" aria-pressed="false"><span class="dot"></span>Guests over</button>
+        <button class="chip s-out" data-k="out" aria-pressed="false"><span class="dot"></span>Out</button>
+        <button class="chip s-hang" data-k="hang" aria-pressed="false"><span class="dot"></span>Down to hang</button>
+      </div>
+    </div>
+  </div></section>
+
+  <section class="feature" id="list"><div class="wrap split">
+    <div class="copy">
+      <div class="kicker">The shared list</div>
+      <h3>We're out of dish soap. Again.</h3>
+      <p>Add it once and the whole suite sees it. Whoever's at the store ticks it off, so nobody comes home with a third bottle.</p>
+    </div>
+    <div class="panel" id="listPanel">
+      <button class="item s-home" aria-pressed="false"><span class="ring"></span><span class="name">Dish soap</span><span class="tag">Sam</span></button>
+      <button class="item s-guest" aria-pressed="false"><span class="ring"></span><span class="name">Toilet paper</span><span class="tag">Priya</span></button>
+      <button class="item s-study" aria-pressed="false"><span class="ring"></span><span class="name">Pasta for dinner night</span><span class="tag">You</span></button>
+      <button class="item s-out" aria-pressed="false"><span class="ring"></span><span class="name">Trash bags</span><span class="tag">Alex</span></button>
+    </div>
+  </div></section>
+
+  <section class="feature" id="map"><div class="wrap split rev">
+    <div class="copy">
+      <div class="kicker">The map</div>
+      <h3>Around, only if you say so.</h3>
+      <p>Turn sharing on and your suite sees your spot while den. is open. Turn it off and you just disappear from the map. Nobody has to share.</p>
+    </div>
+    <div class="map" role="img" aria-label="A map with Sam at home and Alex out, and a Share my spot switch turned on.">
+      <svg viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <path d="M0 380 Q 300 340 520 420 T 1000 360" stroke="#fff" stroke-width="28" fill="none"/>
+        <path d="M360 0 L 420 600" stroke="#fff" stroke-width="18" fill="none"/>
+        <path d="M720 0 L 680 600" stroke="#fff" stroke-width="14" fill="none"/>
+        <path d="M0 140 L 1000 190" stroke="#fff" stroke-width="12" fill="none"/>
+        <rect x="460" y="220" width="170" height="120" rx="18" fill="#DCE8D6"/>
+        <rect x="90" y="200" width="200" height="110" rx="18" fill="#E2E4E0"/>
+      </svg>
+      <div class="pin s-home" style="left:56%;top:44%" aria-hidden="true"><div class="av">S</div><span>Sam</span></div>
+      <div class="pin s-out" style="left:22%;top:52%" aria-hidden="true"><div class="av">A</div><span>Alex</span></div>
+      <div class="toggle" aria-hidden="true">Share my spot<span class="sw"></span></div>
+    </div>
+  </div></section>
+
+  <section class="feature" id="poke"><div class="wrap split">
+    <div class="copy">
+      <div class="kicker">Pokes</div>
+      <h3>A tap that says "hey".</h3>
+      <p>Tap Poke on a roommate and it pops up on their phone with your face. Asleep or in quiet hours? It still arrives, just without the buzz.</p>
+    </div>
+    <div class="poke" id="pokes" aria-live="off">
+      <div class="slot-p"><div class="bubble"><div class="av s-home" aria-hidden="true">S</div><div class="txt"><div class="app"><span>den.</span></div>Sam poked you.<small>Boop.</small></div></div></div>
+      <div class="slot-p"><div class="bubble quiet"><div class="av s-out" aria-hidden="true">A</div><div class="txt"><div class="app"><span>den.</span><span>silent</span></div>Alex poked you.<small>Just checking you exist.</small></div></div></div>
+      <div class="slot-p"><div class="bubble"><div class="av s-guest" aria-hidden="true">P</div><div class="txt"><div class="app"><span>den.</span></div>Priya poked you.<small>That's it. That's the poke.</small></div></div></div>
+      <p class="swipe-hint" id="swipeHint">Swipe to clear</p>
+    </div>
+  </div></section>
+
+  <section class="closing wrap" id="start">
+    <h3>get your suite<br>in sync.</h3>
+    <p class="lede">Start a suite, send your roommates the code, and you're set.</p>
+    <div class="ctas">
+      <a class="pill black big" href="/app">Open den. in your browser</a>
+      <span class="soon">Android app coming soon</span>
+    </div>
+  </section>
+</main>
+
+<footer class="site"><div class="wrap">
+  <span>den. your suite, in sync.</span>
+  <a href="/privacy">Privacy</a>
+  <a href="/delete-account">Delete your account</a>
+  <a href="mailto:support@den.ericzhong.ca">Contact</a>
+</div></footer>
+
 </body>
 </html>

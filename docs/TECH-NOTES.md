@@ -40,6 +40,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `qrcode` | ^1.5.4 | Turns the invite link into QR squares, which we draw with SVG. | |
 | `lucide-react-native` | ^1.87.0 | The icon set (about 30 files use it). | |
 | `@expo-google-fonts/figtree` | ^0.4.1 | The Figtree font files, loaded in `src/app/_layout.tsx` with `useFonts`. | The brand font. The files ship inside the app (see section 2). |
+| Lenis (website only, not an npm dependency) | 1.3.32 | Smooth, slightly weighted scrolling with a mouse or trackpad on the front page. Phones keep their normal scrolling. | The approved front-page draft used it. **Vendored**: the file is copied into `site/public/vendor/` (with its MIT licence) instead of loaded from unpkg, so visitors never contact a third-party server. To update: `npm pack lenis@<version>`, copy `dist/lenis.min.js` + `dist/lenis.css` over. |
 | `expo-status-bar` | ~58.0.6 | Sets the colour of the clock/battery bar (`src/app/_layout.tsx`). | |
 | `expo-system-ui` | ~58.0.7 | Makes `"userInterfaceStyle": "light"` in `app.json` work on Android (den. stays light in dark mode). | Not imported by code; it's read from `app.json`. |
 
@@ -112,7 +113,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | **Firebase Cloud Messaging** (set up 2026-12-09, nothing sent yet) | The road Android push notifications travel. Project `den-app` (ID `den-app-a5906`, Analytics off). `google-services.json` in the repo root (public identifiers; committed so the cloud build gets it). The secret service account key lives **only** in EAS; the downloaded copy was deleted. Expo's GitHub integration was skipped on purpose. | Not called by our code: Expo's push service talks to it | Push service |
 | **Google Sign-In (Google Cloud OAuth)** (built 2026-12-19) | Proves who you are with your Google account. Lives in the same Google Cloud project as Firebase (`den-app`). Three things are set up there: the consent screen (in Testing mode, so only the listed test users can sign in), a **Web** OAuth client (its ID is in `.env.local` as `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`; checked 2026-12-20: **not** in EAS, which has no variables at all. Fine for development builds (Metro on your PC reads `.env.local`), but the three `EXPO_PUBLIC_…` values must be added to EAS before the first preview/production build, and its secret is only in the Supabase dashboard), and an **Android** OAuth client (package `ca.ericzhong.den` + the EAS signing key's SHA-1, never used in code). | Phone: `src/lib/googleSignIn.ts` → Google Play services. Web: Supabase sends the browser to Google (`src/lib/googleSignIn.web.ts`) | OAuth / OpenID Connect |
 | **Cloudflare Workers (static assets)** (2026-12-20) | Hosts `den.ericzhong.ca`: the front page at `/`, the web app at `/app`, `assetlinks.json`. A ~30-line Worker handles `/join/*` redirects and refreshes on deep `/app` pages. Workers Builds rebuilds on every push to `main`. `ericzhong.ca`'s DNS was already on Cloudflare | `site/` (`worker.js`, `wrangler.jsonc`, `public/`), `docs/web-deploy.md` | Hosting + a small serverless function |
-| **Google Fonts** | ⚠️ **Not called at runtime.** `@expo-google-fonts/figtree` ships the `.ttf` files inside the npm package, so the app loads them from its own bundle. Google Fonts is only where the files came from. | `src/app/_layout.tsx` | Library (font files) |
+| **Google Fonts** | ⚠️ **Not called at runtime.** `@expo-google-fonts/figtree` ships the `.ttf` files inside the npm package, so the app loads them from its own bundle. Google Fonts is only where the files came from. The **website** serves the same four `.ttf` files itself from `site/public/fonts/` (since 2026-12-20; the placeholder used to load them from Google). | `src/app/_layout.tsx`, `site/public/site.css` | Library (font files) |
 
 ### Device APIs
 | API | What for | Called from | Type |
@@ -1289,6 +1290,28 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Known gap:** invite links (`/join/CODE`) redirect into the app, whose page has no preview tags, so
   a pasted invite shows a bare link. Fix later in the Worker (give link-preview bots a small page
   with the tags) or in the app's web HTML.
+
+**Front page: layout and copy** (2026-12-20, front-page plan Task 1)
+- **Replaces the placeholder** with the approved draft (v4).
+  Still plain HTML + CSS + (next task) one small script, no framework. Shared styles moved to `site/public/site.css` so the
+  privacy and delete-account pages can reuse them.
+- **No third-party requests** ★: Figtree (4 weights, OFL licence copied beside them) and Lenis (MIT) are files on our own
+  site. *Why:* a visitor's browser then only talks to den.ericzhong.ca, so Google/unpkg never see who visits, the privacy
+  page has nothing to declare for the website, and the page doesn't break if a CDN is down. *Trade-off:* updates are manual.
+- **The board, chips, pokes and list are written in the HTML, not drawn by JavaScript** (the draft built them with
+  `innerHTML`). *Why:* the page reads fully with the script blocked or failed, search engines and link previews see the
+  real content, and there's no flash of an empty board. Pokes are visible by default and only hidden when the script
+  adds a `js` class to `<html>`.
+- **New touch (my call, user asked for my own ideas):** the headline's full stop is a big round **status dot**, den.'s
+  logo at headline size. It's the page's one bold element; Task 2 makes it take the colour of the board's latest status.
+  A hidden "." keeps it a sentence for screen readers.
+- **Copy rule:** status lines for sleeping / guests / hang are `getVibe`'s exact words; home / studying / out are new lines
+  in the same voice. Poke lines are from `supabase/functions/poke/copy.ts`. No real names.
+- **Test:** `node scripts/test-site-pages.mts` (preview tags, no outside files, no broken links, only the support email,
+  the pieces the script needs). `/privacy` and `/delete-account` are listed as TODO until Task 3 writes them.
+- **CSS gotcha learned:** a broad rule like `.feature p` (class + element) beats a single class like `.sentence`, so the
+  big status sentence came out small and grey. Fixed by scoping the paragraph style to `.copy p`. Likewise `padding: 72px 0 0`
+  on an element that also has `.wrap` wiped the side padding on phones: set only `padding-top`.
 
 **Peek shows first names only, and locks like a join** (2026-12-19, while building Task 2)
 - **Context:** the plan said "first name, colour, emoji". Profiles store one `name` field, which some people

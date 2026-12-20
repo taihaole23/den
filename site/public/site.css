@@ -1,0 +1,102 @@
+/* den. website: styles shared by every page (front page, privacy, delete account).
+   Page-only styles live in a <style> tag in that page. Colours and type follow den.'s design rules. */
+
+/* Figtree, served from our own site so visitors' browsers never contact Google. */
+@font-face { font-family: Figtree; font-weight: 500; font-display: swap; src: url(/fonts/Figtree_500Medium.ttf) format('truetype'); }
+@font-face { font-family: Figtree; font-weight: 600; font-display: swap; src: url(/fonts/Figtree_600SemiBold.ttf) format('truetype'); }
+@font-face { font-family: Figtree; font-weight: 700; font-display: swap; src: url(/fonts/Figtree_700Bold.ttf) format('truetype'); }
+@font-face { font-family: Figtree; font-weight: 800; font-display: swap; src: url(/fonts/Figtree_800ExtraBold.ttf) format('truetype'); }
+
+:root {
+  --bg: #F2F3F5;
+  --card: #FFFFFF;
+  --ink: #111114;
+  --muted: #6B6E76;
+  --line: #D6D8DC;
+  --fill: #ECEDEF;
+  --soft: 0 1px 2px rgba(17, 17, 20, .03), 0 8px 24px rgba(17, 17, 20, .05);
+  --lift: 0 2px 6px rgba(17, 17, 20, .05), 0 24px 60px rgba(17, 17, 20, .10);
+  --ease: cubic-bezier(.22, .8, .3, 1);
+  --nav-h: 76px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  font-family: Figtree, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+button, a { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 99px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Status colours: only ever used to mean a status. --sb tag background, --sf tag text, --sd dot. */
+.s-home  { --sb: #E3F6E8; --sf: #1E7A3C; --sd: #3DBE6A; }
+.s-sleep { --sb: #ECE8FF; --sf: #4B37B8; --sd: #8B7CF6; }
+.s-study { --sb: #FFF1D6; --sf: #8A5200; --sd: #F5B342; }
+.s-guest { --sb: #FFE4EF; --sf: #B4235F; --sd: #F06A9E; }
+.s-out   { --sb: #ECEDEF; --sf: #50535B; --sd: #9A9DA5; }
+.s-hang  { --sb: #FFE6E0; --sf: #B8391F; --sd: #FF7A59; }
+
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 40px; }
+
+/* "den." with the period as a status dot that cycles colours, same as the app's Wordmark.
+   Grey "out" is skipped: it looks like the logo switched off. */
+.logo { display: inline-flex; align-items: flex-end; font-weight: 800; font-size: 24px; line-height: 28px; letter-spacing: -.8px; }
+.logo .dot {
+  width: 8px; height: 8px; border-radius: 99px; margin: 0 0 6px 2px;
+  background: #3DBE6A;
+  animation: logo-dot 12s linear infinite;
+}
+@keyframes logo-dot {
+  0%, 15%   { background: #3DBE6A; transform: scale(1); }
+  17.5%     { transform: scale(1.18); }
+  20%, 35%  { background: #8B7CF6; transform: scale(1); }
+  37.5%     { transform: scale(1.18); }
+  40%, 55%  { background: #F5B342; transform: scale(1); }
+  57.5%     { transform: scale(1.18); }
+  60%, 75%  { background: #F06A9E; transform: scale(1); }
+  77.5%     { transform: scale(1.18); }
+  80%, 95%  { background: #FF7A59; transform: scale(1); }
+  97.5%     { transform: scale(1.18); }
+  100%      { background: #3DBE6A; transform: scale(1); }
+}
+
+/* Sticky top bar */
+.nav { position: sticky; top: 0; z-index: 10; background: rgba(242, 243, 245, .82); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.nav .wrap { display: flex; align-items: center; height: var(--nav-h); gap: 32px; }
+.nav .links { display: flex; gap: 28px; margin-left: auto; font-weight: 600; color: var(--muted); font-size: 15px; }
+.nav .links a { padding: 12px 0; transition: color .15s; }
+.nav .links a:hover { color: var(--ink); }
+
+/* Fully rounded buttons. Black = the main action. */
+.pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 48px; padding: 0 24px; border-radius: 99px;
+  font-weight: 700; font-size: 16px;
+  transition: transform .15s var(--ease), box-shadow .15s var(--ease);
+}
+.pill:active { transform: scale(.96); }
+.pill.black { background: var(--ink); color: #fff; }
+.pill.black:hover { box-shadow: 0 10px 24px rgba(17, 17, 20, .16); }
+.pill.big { min-height: 60px; padding: 0 32px; font-size: 18px; }
+
+footer.site { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--muted); font-size: 14px; font-weight: 600; }
+footer.site .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
+footer.site .wrap > span:first-child { margin-right: auto; }
+footer.site a { padding: 12px 0; }
+footer.site a:hover { color: var(--ink); }
+
+@media (max-width: 900px) {
+  .wrap { padding: 0 22px; }
+  .nav .links { display: none; }
+  .nav .pill { margin-left: auto; }
+  footer.site .wrap > span:first-child { flex-basis: 100%; padding-bottom: 4px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
