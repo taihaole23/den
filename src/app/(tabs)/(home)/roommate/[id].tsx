@@ -24,6 +24,11 @@
 // to reveal the real list underneath, and only then does the screen close. That happens for
 // the back button, Android's back button, and tapping Home in the island.
 // (The browser's own back button can't be held up, so on web that one just closes.)
+//
+// Desktop board (wide web window): the page opens inside the right-hand panel, from a row in
+// the left column. No avatar flight (there's no row in this screen to fly from), and an ✕
+// instead of the back arrow. Closing goes back, which lands on Home, and Home on the board
+// hands the panel back to whichever tab it showed before (see (home)/index.tsx).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
@@ -42,7 +47,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from '../../../../lib/haptics';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { scheduleOnRN } from 'react-native-worklets';
-import { ChevronLeft, UserMinus } from 'lucide-react-native';
+import { ChevronLeft, UserMinus, X } from 'lucide-react-native';
 
 import { useIslandClearance } from '../../../../components/IslandTabBar';
 import { HoldToConfirmRow } from '../../../../components/HoldToConfirmRow';
@@ -60,6 +65,7 @@ import { planSoonToast, pokeCopy } from '../../../../lib/roommateCopy';
 import { describeStatus } from '../../../../lib/statusCopy';
 import { removeCopy } from '../../../../lib/suiteCopy';
 import type { StatusView } from '../../../../lib/statusCopy';
+import { useIsBoard } from '../../../../lib/useIsBoard';
 import { useNow } from '../../../../lib/useNow';
 import { useSession } from '../../../../state/Session';
 import { useSuite } from '../../../../state/Suite';
@@ -152,6 +158,7 @@ function RoommateDetail({ person, view, schedule, from, onBack, canPoke, onRemov
   const islandClearance = useIslandClearance();
   const toast = useToast();
   const reduceMotion = useReducedMotion();
+  const isBoard = useIsBoard();
 
   // Run out, or none yet? Neutral greys.
   const current = view.kind === 'current' ? view.key : null;
@@ -160,7 +167,8 @@ function RoommateDetail({ person, view, schedule, from, onBack, canPoke, onRemov
 
   // ─── The avatar flight ───
   // Decided once, when the screen opens.
-  const [flying] = useState(() => from !== null && !reduceMotion);
+  // Never on the board: the row you clicked is in another column, not under this page.
+  const [flying] = useState(() => from !== null && !reduceMotion && !isBoard);
   const avatarRef = useRef<ComponentRef<typeof View>>(null);
 
   // The flying copy is drawn at the size of the big avatar, but parked on the
@@ -356,9 +364,13 @@ function RoommateDetail({ person, view, schedule, from, onBack, canPoke, onRemov
             onPress={() => leave(onBack)}
             style={styles.backButton}
             accessibilityRole="button"
-            accessibilityLabel="Back"
+            accessibilityLabel={isBoard ? 'Close' : 'Back'}
           >
-            <ChevronLeft size={26} color={colors.text} strokeWidth={2.2} />
+            {isBoard ? (
+              <X size={22} color={colors.text} strokeWidth={2.2} />
+            ) : (
+              <ChevronLeft size={26} color={colors.text} strokeWidth={2.2} />
+            )}
           </PressableScale>
         </Animated.View>
 

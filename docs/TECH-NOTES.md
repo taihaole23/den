@@ -1157,7 +1157,7 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Trade-off:** anyone holding a valid code can see first names before joining. That's acceptable because
   the code is already the secret.
 
-**Web version: desktop layout + front page + hosting** (decided 2026-12-20; nothing built yet)
+**Web version: desktop layout + front page + hosting** (decided 2026-12-20; desktop board built the same day)
 - **Context:** putting the web version online for invite links also makes `den.ericzhong.ca` a public
   front door. On a laptop the phone screens just stretched to the window's width.
 - **Desktop options:** a phone-sized column centred on the page (quick) vs a real desktop layout.
@@ -1174,6 +1174,25 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   placeholder at `/`) → App Links build → animated front page, privacy policy and delete-account page.
 - ⚠️ Still to check before building: the redirect from `/join/CODE` to `/app`, Supabase/Google sign-in
   addresses after the move, refresh on deep pages, and Expo's setting for living under `/app`.
+
+**Desktop board: how it's built** (2026-12-20, hosting phase Task 1)
+- **768px breakpoint, web only** (`src/lib/boardLayout.ts`, tested by `scripts/test-board-layout.mts`).
+  **Why 768:** the usual tablet width. Every phone held upright is narrower, and an upright iPad gets the
+  board. Going by width (not "is this a phone?") means a narrow laptop window still works. My call.
+- **Same navigator at every width** ★: the board doesn't have its own screens. It's the same expo-router
+  `Tabs`, with `tabBar` returning nothing and a column drawn beside it. The wrapper around the tabs is
+  always in the tree (only its look changes), because React rebuilds anything whose spot in the tree
+  changes, and a rebuilt navigator forgets where you were. **Result:** drag the window across 768px and
+  you stay on the same page. **Phones:** the wrapper steps aside on Android/iOS, so the phone tree is unchanged.
+- **Home on the board** never shows: Home *is* the left column. When Home would be on screen, the panel
+  jumps (`router.navigate`) to the last panel tab. **Why navigate, not `<Redirect>`:** `Redirect` does a
+  *replace*, an awkward fit for tabs, and navigate lets closing a roommate return to Settings, not always List.
+- **Panel colour:** soft grey (`colors.background`) on a slightly darker page (`colors.subtleFill`), not
+  white as in the mockup. **Why:** every screen uses white cards on grey; on a white panel they'd vanish.
+- **Not done (yet):** List and the roommate page stay single-column (capped at 760px) instead of the
+  mockup's two columns. The roommate page opens without the avatar flight (the row is in another column).
+- **Shared logic:** `useRoommateRows`, `RoommateSection`, `usePlusMenu` were pulled out of Home so the
+  phone Home and the board can't drift apart.
 
 **Peek shows first names only, and locks like a join** (2026-12-19, while building Task 2)
 - **Context:** the plan said "first name, colour, emoji". Profiles store one `name` field, which some people

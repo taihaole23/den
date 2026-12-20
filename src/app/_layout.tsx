@@ -1,8 +1,16 @@
 // Root layout: the first thing Expo Router renders.
 // It loads our fonts, then shows a Stack so screens (like "change status")
 // can slide up on top of the tabs.
+//
+// Desktop board (web, 768px+ wide): screens outside the tabs (onboarding, the join card,
+// Profile and the other Settings pages) would stretch a phone layout across a laptop. There they
+// sit in a centred column up to COLUMN_WIDTH wide on the app's grey instead. The see-through
+// pages get a solid grey behind them on the board, so the board doesn't show down the sides.
+// Sheets (Change status, Invite) keep their full-window dim; Sheet.tsx narrows the sheet itself.
 
 import '../lib/webPointerFix'; // must run before any gestures do
+import { useWindowDimensions } from 'react-native';
+import type { ViewStyle } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
 import { Stack } from 'expo-router/stack';
@@ -24,6 +32,7 @@ import { SessionProvider } from '../state/Session';
 import { ShoppingListProvider } from '../state/ShoppingList';
 import { SuiteProvider } from '../state/Suite';
 import { startPush } from '../lib/push';
+import { useIsBoard } from '../lib/useIsBoard';
 import { colors } from '../theme';
 
 // Once, as den. opens (outside the component, so it doesn't wait for fonts or sign-in):
@@ -31,7 +40,21 @@ import { colors } from '../theme';
 // Does nothing on web.
 startPush();
 
+const COLUMN_WIDTH = 520;
+const seeThrough: ViewStyle = { backgroundColor: 'transparent' };
+
 export default function RootLayout() {
+  const isBoard = useIsBoard();
+  const { width } = useWindowDimensions();
+  // Board: equal space each side, so the screen inside is at most COLUMN_WIDTH wide.
+  const column: ViewStyle | null = isBoard
+    ? { backgroundColor: colors.background, paddingHorizontal: Math.max(0, (width - COLUMN_WIDTH) / 2) }
+    : null;
+  // Full screens (onboarding, join): grey either way, in the column on the board.
+  const fullScreen: ViewStyle = column ?? { backgroundColor: colors.background };
+  // See-through pages (Profile, Notifications…): see-through on a phone, the column on the board.
+  const page: ViewStyle = column ?? seeThrough;
+
   const [fontsLoaded] = useFonts({
     Figtree_500Medium,
     Figtree_600SemiBold,
@@ -68,10 +91,10 @@ export default function RootLayout() {
                     {/* The tabs send you to onboarding first if you're signed out or not set up yet. */}
                     <Stack.Screen name="(tabs)" />
                     {/* Swapped in for the tabs (router.replace), so there's no "back" into the app. */}
-                    <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+                    <Stack.Screen name="onboarding" options={{ animation: 'fade', contentStyle: fullScreen }} />
                     {/* Tapped an invite link (https://den.ericzhong.ca/join/CODE): "Join Suite 4B?".
                     Fades in like onboarding; you always leave it with router.replace. */}
-                    <Stack.Screen name="join/[code]" options={{ animation: 'fade' }} />
+                    <Stack.Screen name="join/[code]" options={{ animation: 'fade', contentStyle: fullScreen }} />
                     {/* See-through, with no built-in animation: the screen draws its own
                     sheet that slides up over the tabs (and can be swiped down). */}
                     <Stack.Screen
@@ -89,7 +112,7 @@ export default function RootLayout() {
                       options={{
                         presentation: 'transparentModal',
                         animation: 'none',
-                        contentStyle: { backgroundColor: 'transparent' },
+                        contentStyle: page,
                       }}
                     />
                     {/* Profile → Email → Change. See-through too, on top of Profile. */}
@@ -98,7 +121,7 @@ export default function RootLayout() {
                       options={{
                         presentation: 'transparentModal',
                         animation: 'none',
-                        contentStyle: { backgroundColor: 'transparent' },
+                        contentStyle: page,
                       }}
                     />
                     {/* Settings → Location sharing (a stand-in for now). See-through like profile. */}
@@ -107,7 +130,7 @@ export default function RootLayout() {
                       options={{
                         presentation: 'transparentModal',
                         animation: 'none',
-                        contentStyle: { backgroundColor: 'transparent' },
+                        contentStyle: page,
                       }}
                     />
                     {/* Settings → Notifications, and its Quiet hours page on top. See-through
@@ -117,7 +140,7 @@ export default function RootLayout() {
                       options={{
                         presentation: 'transparentModal',
                         animation: 'none',
-                        contentStyle: { backgroundColor: 'transparent' },
+                        contentStyle: page,
                       }}
                     />
                     <Stack.Screen
@@ -125,7 +148,7 @@ export default function RootLayout() {
                       options={{
                         presentation: 'transparentModal',
                         animation: 'none',
-                        contentStyle: { backgroundColor: 'transparent' },
+                        contentStyle: page,
                       }}
                     />
                     {/* "find your suite." → ⌗: the QR scanner (phones only). See-through, fades

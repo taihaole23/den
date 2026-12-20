@@ -2,6 +2,7 @@
 // cycles through the status colours (holds each one, then cross-fades).
 //
 //   <Wordmark clock={clock} />   clock comes from useLoopClock()
+//   <Wordmark clock={clock} compact />   smaller, for the desktop board's corner
 
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle } from 'react-native-reanimated';
@@ -23,7 +24,7 @@ const STEP_MS = HOLD_MS + FADE_MS;
 
 const DOT = 10;
 
-export function Wordmark({ clock }: { clock: SharedValue<number> }) {
+export function Wordmark({ clock, compact = false }: { clock: SharedValue<number>; compact?: boolean }) {
   const dotStyle = useAnimatedStyle(() => {
     const steps = clock.value / STEP_MS;
     const i = Math.floor(steps) % DOT_COLOURS.length;
@@ -42,8 +43,8 @@ export function Wordmark({ clock }: { clock: SharedValue<number> }) {
 
   return (
     <View style={styles.row} accessible accessibilityRole="header" accessibilityLabel="den.">
-      <Text style={styles.word}>den</Text>
-      <Animated.View style={[styles.dot, dotStyle]} />
+      <Text style={[styles.word, compact && styles.wordCompact]}>den</Text>
+      <Animated.View style={[styles.dot, compact && styles.dotCompact, dotStyle]} />
     </View>
   );
 }
@@ -60,11 +61,21 @@ const styles = StyleSheet.create({
     letterSpacing: -0.9,
     color: colors.text,
   },
+  wordCompact: {
+    fontSize: 22,
+    lineHeight: 26,
+    letterSpacing: -0.6,
+  },
   dot: {
     width: DOT,
     height: DOT,
     borderRadius: radius.pill,
     marginLeft: 2,
     marginBottom: 7, // sits on the text's baseline, like a full stop
+  },
+  dotCompact: {
+    width: 7,
+    height: 7,
+    marginBottom: 5,
   },
 });

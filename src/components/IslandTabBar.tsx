@@ -21,6 +21,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from '../lib/haptics';
+import { useIsBoard } from '../lib/useIsBoard';
 import { useRouter } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { CircleDashed, House, MapPin, ShoppingBag, SlidersHorizontal } from 'lucide-react-native';
@@ -57,8 +58,11 @@ const ISLAND_BOTTOM_GAP = space.md; // space between the island and the bottom o
 // How much of the bottom of the screen the island (and the centre button
 // poking up out of it) covers. Scrolling screens add this as bottom padding
 // so their last item can scroll clear of the island.
+// On the desktop board there's no island, just the bottom edge of the panel.
 export function useIslandClearance() {
   const insets = useSafeAreaInsets();
+  const isBoard = useIsBoard();
+  if (isBoard) return ISLAND_BOTTOM_GAP;
   return insets.bottom + ISLAND_BOTTOM_GAP + ISLAND_HEIGHT + CENTRE_LIFT;
 }
 

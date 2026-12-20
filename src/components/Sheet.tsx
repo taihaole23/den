@@ -35,6 +35,7 @@ import type { PanGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { useIsBoard } from '../lib/useIsBoard';
 import { colors, motion, radius, space } from '../theme';
 
 const CLOSE_DISTANCE = 120; // drag at least this far down to close…
@@ -134,9 +135,12 @@ type Props = {
   children: ReactNode;
 };
 
+const SHEET_MAX_WIDTH = 560; // desktop board only
+
 export function Sheet({ ref, onClosed, children }: Props) {
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const isBoard = useIsBoard(); // wide browser window: a centred sheet, not one stretched edge to edge
 
   // How far below its resting place the sheet is. Starts off-screen.
   const offset = useSharedValue(height);
@@ -229,7 +233,9 @@ export function Sheet({ ref, onClosed, children }: Props) {
         </Animated.View>
 
         <GestureDetector gesture={pan}>
-          <Animated.View style={[styles.sheet, { marginTop: insets.top + space.md }, sheetStyle]}>
+          <Animated.View
+            style={[styles.sheet, { marginTop: insets.top + space.md }, isBoard && styles.sheetBoard, sheetStyle]}
+          >
             {/* collapsable={false}: Android keeps this view, so there's something to measure against. */}
             <View ref={body} style={styles.fill} collapsable={false}>
               <View style={styles.grabber} />
@@ -255,6 +261,11 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.cardLg,
     borderTopRightRadius: radius.cardLg,
     boxShadow: '0px -8px 24px rgba(17, 17, 20, 0.10)',
+  },
+  sheetBoard: {
+    width: '100%',
+    maxWidth: SHEET_MAX_WIDTH,
+    alignSelf: 'center',
   },
   // The little bar at the top that says "you can drag this".
   grabber: {

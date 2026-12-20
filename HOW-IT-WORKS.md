@@ -1176,6 +1176,23 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - *Test it:* on the phone, after the new build. In the browser you can open `http://localhost:8081/scan`
   by hand to see the layout (it asks for the webcam).
 
+### The desktop "glance board" (hosting phase, Task 1)
+- **When:** in a web browser at least **768px wide**. Narrower windows, and the phone apps always, get
+  the normal phone layout. It goes by window width, so dragging a window narrower switches it live.
+- **Left column** (`src/components/board/GlanceColumn.tsx`): den. logo, "who's home.", suite and day,
+  the vibe line, your black status card (→ Change status), then your roommates. Click one and their page
+  opens on the right; their row slides out a little while it's open.
+- **Right panel** (`src/components/board/BoardPanel.tsx`): a List / Map / Settings switcher
+  (`BoardTabSwitcher.tsx`) and the + menu. It starts on the List. Closing a roommate's page brings back
+  whichever tab you were on (`src/lib/boardPanelTab.ts`).
+- **The trick:** it's the *same* tab navigator as on a phone, only with the island hidden and a column
+  next to it. Resizing never rebuilds it, so you stay on the same page. Home's logic is shared too
+  (`useRoommateRows`, `RoommateSection`, `usePlusMenu` in `src/components/home/`), so both layouts always agree.
+- **Other screens** (onboarding, the join card, Profile and the other Settings pages) sit in a centred
+  column up to 520px wide. Sheets (Change status, Invite) are centred and up to 560px wide.
+- *Test it:* `node scripts/test-board-layout.mts` (the 768px rule), then `npx expo start --web` and drag
+  the browser window wider and narrower.
+
 ---
 
 ## 13. The Map tab
