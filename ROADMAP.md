@@ -38,6 +38,11 @@ Tick things off as you go (`- [x]`).
 - [ ] Change email: test it for real against den-dev (only tested in the browser with fake replies so far)
 - [ ] Two-phone check after push B3: a status change still shows up live for the other person
       (B3 changed how statuses are read)
+- [ ] Invite link join screen (`/join/CODE`), in the browser against den-dev (only tested with fake replies so far):
+      signed in, no suite → "Join Suite X?" card → Join → Home · Not now → "find your suite." ·
+      signed out → Welcome → sign in → back on the card · junk link `/join/hello` → "that link didn't work." ·
+      in another suite → "You're in Suite 3A…" (nothing left) · in that suite → "already in" → Home ·
+      owner makes a new code, old link → "That code's gone stale."
 - [ ] Pings card on Home: visual pass against the design screenshots (built from a written description;
       the screenshots never came through)
 - [ ] Push receipts: check Expo's later "delivered or why not" answer, not just the first "accepted" one
