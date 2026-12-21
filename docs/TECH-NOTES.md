@@ -1336,6 +1336,32 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   parallax, poke buzz/swipe/reset, touch swipe at 390 px, reduced motion, nav landings with Lenis on and off, no console
   errors, no requests leaving the site.
 
+**Privacy and delete-account pages** (2026-12-20, front-page plan Task 3)
+- **Plain `.html` files at clean addresses** ★: Workers static assets' default `html_handling` ("auto-trailing-slash")
+  serves `privacy.html` at `/privacy` with a 200, and 307s `/privacy.html` and `/privacy/` to it. Checked with
+  `wrangler dev` before writing the links. *Why it matters:* Google Play wants a stable address that answers 200,
+  not a redirect chain.
+- **Drafted from the code, not a template** ★: every row comes from a table in `supabase/migrations/` or a service
+  in the table above (e.g. invite-code tries are kept 1 hour because `join_suite` deletes older ones; swiped list items
+  go after a day because the add-item trigger deletes them). *Why:* a privacy policy that doesn't match what the app
+  does is worse than none: it's what the Play data safety form and users check against. *Interview line:* "I wrote it
+  by walking the schema, so each claim points at a line of SQL."
+- **Facts the code can't settle were the owner's calls** (2026-12-20), noted in HTML comments beside each line:
+  data region us-east-2 (Ohio), minimum age 13 (under-13s bring in Play's Families rules), backups "up to 7 days"
+  (an upper bound: Supabase Pro keeps 7 days of daily backups; on the free plan there are none we can restore, and
+  paying isn't planned, so a free backup is a ROADMAP item), deletion by
+  email within 7 days. Still open: the Play developer name (⚠️ in `delete-account.html`).
+- **Delete-by-email path:** Play requires a way to ask for deletion without the app. It's `support@ericzhong.ca`
+  (Cloudflare Email Routing forwards it to the owner's inbox; nothing to send from). *Why the main domain, not
+  `support@den.ericzhong.ca`:* it already existed, and putting receiving-mail records on `den.` would sit beside
+  Resend's sign-in mail records there: fewer moving parts where sign-in codes depend on them. We delete by hand in the Supabase dashboard
+  (Authentication → Users → delete user) after checking the mail came from the account's address. ⚠️ Deleting there
+  does **not** remove the user's photos from Storage (only the `delete-account` function does): delete the
+  `avatars/<user id>/` folder first.
+- **Same look, no script:** shared `.doc` styles in `site.css`; the only motion is a 300 ms rise on load (off with
+  reduced motion). Test: `node scripts/test-site-pages.mts` now fails if either page is missing, and checks each has
+  its title, `site.css`, a link home and the support address.
+
 **Peek shows first names only, and locks like a join** (2026-12-19, while building Task 2)
 - **Context:** the plan said "first name, colour, emoji". Profiles store one `name` field, which some people
   might fill with a full name.

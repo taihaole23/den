@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>privacy. · den.</title>
+  <meta name="description" content="What den. stores, who sees it, and how to delete it. In plain English.">
+  <meta name="theme-color" content="#F2F3F5">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="canonical" href="https://den.ericzhong.ca/privacy">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="den.">
+  <meta property="og:title" content="privacy. · den.">
+  <meta property="og:description" content="What den. stores, who sees it, and how to delete it. In plain English.">
+  <meta property="og:url" content="https://den.ericzhong.ca/privacy">
+  <meta property="og:image" content="https://den.ericzhong.ca/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="den. logo and the words: your suite, in sync.">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+
+<header class="nav"><div class="wrap">
+  <a class="logo" href="/" aria-label="den. home"><span aria-hidden="true">den</span><span class="dot" aria-hidden="true"></span></a>
+  <nav class="links" aria-label="Pages">
+    <a href="/privacy" aria-current="page">Privacy</a><a href="/delete-account">Delete your account</a>
+  </nav>
+  <a class="pill black" href="/app">Open den.</a>
+</div></header>
+
+<!-- Written from the code (supabase/migrations, supabase/functions, HOW-IT-WORKS.md) on 2026-12-20.
+     If a feature changes what's stored or who handles it, change this page in the same step. -->
+<main class="wrap"><article class="doc">
+  <h1>privacy.</h1>
+  <p class="meta">Last updated 20 December 2026</p>
+
+  <section class="card" aria-labelledby="short">
+    <h2 id="short">the short version.</h2>
+    <ul>
+      <li>den. keeps what it needs to show your suite who's home, and nothing else.</li>
+      <li>Only the people in your suite see your status, name and photo.</li>
+      <li>Your location is shared only while you switch it on, and only your latest spot is kept.</li>
+      <li>No ads. Nothing is sold. This website has no trackers or cookies.</li>
+      <li>You can delete your account any time, from the app or by email.</li>
+    </ul>
+  </section>
+
+  <h2 id="what">what den. stores, and why.</h2>
+  <dl class="facts">
+    <div>
+      <dt>Your sign-in</dt>
+      <dd>Your email address, so you can sign in with a code. If you use Google, Google tells den. your email and name; the name only fills in the name box once, and you can change it.</dd>
+    </div>
+    <div>
+      <dt>Your profile</dt>
+      <dd>The name you pick, your colour, and an emoji or photo if you add one.
+        <span class="aside">Photos are shrunk and stripped of hidden details like where they were taken before they're uploaded.</span></dd>
+    </div>
+    <div>
+      <dt>Your status</dt>
+      <dd>Home, sleeping, studying, guests over, out or down to hang, and when it ends if you set a time. Only the current one is kept, not a history.</dd>
+    </div>
+    <div>
+      <dt>Your suite</dt>
+      <dd>Its name, its invite code, who's in it, who owns it, and the home spot on the map if the owner sets one.</dd>
+    </div>
+    <div>
+      <dt>The shared list</dt>
+      <dd>What's on it, who added it, and whether it's ticked off. Items you swipe away are deleted for good a day later.</dd>
+    </div>
+    <div>
+      <dt>Location</dt>
+      <dd>Only while you've switched sharing on and den. is open. Each update replaces the last one, so there's no trail of where you've been. Switching sharing off wipes it.
+        <!-- True for the Play build. The development build has background location ON for now
+             (ROADMAP: switch it off before the Play build). Shipping background location means
+             changing this line and Play's data safety form. -->
+        <span class="aside">"Jump to me" on the map finds you once and sends nothing to den.</span></dd>
+    </div>
+    <div>
+      <dt>Notifications</dt>
+      <dd>A token that lets den. send pings to your phone, and your notification settings (which statuses ping you, quiet hours, your time zone for quiet hours, who you've muted).</dd>
+    </div>
+    <div>
+      <dt>Safety records</dt>
+      <dd>Wrong invite-code tries, so nobody can guess their way into a suite. Deleted after an hour.</dd>
+    </div>
+  </dl>
+  <p class="aside">On your own device, den. also remembers small things like whether vibration is on and that you're signed in. Those stay on the device.</p>
+
+  <h2 id="who">who sees it.</h2>
+  <p>Your suite, and only your suite. Your roommates see your name, colour, photo, status and, while you share it, your spot on the map. Nobody outside the suite can look you up, and den. has no public profiles.</p>
+  <p>When you open an invite link, you see the suite's name and who's in it before you join. Every account can only do that a few times an hour.</p>
+
+  <h2 id="services">services that handle it.</h2>
+  <p>den. is built on a few services. Each one only gets what it needs to do its job:</p>
+  <dl class="facts">
+    <div>
+      <dt>Supabase</dt>
+      <dd>The database and sign-in. Everything in the list above lives here. Its servers are in the United States (Ohio).
+        <!-- Region us-east-2 (confirmed by the owner 2026-12-20). If the production project is made in
+             another region, change this line. -->
+      </dd>
+    </div>
+    <div>
+      <dt>Resend</dt>
+      <dd>Sends the emails with your sign-in codes. It sees your email address.</dd>
+    </div>
+    <div>
+      <dt>Google</dt>
+      <dd>Only if you choose "Continue with Google": it confirms who you are.</dd>
+    </div>
+    <div>
+      <dt>Expo and Firebase</dt>
+      <dd>Deliver notifications to Android phones. They see the notification's text, like "Maya's home."</dd>
+    </div>
+    <div>
+      <dt>OpenFreeMap</dt>
+      <dd>Draws the map. Your device asks it for the map of the area you're looking at; it doesn't learn who you are or your roommates' spots.</dd>
+    </div>
+    <div>
+      <dt>Cloudflare</dt>
+      <dd>Hosts this website and the browser version of den.</dd>
+    </div>
+  </dl>
+
+  <h2 id="no">what den. doesn't do.</h2>
+  <ul>
+    <li>No ads, and no selling or sharing your data with anyone for marketing.</li>
+    <li>No analytics or tracking in the app or on this website. The site loads nothing from other websites, not even fonts.</li>
+    <li>No reading your contacts or messages. The camera is used only to scan an invite code or take a profile photo, and your photos only when you pick one for your profile.</li>
+  </ul>
+
+  <h2 id="keep">how long it's kept.</h2>
+  <p>As long as you have an account. When you delete it, your profile, photo, status, location, notification settings and suite membership are deleted straight away. Things you added to the shared list stay for your roommates, shown as added by "Someone". If you were the last one in your suite, the suite and its list go too.</p>
+  <!-- Upper bound: Supabase Pro keeps 7 days of daily backups (the free plan keeps none we can restore).
+       If the plan or its backup length changes, change this line and the same one on /delete-account. -->
+  <p>Backups can keep a copy for up to 7 days before it's gone everywhere.</p>
+  <p><a href="/delete-account">How to delete your account</a></p>
+
+  <h2 id="age">who den. is for.</h2>
+  <!-- 13+, the owner's choice (2026-12-20). Under-13s would bring in Play's Families rules. -->
+  <p>den. is made for students sharing a dorm or suite. It isn't meant for anyone under 13.</p>
+
+  <h2 id="changes">changes.</h2>
+  <p>If this page changes in a way that matters, the date at the top changes too, and anything big gets mentioned in the app.</p>
+
+  <h2 id="contact">questions.</h2>
+  <p>Email <a href="mailto:support@ericzhong.ca">support@ericzhong.ca</a>. A real person reads it.</p>
+</article></main>
+
+<footer class="site"><div class="wrap">
+  <span>den. your suite, in sync.</span>
+  <a href="/privacy">Privacy</a>
+  <a href="/delete-account">Delete your account</a>
+  <a href="mailto:support@ericzhong.ca">Contact</a>
+</div></footer>
+
+</body>
+</html>

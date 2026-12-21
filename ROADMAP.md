@@ -78,8 +78,11 @@ Tick things off as you go (`- [x]`).
 - [ ] CAPTCHA on sign-in (Cloudflare Turnstile, via a web view)
 - [ ] Encrypted session storage on the phone (instead of AsyncStorage)
 - [ ] Remaining "before public release" items in docs/security-review.md (info leaks, bigger email limit, usage alerts)
-- [ ] Separate production Supabase project (`den`), apart from `den-dev`
-- [ ] Privacy policy + Google Play data safety form
+- [ ] Separate production Supabase project (`den`), apart from `den-dev`. Same region (us-east-2) or update `/privacy`
+- [ ] Backups for the production database: a free weekly copy (decide how first), or Supabase Pro if den. ever
+      earns money. Keep `/privacy`'s "up to 7 days" line true for whichever is picked
+- [x] Privacy policy + delete-account pages (2026-12-20): `/privacy`, `/delete-account`; Play developer name still to confirm
+- [ ] Google Play data safety form (fill it from `/privacy`)
 - [ ] Add the **Play App Signing** key's SHA-1 as a second Android OAuth client in Google Cloud (Play re-signs
       the app, so Google sign-in from a Play install fails with DEVELOPER_ERROR until this is done)
 - [ ] Add the **Play App Signing** key's SHA-256 to `site/public/.well-known/assetlinks.json` (second entry

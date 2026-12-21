@@ -97,6 +97,60 @@ footer.site a:hover { color: var(--ink); }
   footer.site .wrap > span:first-child { flex-basis: 100%; padding-bottom: 4px; }
 }
 
+/* ─── Reading pages (/privacy, /delete-account) ───
+   One calm column, a white "short version" card up top, hairline-separated facts.
+   No status colours here: nothing on these pages is a status. */
+.doc { max-width: 720px; margin: 0 auto; padding: 56px 0 96px; animation: doc-in .3s var(--ease) both; }
+@keyframes doc-in { from { opacity: 0; transform: translateY(8px); } }
+.doc h1 { font-weight: 800; font-size: 32px; letter-spacing: -.8px; line-height: 1.15; }
+.doc .meta { color: var(--muted); font-size: 15px; font-weight: 500; margin-top: 8px; }
+.doc h2 { font-weight: 800; font-size: 22px; letter-spacing: -.4px; line-height: 1.25; margin: 48px 0 12px; scroll-margin-top: calc(var(--nav-h) + 16px); }
+.doc p, .doc li { font-size: 17px; line-height: 1.6; font-weight: 500; }
+.doc p + p { margin-top: 12px; }
+.doc ul + p, .doc dl + p { margin-top: 16px; }
+.doc .aside { color: var(--muted); font-size: 15px; }
+.doc a:not(.pill) { text-decoration: underline; text-decoration-color: var(--line); text-decoration-thickness: 2px; text-underline-offset: 3px; transition: text-decoration-color .15s; }
+.doc a:not(.pill):hover { text-decoration-color: var(--ink); }
+.doc ul { list-style: none; margin-top: 12px; }
+.doc ul li { position: relative; padding-left: 22px; }
+.doc ul li + li { margin-top: 8px; }
+.doc ul li::before { content: ""; position: absolute; left: 4px; top: .7em; width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
+.doc strong { font-weight: 700; }
+
+/* The white card: "the short version", the steps. */
+.doc .card { background: var(--card); border-radius: 28px; box-shadow: var(--soft); padding: 28px 32px; margin-top: 32px; }
+.doc .card h2 { margin-top: 0; font-size: 18px; }
+.doc .card ul { margin-top: 8px; }
+
+/* Facts list: a label on the left, the plain-English answer on the right. */
+.doc .facts { background: var(--card); border-radius: 28px; box-shadow: var(--soft); padding: 8px 32px; margin-top: 16px; }
+.doc .facts > div { display: grid; grid-template-columns: 180px 1fr; gap: 4px 24px; padding: 18px 0; }
+.doc .facts > div + div { border-top: 1px solid var(--fill); }
+.doc .facts dt { font-weight: 700; font-size: 16px; line-height: 1.6; }
+.doc .facts dd { font-size: 16px; line-height: 1.6; font-weight: 500; }
+.doc .facts dd .aside { display: block; margin-top: 2px; }
+
+/* Numbered steps with big round numbers (delete page). */
+.doc ol.steps { list-style: none; counter-reset: step; margin-top: 4px; }
+.doc ol.steps li { counter-increment: step; position: relative; padding: 14px 0 14px 52px; }
+.doc ol.steps li + li { border-top: 1px solid var(--fill); }
+.doc ol.steps li::before {
+  content: counter(step); position: absolute; left: 0; top: 12px;
+  width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: #fff;
+  display: grid; place-items: center; font-weight: 800; font-size: 15px;
+}
+.doc .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+.pill.ghost { background: var(--fill); color: var(--ink); }
+.pill.ghost:hover { background: #E4E5E8; }
+
+.nav .links a[aria-current="page"] { color: var(--ink); }
+
+@media (max-width: 720px) {
+  .doc { padding: 36px 0 72px; }
+  .doc .card, .doc .facts { padding-left: 22px; padding-right: 22px; border-radius: 24px; }
+  .doc .facts > div { grid-template-columns: 1fr; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

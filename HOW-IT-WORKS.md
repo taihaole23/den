@@ -1249,7 +1249,7 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - **Every Open den. button goes to `/app`**, the real web app. The names are made up (Jordan, Sam,
   Priya, Alex, Maya); the sentences are the app's real ones ("Jordan's asleep. Tiptoe mode.", "Boop.").
 - **Where the files are** (all in `site/public/`): `index.html` (the page and its own styles),
-  `site.css` (colours, fonts, top bar, buttons and footer, shared with the privacy pages coming next),
+  `site.css` (colours, fonts, top bar, buttons and footer, shared with the privacy pages below),
   `fonts/` (Figtree), `vendor/` (Lenis, the smooth-scroll helper the motion step uses).
 - **Everything is written straight into the HTML**, so the page reads fine even if its script never
   loads. The script, `site/public/front.js`, only changes what's already there.
@@ -1268,6 +1268,21 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
   - **List items** tick off when you tap them.
 - **Reduce motion** (a setting in Windows, Android, macOS...) turns all of that off: the board stays
   still, pokes just show, no smooth scrolling. Status buttons and list ticks still work, instantly.
+
+### The privacy and delete-account pages (Google Play needs both)
+- **Addresses:** `den.ericzhong.ca/privacy` and `den.ericzhong.ca/delete-account`. The files are
+  `site/public/privacy.html` and `delete-account.html`; Cloudflare serves `privacy.html` at `/privacy` by itself
+  (and sends `/privacy.html` there too). No script on either page, just HTML + `site.css`.
+- **privacy.** says, in plain English: what den. stores and why (one row per kind of data), who sees it (your
+  suite only), which services handle it (Supabase, Resend, Google, Expo + Firebase, OpenFreeMap, Cloudflare),
+  what den. doesn't do, how long things are kept, the minimum age, and the contact address.
+- **delete your account.** shows the 3 steps in the app (Settings → your name → hold "Delete account" 3 s), what
+  goes and what stays, and how to ask by email if you can't get in.
+- **Written from the code, so keep them in step:** a new table, a new service, or a change to what gets deleted
+  means changing these pages (and the "Last updated" date) in the same step. Comments marked ⚠️ in the HTML are
+  questions only you can answer.
+- **Look:** one reading column, a white "short version" card at the top, facts in a white card with a label on the
+  left. Styles are the `.doc` rules in `site.css`. On a phone the labels stack above the text.
 - **Tweaking it:** in `front.js`, `BOARD_STEP_MS` (board speed, 2600 = 2.6 s), `lerp: 0.09` (smooth
   scroll weight: smaller = floatier), `FLOAT_SPEEDS` (parallax), `SWIPE_AWAY_PX` (how far to drag a poke).
   Animation lengths (bounce, buzz, fades) are in the `<style>` in `index.html`.

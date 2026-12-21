@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>delete your account. · den.</title>
+  <meta name="description" content="How to delete your den. account, and what goes with it.">
+  <meta name="theme-color" content="#F2F3F5">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="canonical" href="https://den.ericzhong.ca/delete-account">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="den.">
+  <meta property="og:title" content="delete your account. · den.">
+  <meta property="og:description" content="How to delete your den. account, and what goes with it.">
+  <meta property="og:url" content="https://den.ericzhong.ca/delete-account">
+  <meta property="og:image" content="https://den.ericzhong.ca/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="den. logo and the words: your suite, in sync.">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+
+<header class="nav"><div class="wrap">
+  <a class="logo" href="/" aria-label="den. home"><span aria-hidden="true">den</span><span class="dot" aria-hidden="true"></span></a>
+  <nav class="links" aria-label="Pages">
+    <a href="/privacy">Privacy</a><a href="/delete-account" aria-current="page">Delete your account</a>
+  </nav>
+  <a class="pill black" href="/app">Open den.</a>
+</div></header>
+
+<!-- Google Play asks for this page: it must name the app and the developer, say how to ask for
+     deletion, and say what's deleted and what's kept. Matches supabase/functions/delete-account
+     and deleteWarning in src/lib/profileCopy.ts. -->
+<main class="wrap"><article class="doc">
+  <h1>delete your account.</h1>
+  <!-- ⚠️ Must match the Google Play developer name exactly, once the Play Console account exists. -->
+  <p class="meta">For den. (your suite, in sync.), made by Eric Zhong.</p>
+
+  <section class="card" aria-labelledby="inapp">
+    <h2 id="inapp">in the app. takes a few seconds.</h2>
+    <ol class="steps">
+      <li>Open den. on your phone or in your browser and sign in.</li>
+      <li>Go to <strong>Settings</strong> and tap your name at the top.</li>
+      <li>Scroll down and <strong>hold "Delete account"</strong> for 3 seconds. With a screen reader on, tap it twice instead.</li>
+    </ol>
+    <div class="actions">
+      <a class="pill black" href="/app/profile">Open my profile</a>
+    </div>
+  </section>
+
+  <h2 id="what">what goes.</h2>
+  <p>Straight away and for good:</p>
+  <ul>
+    <li>Your sign-in, name, colour, emoji and photo</li>
+    <li>Your status and your spot on the map</li>
+    <li>Your place in your suite</li>
+    <li>Your notification settings and the phones den. could ping</li>
+  </ul>
+
+  <h2 id="stays">what stays.</h2>
+  <ul>
+    <li>Things you added to the shared list stay for your roommates, shown as added by "Someone".</li>
+    <li>If you owned the suite, the roommate who's been there longest becomes the owner.</li>
+    <li>If you were the last one in the suite, the suite and its list are deleted too.</li>
+  </ul>
+  <!-- Same backup line as /privacy; keep the two in step. -->
+  <p class="aside">Backups can keep a copy for up to 7 days before it's gone everywhere.</p>
+
+  <h2 id="noapp">can't get into the app?</h2>
+  <p>Email <a href="mailto:support@ericzhong.ca?subject=Delete%20my%20den.%20account">support@ericzhong.ca</a> from the address you sign in with, and say you'd like your account deleted. It'll be done within 7 days, and you'll get a reply when it is.</p>
+  <!-- "Within 7 days": the owner's promise (2026-12-20). -->
+  <p class="aside">Lost access to that email? Say so, and we'll work out another way to check it's you.</p>
+</article></main>
+
+<footer class="site"><div class="wrap">
+  <span>den. your suite, in sync.</span>
+  <a href="/privacy">Privacy</a>
+  <a href="/delete-account">Delete your account</a>
+  <a href="mailto:support@ericzhong.ca">Contact</a>
+</div></footer>
+
+</body>
+</html>

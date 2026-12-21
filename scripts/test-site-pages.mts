@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 const ROOT = 'site/public';
 const SITE = 'https://den.ericzhong.ca/';
-const CONTACT = 'support@den.ericzhong.ca';
+const CONTACT = 'support@ericzhong.ca';
 
 let failed = 0;
 function check(label: string, actual: unknown, expected: unknown) {
@@ -21,11 +21,6 @@ function check(label: string, actual: unknown, expected: unknown) {
 }
 
 const count = (html: string, re: RegExp) => (html.match(re) ?? []).length;
-
-// Pages the footer already links to but that aren't written yet (front-page plan, Task 3).
-// Task 3 empties this list, so from then on a missing page is a FAIL.
-const PLANNED = ['/privacy', '/delete-account'].filter((p) => !existsSync(`${ROOT}${p}.html`));
-for (const p of PLANNED) console.log(`TODO: ${p} is linked but not written yet`);
 
 // "/privacy" → site/public/privacy.html, "/" → index.html, "/site.css" → site.css.
 function fileFor(path: string): string {
@@ -56,7 +51,7 @@ function checkPage(name: string) {
 
   // Every "/..." link and file points at something that exists (or at the web app).
   const paths = [...html.matchAll(/\s(?:href|src)="(\/[^"]*)"/g)].map((m) => m[1]);
-  const broken = paths.filter((p) => !p.startsWith('/app') && !PLANNED.includes(p) && !existsSync(fileFor(p)));
+  const broken = paths.filter((p) => !p.startsWith('/app') && !existsSync(fileFor(p)));
   check(`${name}: no broken links (${paths.length} checked)`, broken.join(' '), '');
 
   // Only the shared support address, never a personal one.
@@ -82,10 +77,25 @@ check('front: footer links to /delete-account', front.includes('href="/delete-ac
 const css = readFileSync(`${ROOT}/site.css`, 'utf8');
 check('site.css: no files from other websites', /url\((["']?)(https?:)?\/\//.test(css), false);
 
-// ─── Play pages (Task 3; checked once they exist) ───
-for (const page of ['privacy.html', 'delete-account.html']) {
-  if (existsSync(`${ROOT}/${page}`)) checkPage(page);
+// ─── Play pages (Google Play needs both at a stable address) ───
+const PLAY_PAGES = [
+  { file: 'privacy.html', title: 'privacy.' },
+  { file: 'delete-account.html', title: 'delete your account.' },
+];
+for (const { file, title } of PLAY_PAGES) {
+  const exists = existsSync(`${ROOT}/${file}`);
+  check(`${file}: exists`, exists, true);
+  if (!exists) continue;
+  const html = checkPage(file);
+  check(`${file}: big title is "${title}"`, html.includes(`<h1>${title}</h1>`), true);
+  check(`${file}: shows ${CONTACT}`, html.includes(`mailto:${CONTACT}`), true);
+  check(`${file}: links back to the front page`, html.includes('href="/"'), true);
+  check(`${file}: uses site.css`, html.includes('href="/site.css"'), true);
 }
+check('privacy.html: links to /delete-account',
+  existsSync(`${ROOT}/privacy.html`) && readFileSync(`${ROOT}/privacy.html`, 'utf8').includes('href="/delete-account"'), true);
+check('privacy.html: has a "last updated" date',
+  existsSync(`${ROOT}/privacy.html`) && /last updated/i.test(readFileSync(`${ROOT}/privacy.html`, 'utf8')), true);
 
 console.log(failed === 0 ? '\nAll checks passed.' : `\n${failed} check(s) FAILED.`);
 process.exit(failed === 0 ? 0 : 1);
