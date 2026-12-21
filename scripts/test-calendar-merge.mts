@@ -1,0 +1,189 @@
+// Tests for the import merge rules (src/lib/calendar/merge.ts): what an import
+// adds, changes and deletes, and that it never undoes the user's edits in den.
+//
+// Run it:  node scripts/test-calendar-merge.mts
+//   → every line should say PASS.
+
+import { planSync, toRow } from '../src/lib/calendar/merge.ts';
+import type { PhoneEvent, SourceSetting } from '../src/lib/calendar/merge.ts';
+import type { CalendarEventRow } from '../src/lib/calendar/types.ts';
+
+let failed = 0;
+function check(label: string, actual: unknown, expected: unknown) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  const ok = a === e;
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}: ${label}${ok ? '' : ` (got ${a}, wanted ${e})`}`);
+}
+
+const at = (h: number, m = 0) => new Date(2027, 0, 13, h, m);
+
+function phone(sourceKey: string, extra: Partial<PhoneEvent> = {}): PhoneEvent {
+  return {
+    sourceKey,
+    calendarKey: 'school',
+    title: 'Lecture',
+    start: at(10),
+    end: at(11),
+    allDay: false,
+    hasGuests: false,
+    ...extra,
+  };
+}
+
+// A stored row that matches phone(sourceKey) exactly with the 'titles' setting.
+function stored(sourceKey: string, extra: Partial<CalendarEventRow> = {}): CalendarEventRow {
+  return {
+    id: `row-${sourceKey}`,
+    user_id: 'u1',
+    calendar_key: 'school',
+    source_key: sourceKey,
+    starts_at: at(10).toISOString(),
+    ends_at: at(11).toISOString(),
+    title: 'Lecture',
+    kind: 'busy',
+    title_override: null,
+    kind_override: null,
+    removed: false,
+    ...extra,
+  };
+}
+
+const source = (mode: SourceSetting['mode'], key = 'school'): SourceSetting => ({
+  calendar_key: key,
+  name: key,
+  color: '#3DBE6A',
+  mode,
+});
+const titles = [source('titles')];
+const empty = { insert: [], update: [], remove: [] };
+
+// ─── toRow(): one phone event → one row ───
+check('toRow: off calendar → null', toRow(phone('a'), 'off'), null);
+check('toRow: all-day event → null', toRow(phone('a', { allDay: true }), 'titles'), null);
+check('toRow: busy mode uploads no title', toRow(phone('a'), 'busy')?.title, null);
+check('toRow: titles mode keeps the title', toRow(phone('a'), 'titles')?.title, 'Lecture');
+check('toRow: team mode → kind team', toRow(phone('a'), 'team')?.kind, 'team');
+check('toRow: invited guests → kind team', toRow(phone('a', { hasGuests: true }), 'titles')?.kind, 'team');
+check('toRow: otherwise kind busy', toRow(phone('a'), 'busy')?.kind, 'busy');
+
+// ─── planSync(): new events ───
+check(
+  'new phone event → insert',
+  planSync([phone('a')], titles, []),
+  {
+    insert: [
+      {
+        calendar_key: 'school',
+        source_key: 'a',
+        starts_at: at(10).toISOString(),
+        ends_at: at(11).toISOString(),
+        title: 'Lecture',
+        kind: 'busy',
+      },
+    ],
+    update: [],
+    remove: [],
+  },
+);
+check('all-day event → nowhere', planSync([phone('a', { allDay: true })], titles, []), empty);
+check('event in an off calendar → nowhere', planSync([phone('a')], [source('off')], []), empty);
+check('event in a calendar with no setting → nowhere', planSync([phone('a', { calendarKey: 'gym' })], titles, []), empty);
+
+// ─── planSync(): unchanged ───
+check('unchanged event → empty plan', planSync([phone('a')], titles, [stored('a')]), empty);
+check(
+  'same time written differently by the database (+00:00) → still unchanged',
+  planSync(
+    [phone('a')],
+    titles,
+    [stored('a', { starts_at: at(10).toISOString().replace('Z', '+00:00'), ends_at: at(11).toISOString().replace('.000Z', '+00:00') })],
+  ),
+  empty,
+);
+
+// ─── planSync(): untouched rows follow the phone fully ───
+check(
+  'untouched row whose time and title changed → update both',
+  planSync([phone('a', { title: 'Lab', start: at(14), end: at(16) })], titles, [stored('a')]),
+  {
+    insert: [],
+    update: [{ id: 'row-a', patch: { starts_at: at(14).toISOString(), ends_at: at(16).toISOString(), title: 'Lab' } }],
+    remove: [],
+  },
+);
+check(
+  'patch only has the fields that changed (end time only)',
+  planSync([phone('a', { end: at(12) })], titles, [stored('a')]).update,
+  [{ id: 'row-a', patch: { ends_at: at(12).toISOString() } }],
+);
+
+// ─── planSync(): edits are kept ───
+check(
+  'edited row whose time changed → patch has times only, no title/kind',
+  planSync([phone('a', { start: at(14), end: at(15) })], titles, [stored('a', { title_override: 'Gym', kind_override: 'free' })]).update,
+  [{ id: 'row-a', patch: { starts_at: at(14).toISOString(), ends_at: at(15).toISOString() } }],
+);
+check(
+  'a patch never touches the overrides or removed flag',
+  planSync([phone('a', { title: 'Lab' })], titles, [stored('a', { title_override: 'Gym', kind_override: 'free', removed: true })]).update.flatMap((u) => Object.keys(u.patch)),
+  ['title'],
+);
+check('removed row still on the phone → stays removed, no insert, no update', planSync([phone('a')], titles, [stored('a', { removed: true })]), empty);
+
+// ─── planSync(): deletions ───
+check('untouched row missing from phone → remove', planSync([], titles, [stored('a')]).remove, ['row-a']);
+check('edited row missing from phone → remove', planSync([], titles, [stored('a', { title_override: 'Gym' })]).remove, ['row-a']);
+check('removed (tombstone) row missing from phone → remove, no orphan', planSync([], titles, [stored('a', { removed: true })]).remove, ['row-a']);
+
+// ─── planSync(): changing a calendar's setting ───
+check(
+  'calendar switched titles → busy → patch sets title null',
+  planSync([phone('a')], [source('busy')], [stored('a')]).update,
+  [{ id: 'row-a', patch: { title: null } }],
+);
+check(
+  'titles → busy also clears the title on edited rows (privacy)',
+  planSync([phone('a')], [source('busy')], [stored('a', { title_override: 'Gym' })]).update,
+  [{ id: 'row-a', patch: { title: null } }],
+);
+check(
+  'calendar switched titles → team → patch sets kind team',
+  planSync([phone('a')], [source('team')], [stored('a')]).update,
+  [{ id: 'row-a', patch: { kind: 'team' } }],
+);
+check('calendar switched to off → its rows removed', planSync([phone('a')], [source('off')], [stored('a')]).remove, ['row-a']);
+
+// ─── planSync(): odd input ───
+check(
+  'phone lists the same event twice → inserted once',
+  planSync([phone('a'), phone('a')], titles, []).insert.length,
+  1,
+);
+check(
+  'two stored rows share a source key → the extra one is removed',
+  planSync([phone('a')], titles, [stored('a'), stored('a', { id: 'row-a2' })]),
+  { insert: [], update: [], remove: ['row-a2'] },
+);
+check(
+  'mix: one new, one kept, one gone',
+  planSync([phone('a'), phone('b')], titles, [stored('a'), stored('c')]),
+  {
+    insert: [
+      {
+        calendar_key: 'school',
+        source_key: 'b',
+        starts_at: at(10).toISOString(),
+        ends_at: at(11).toISOString(),
+        title: 'Lecture',
+        kind: 'busy',
+      },
+    ],
+    update: [],
+    remove: ['row-c'],
+  },
+);
+
+console.log(failed ? `\n${failed} FAILED` : '\nAll passed.');
+process.exit(failed ? 1 : 0);

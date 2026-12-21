@@ -1,0 +1,86 @@
+// The import merge rules: compare the events on the phone with the rows den.
+// already has, and work out what to add, change and delete. Pure logic, no
+// database, so it can be tested on its own (scripts/test-calendar-merge.mts).
+//
+// The rule that keeps edits safe: a row has two halves.
+//   • starts_at, ends_at, title, kind: copied from the phone, every import.
+//   • title_override, kind_override, removed: the user's edits in den.
+//     An import never writes these.
+// So a renamed event still follows time moves, and a removed one stays removed.
+// When an event disappears from the phone, its row goes, edits and all.
+
+import type { CalendarEventRow, CalendarMode } from './types.ts';
+
+// One event as read from the phone's calendar.
+export type PhoneEvent = {
+  sourceKey: string; // the phone's id for this event (stays the same between imports)
+  calendarKey: string; // which phone calendar it's in
+  title: string;
+  start: Date;
+  end: Date;
+  allDay: boolean;
+  hasGuests: boolean; // other people invited → probably a group thing
+};
+
+// One phone calendar and how much of it is shared.
+export type SourceSetting = { calendar_key: string; name: string; color: string; mode: CalendarMode };
+
+// The phone's half of a row.
+export type NewRow = Omit<CalendarEventRow, 'id' | 'user_id' | 'title_override' | 'kind_override' | 'removed'>;
+
+export type SyncPlan = {
+  insert: NewRow[];
+  update: { id: string; patch: Partial<NewRow> }[];
+  remove: string[]; // row ids to delete
+};
+
+// A phone event → the row it should be, or null if it isn't shared.
+export function toRow(e: PhoneEvent, mode: CalendarMode): NewRow | null {
+  if (mode === 'off' || e.allDay) return null;
+  return {
+    calendar_key: e.calendarKey,
+    source_key: e.sourceKey,
+    starts_at: e.start.toISOString(),
+    ends_at: e.end.toISOString(),
+    title: mode === 'busy' ? null : e.title, // "busy" calendars never upload a title
+    kind: mode === 'team' || e.hasGuests ? 'team' : 'busy',
+  };
+}
+
+// The database may write the same moment differently ("…Z" vs "…+00:00"), so compare as times.
+const sameTime = (a: string, b: string) => new Date(a).getTime() === new Date(b).getTime();
+
+export function planSync(phone: PhoneEvent[], sources: SourceSetting[], stored: CalendarEventRow[]): SyncPlan {
+  const modes = new Map(sources.map((s) => [s.calendar_key, s.mode]));
+
+  // What the rows should be, by source key. A calendar with no setting counts as off.
+  const wanted = new Map<string, NewRow>();
+  for (const e of phone) {
+    const row = toRow(e, modes.get(e.calendarKey) ?? 'off');
+    if (row && !wanted.has(row.source_key)) wanted.set(row.source_key, row);
+  }
+
+  const plan: SyncPlan = { insert: [], update: [], remove: [] };
+  const seen = new Set<string>();
+
+  for (const row of stored) {
+    const want = wanted.get(row.source_key);
+    // Gone from the phone, calendar switched off, or a duplicate row → delete.
+    if (!want || seen.has(row.source_key)) {
+      plan.remove.push(row.id);
+      continue;
+    }
+    seen.add(row.source_key);
+
+    const patch: Partial<NewRow> = {};
+    if (!sameTime(row.starts_at, want.starts_at)) patch.starts_at = want.starts_at;
+    if (!sameTime(row.ends_at, want.ends_at)) patch.ends_at = want.ends_at;
+    if (row.title !== want.title) patch.title = want.title;
+    if (row.kind !== want.kind) patch.kind = want.kind;
+    if (row.calendar_key !== want.calendar_key) patch.calendar_key = want.calendar_key;
+    if (Object.keys(patch).length > 0) plan.update.push({ id: row.id, patch });
+  }
+
+  for (const [key, row] of wanted) if (!seen.has(key)) plan.insert.push(row);
+  return plan;
+}

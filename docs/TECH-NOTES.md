@@ -636,6 +636,18 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
   re-exports them until its fake schedules are deleted (Task 4). Alex's fake "Practice" is now Team so the tag
   can be seen.
 - **Test:** `node scripts/test-calendar-schedule.mts` (24 checks).
+- **Task 2 done: the merge rules** (`src/lib/calendar/merge.ts`). Pure, no database yet:
+  - `toRow(event, mode)`: one phone event → the row it should be. `null` for an `off` calendar or an all-day
+    event. Mode `busy` → `title: null` (the title never leaves the phone). Kind `team` if the calendar is set to
+    team **or** the event has invited guests, else `busy`.
+  - `planSync(phone, sources, stored)` → `{ insert, update, remove }`. Rows are matched by `source_key` (the
+    phone's event id). This is a **diff**: work out the smallest set of changes, rather than delete everything
+    and re-add it, which would lose edits and make roommates' screens flicker.
+  - Patches only hold the fields that changed, so an unchanged calendar costs zero database writes.
+  - Times are compared as moments, not text: Postgres sends `…+00:00` where JavaScript writes `…Z`.
+  - Odd input: the same event twice on the phone → inserted once; two stored rows with one `source_key` → the
+    extra is deleted (the Task 3 table will also forbid that with a unique rule).
+- **Test:** `node scripts/test-calendar-merge.mts` (28 checks).
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -1858,6 +1870,17 @@ TypeScript + ESLint are the checks.
 - **Context:** Tomorrow lists one day; an event from 23:00 today to 1:00 tomorrow is on both.
 - **Choice:** it's in today's list, not tomorrow's. The week grid still uses real overlap, so it blocks the
   right slots either way.
+
+**Imports always refresh the phone's half of a row, even on edited events**, decided 2026-12-20 (Task 2)
+- **Context:** the plan said "edited event → update times only". But each row keeps the user's edits in
+  separate columns (`title_override`, `kind_override`, `removed`) and the display already lets them win.
+- **Choice:** an import rewrites `starts_at`, `ends_at`, `title`, `kind` on every row and never writes the
+  edit columns. Same result on screen, with one plus: switching a calendar to "busy only" wipes the real
+  titles from the database even on edited or removed events, so nothing private lingers.
+- **Side effect:** if you renamed an event but didn't pick a kind, and its calendar later switches to Team,
+  it becomes Team. The kind you'd see follows the calendar until you pick one yourself.
+- **Alternative:** skip edited rows entirely except for times. Simpler to explain, but would leave old titles
+  stored on edited rows after a privacy downgrade.
 
 ---
 

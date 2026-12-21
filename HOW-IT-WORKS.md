@@ -1315,6 +1315,19 @@ recipe that will draw them from real calendar events once they're imported.
 - **Team:** a new blue tag for group things like practice or a club meeting (see Alex's fake page).
 - **Test it:** `node scripts/test-calendar-schedule.mts` → every line says PASS.
 
+### Calendar schedules (part 2: how an import keeps your edits)
+When your phone imports your calendar, den. compares what's on the phone with what it already saved for
+you, and makes a short to-do list: **add** these, **change** these, **delete** these.
+- **Where:** `src/lib/calendar/merge.ts` (`planSync`). Nothing calls it yet; the phone import (part 5) will.
+- **Two halves per event:** the time, title and kind are copied from your phone every time. Your edits in
+  den. (a new name, Busy/Free/Team, "removed") sit in separate spots that an import never writes.
+- **So:** an event you renamed still moves if its time moves on your phone. An event you removed stays
+  removed. An event you deleted from your real calendar disappears from den. too, edits and all.
+- **Privacy:** if a calendar is shared as "busy only", its titles are wiped from the database, not just hidden.
+  Turning a calendar off deletes its events from den.
+- **Skipped:** all-day events, and calendars you haven't switched on.
+- **Test it:** `node scripts/test-calendar-merge.mts` → every line says PASS.
+
 ---
 
 ## 13. The Map tab
