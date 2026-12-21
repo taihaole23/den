@@ -47,7 +47,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from '../../../../lib/haptics';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { scheduleOnRN } from 'react-native-worklets';
-import { ChevronLeft, UserMinus, X } from 'lucide-react-native';
+import { CalendarPlus, ChevronLeft, UserMinus, X } from 'lucide-react-native';
 
 import { useIslandClearance } from '../../../../components/IslandTabBar';
 import { HoldToConfirmRow } from '../../../../components/HoldToConfirmRow';
@@ -59,8 +59,8 @@ import { WeekGrid } from '../../../../components/roommate/WeekGrid';
 import { statusLabels } from '../../../../components/statusIcons';
 import { Toast, useToast } from '../../../../components/Toast';
 import { useRoommateEvents } from '../../../../lib/calendar/events';
-import { buildTomorrow, buildWeekGrid } from '../../../../lib/calendar/schedule';
-import type { TimeBlock, WeekGrid as WeekGridData } from '../../../../lib/calendar/types';
+import { toSchedule } from '../../../../lib/calendar/schedule';
+import type { Schedule } from '../../../../lib/calendar/schedule';
 import type { Member } from '../../../../lib/members';
 import { pokeRoommate } from '../../../../lib/poke';
 import { noCalendarCopy, planSoonToast, pokeCopy } from '../../../../lib/roommateCopy';
@@ -138,37 +138,33 @@ export default function RoommateScreen() {
       person={person}
       view={describeStatus(person.status, now)}
       schedule={toSchedule(events, now)}
+      now={now}
+      onOpenWeek={() => router.push(`/week/${person.id}`)}
       isMe={person.id === userId}
       from={parseFrom(params)}
       onBack={goBack}
       canPoke={person.id !== userId}
       onRemove={canRemove ? remove : undefined}
+      onOpenCalendar={person.id === userId ? () => router.push('/calendar') : undefined}
     />
   );
-}
-
-// What the page draws under the buttons: null = still loading (nothing yet),
-// 'none' = no calendar rows at all, otherwise Tomorrow + the week grid.
-type Schedule = null | 'none' | { tomorrow: TimeBlock[]; week: WeekGridData };
-
-function toSchedule(rows: ReturnType<typeof useRoommateEvents>, now: Date): Schedule {
-  if (rows === null) return null;
-  if (!rows.some((r) => !r.removed)) return 'none';
-  return { tomorrow: buildTomorrow(rows, now), week: buildWeekGrid(rows, now) };
 }
 
 type DetailProps = {
   person: Pick<Member, 'id' | 'name' | 'color'>;
   view: StatusView; // what their status means right now
-  schedule: Schedule;
-  isMe: boolean; // my own page (the empty card points me to Settings)
+  schedule: Schedule; // null = loading, 'none' = no calendar, else Tomorrow + week (schedule.ts)
+  now: Date; // for the week grid's today circle and now marker
+  onOpenWeek: () => void; // tapping the week grid: the detailed week (src/app/week/[id].tsx)
+  isMe: boolean; // my own page (the empty card points me to my calendar)
   from: Point | null; // where the row's avatar was, for the flight
   onBack: () => void;
   canPoke: boolean; // not on your own page
   onRemove?: () => Promise<string | void>; // owner only; a string back = it failed
+  onOpenCalendar?: () => void; // my own page: the empty card's "Connect calendar" button
 };
 
-function RoommateDetail({ person, view, schedule, isMe, from, onBack, canPoke, onRemove }: DetailProps) {
+function RoommateDetail({ person, view, schedule, now, onOpenWeek, isMe, from, onBack, canPoke, onRemove, onOpenCalendar }: DetailProps) {
   const insets = useSafeAreaInsets();
   const islandClearance = useIslandClearance();
   const toast = useToast();
@@ -450,6 +446,7 @@ function RoommateDetail({ person, view, schedule, isMe, from, onBack, canPoke, o
             <SuiteNoteCard
               title={noCalendarCopy.title}
               line={isMe ? noCalendarCopy.mine : noCalendarCopy.theirs(person.name)}
+              action={onOpenCalendar && { label: noCalendarCopy.connect, icon: CalendarPlus, onPress: onOpenCalendar }}
             />
           </Animated.View>
         )}
@@ -459,12 +456,12 @@ function RoommateDetail({ person, view, schedule, isMe, from, onBack, canPoke, o
             <Animated.Text entering={enter(160)} style={styles.sectionTitle}>
               Tomorrow
             </Animated.Text>
-            <TomorrowCard blocks={schedule.tomorrow} delay={ROWS_START} />
+            <TomorrowCard blocks={schedule.tomorrow} delay={ROWS_START} color={person.color} />
 
             <Animated.Text entering={enter(GRID_START - 60)} style={styles.sectionTitle}>
               Free this week
             </Animated.Text>
-            <WeekGrid week={schedule.week} delay={GRID_START} />
+            <WeekGrid week={schedule.week} now={now} delay={GRID_START} onPress={onOpenWeek} color={person.color} />
           </>
         )}
 

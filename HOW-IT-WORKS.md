@@ -1312,7 +1312,9 @@ recipe that will draw them from real calendar events once they're imported.
 - **The grid:** each day has three slots, morning (6–12), afternoon (12–5) and evening (5–11). A slot is
   free unless a Busy or Team event touches it. "Free" events never block.
 - **Your edits win:** if you rename an event or mark it Free in den., that's what roommates see.
-- **Team:** a new blue tag for group things like practice or a club meeting (see Alex's fake page).
+- **Colours:** **Busy** blocks wear the person's own avatar colour (Jordan's lavender, Sam's mint…), **Free** is
+  near-white with a thin grey edge, and **Team** (group things like practice or a club meeting) is solid deep teal.
+  Your own pages use your colour. Colours come from `tagStyle` in `src/components/roommate/TomorrowCard.tsx`.
 - **Test it:** `node scripts/test-calendar-schedule.mts` → every line says PASS.
 
 ### Calendar schedules (part 2: how an import keeps your edits)
@@ -1348,9 +1350,8 @@ schedules are gone from `src/data/mock.ts`.
   to the recipe from part 1. The same file has `editEvent` / `removeEvent` for the Calendar screen (part 6).
 - **When:** each time the page comes into view, so coming back to it shows fresh rows.
 - **Nobody's imported anything yet**, so for now everyone shows a **"No calendar yet."** card. On your own
-  page the line points you to Settings → Calendar (that screen arrives in part 6).
-- **Note:** the grid is Monday → Sunday of *this* week, so on a Sunday it shows a week that's nearly over
-  while Tomorrow already shows Monday.
+  page the line points you to your calendar (part 6).
+- **Note:** the grid is Sunday → Saturday of *this* week (it used to be Monday → Sunday; see part 8).
 - **Try it in the browser:** `scripts/local/fake-session.js` gives the pretend roommate Jordan a few events.
 
 ### Calendar schedules (part 5: reading your phone's calendar)
@@ -1364,8 +1365,78 @@ shared events into the database. It only ever **reads**: the app isn't even allo
 - **Recognising an event again:** a one-off event keeps its key wherever you move it. Repeating events (a
   weekly lecture) are recognised by day, so moving one to a different day counts as a new event.
 - **On the website:** nothing to read, so importing only happens in the app on your phone.
-- **Try it (dev build only):** Settings → developer → **Import calendar now**.
+- **Try it:** Profile → **Calendar** (part 6).
 - **Test it:** `node scripts/test-calendar-device.mts` → every line says PASS.
+
+### Calendar schedules (part 6: the Calendar screen, "your calendar.")
+Profile (Settings → your name) → **Calendar** is where you connect your calendar and choose what your suite sees. Your own roommate
+page has a **Connect calendar** button too, when it's empty.
+- **Where:** `src/app/calendar.tsx` (the page), `src/components/calendar/` (a calendar's row, the two sheets),
+  `src/lib/calendarCopy.ts` (all the words).
+- **Connect calendar:** asks Android for calendar access, then lists every calendar on the phone as
+  **Not shared**. Nothing is shared until you pick. Calendars you add to the phone later show up the same way.
+- **Per calendar:** tap it to choose Not shared / Shared · titles / Shared · "Busy" / Shared · team. Each
+  choice shows an example row ("they see 10:00 Chem lab Busy"), using a real event name from that calendar
+  when den. has one. Picking one saves it and imports straight away.
+- **Editing an event** isn't on this page any more: it's in your detailed week (part 9).
+- **Import updates** checks your phone calendar now (den. also does it by itself when opened).
+  **Hold to reset calendar** forgets every den. edit and imports fresh.
+- **Said no to calendar access?** The page says so, with **Open settings**. Allow it there, come back, and
+  the page notices by itself.
+- **On the website:** connecting, importing and changing what's shared need the phone ("Do this from the
+  den. app on your phone."). Editing events still works, from your week on Home.
+- **Profile's Calendar row** says **Off** or how many calendars are shared.
+- **Test it:** `node scripts/test-calendar-schedule.mts` (now also checks the day-by-day list).
+
+### Calendar schedules (part 7: "what your suite sees" preview)
+The calendar used to live in Settings → Privacy and only showed your raw events, so you couldn't tell what
+roommates actually got. Now it lives on your **Profile**, with a preview.
+- **Profile ("you."):** a **"your week, as the suite sees it"** section shows **Tomorrow** and **Free this
+  week** exactly as they look on your roommate page, then a **Calendar** row (Off / 2 shared) into "your calendar.".
+- **"your calendar." page:** the same preview sits at the top, under **"what your suite sees"**. Change how a
+  calendar is shared, or rename / hide an event, and the preview changes at once. The event list below is
+  labelled **"only you see this list"**: it's your raw events, with real names.
+- **Nothing shared?** The preview shows the **"No calendar yet."** card, because that's what roommates see,
+  with a line written to you: "Roommates see this for now. Share a calendar and your week shows up here."
+- **Why it can't lie:** the preview uses the same rows roommates read, the same recipe
+  (`toSchedule` in `src/lib/calendar/schedule.ts`) and the same two cards. The piece is
+  `src/components/calendar/SchedulePreview.tsx`.
+- Settings → Privacy now only has Location sharing. Settings' profile card says "name, colour, calendar".
+- **Moved again (part 9):** the preview now lives at the bottom of Home, not on Profile or the calendar page.
+
+### Calendar schedules (part 8: the week, Sunday to Saturday, and exact times)
+"Free this week" used to run Monday → Sunday, so on a Sunday it showed a week that was almost over.
+- **Sunday → Saturday now**, everywhere: the grid, the detailed week, and your phone's import (which now reads
+  from this Sunday, so the Sunday column has events too).
+- **Where you are in the week:** today's letter sits in a black circle, days already over are washed out, and a
+  small black **>───** line sits in today's column at how far through the morning / afternoon / evening it is.
+- **"See exact times ›"**: tap the grid (on anyone's roommate page, or your week on Home) and a
+  sheet slides up: **"Jordan's week."** (or **"your week."**), Sun–Sat across, hours down (8 am – 10 pm, stretched
+  for earlier or later events and for the time right now). Each event is a block at its real time in its Busy /
+  Free / Team colours; overlapping ones sit side by side. The same **>───** line crosses today at this minute.
+- **Tap a block** for its full name, day and exact times in a card at the bottom (names are cut short in the narrow columns).
+- **Where:** `src/components/roommate/WeekGrid.tsx` (the grid), `src/app/week/[id].tsx` (the sheet),
+  `weekStart` / `weekPlace` / `buildWeekDays` in `src/lib/calendar/schedule.ts` (the maths), `importWindow` in
+  `src/lib/calendar/phoneRead.ts`.
+- **Test it:** `node scripts/test-calendar-schedule.mts` and `node scripts/test-calendar-device.mts` → all PASS.
+
+### Calendar schedules (part 9: your week on Home, editing from the week)
+Profile and the calendar page were both getting long, and the preview was hidden two screens deep.
+- **Home → "Your week"** (at the bottom, under Roommates): Tomorrow + Free this week, exactly as roommates see
+  them on your page (`SchedulePreview`). Tap the grid for **"your week."**. Nothing shared yet → "No calendar
+  yet." with a **Connect calendar** button.
+- **Edit from the week:** in *your* week, tap an event → its card has a small **Edit** pill → the same edit
+  sheet as before (rename, Busy / Free / Team, hide, show again, undo edits). The block changes at once and
+  a toast says "Saved."; if the save fails it goes back. Roommates' weeks have no Edit pill.
+- **Hidden events** stay on your own week, faded and crossed out, so you can tap → Edit → **Show it again**.
+  Roommates never see them.
+- **Profile** keeps only the **Calendar** row. **"your calendar."** is now just: connect, your calendars,
+  Import updates, Hold to reset.
+- **The small grid's colours** match the blocks: busy slots in the person's colour, free slots near-white.
+- **Where:** `src/app/(tabs)/(home)/index.tsx` (`MyWeekSection`), `src/app/week/[id].tsx` (Edit pill +
+  `EventSheet`), `buildWeekDays(rows, now, withHidden)` in `src/lib/calendar/schedule.ts`.
+- **Known gap:** the week view shows this week only, but den. imports two weeks. Next week's events can't be
+  edited until that week starts (or use Hold to reset).
 
 ---
 

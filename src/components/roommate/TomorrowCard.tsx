@@ -11,16 +11,34 @@ import { StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 
 import type { BlockKind, TimeBlock } from '../../lib/calendar/types';
-import { colors, fonts, kindColors, motion, radius, shadow, space, statusColors } from '../../theme';
+import { useMyStatus } from '../../state/MyStatus';
+import { avatarColors, colors, fonts, kindColors, motion, radius, shadow, space } from '../../theme';
+import type { AvatarColorKey } from '../../theme';
 
 const ROW_STAGGER = 45; // ms between rows
 
-const tagStyles: Record<BlockKind, { label: string; bg: string; text: string }> = {
-  busy: { label: 'Busy', bg: colors.subtleFill, text: statusColors.out.tagText },
-  free: { label: 'Free', bg: statusColors.home.tagBg, text: statusColors.home.tagText },
-  team: { label: 'Team', bg: kindColors.team.tagBg, text: kindColors.team.tagText },
-  plan: { label: 'Plan', bg: colors.primary, text: colors.onPrimary },
-};
+export type TagStyle = { label: string; bg: string; text: string; border?: string };
+
+// The colours of one kind of block. Busy wears the person's own avatar colour (whose week it
+// is); Free is near-white with a hairline edge so it still shows on a white card.
+export function tagStyle(kind: BlockKind, color: AvatarColorKey): TagStyle {
+  switch (kind) {
+    case 'busy':
+      return { label: 'Busy', bg: avatarColors[color].bg, text: avatarColors[color].text };
+    case 'free':
+      return { label: 'Free', bg: kindColors.free.tagBg, text: kindColors.free.tagText, border: kindColors.free.dot };
+    case 'team':
+      return { label: 'Team', bg: kindColors.team.tagBg, text: kindColors.team.tagText };
+    case 'plan':
+      return { label: 'Plan', bg: colors.primary, text: colors.onPrimary };
+  }
+}
+
+// Whose colour to use: the one passed in, or mine (my own calendar pages leave it out).
+export function useTagColor(color: AvatarColorKey | undefined): AvatarColorKey {
+  const { me } = useMyStatus();
+  return color ?? me.color;
+}
 
 // A short fade + rise. (Stick to the preset as-is: on web, tweaking its
 // starting values with .withInitialValues() makes Reanimated pin each row in
@@ -31,9 +49,12 @@ const rowEnter = (delay: number) =>
 type Props = {
   blocks: TimeBlock[];
   delay?: number; // when the first row starts, in ms
+  color?: AvatarColorKey; // whose week it is (their Busy colour); left out = mine
 };
 
-export function TomorrowCard({ blocks, delay = 0 }: Props) {
+export function TomorrowCard({ blocks, delay = 0, color }: Props) {
+  const tagColor = useTagColor(color);
+
   if (blocks.length === 0) {
     return (
       <View style={styles.card}>
@@ -45,7 +66,7 @@ export function TomorrowCard({ blocks, delay = 0 }: Props) {
   return (
     <View style={styles.card}>
       {blocks.map((block, i) => {
-        const tag = tagStyles[block.kind];
+        const tag = tagStyle(block.kind, tagColor);
         return (
           <Animated.View
             key={`${block.time}-${block.title}`}
@@ -58,12 +79,20 @@ export function TomorrowCard({ blocks, delay = 0 }: Props) {
             <Text style={styles.title} numberOfLines={1}>
               {block.title}
             </Text>
-            <View style={[styles.tag, { backgroundColor: tag.bg }]}>
-              <Text style={[styles.tagText, { color: tag.text }]}>{tag.label}</Text>
-            </View>
+            <KindTag kind={block.kind} color={tagColor} />
           </Animated.View>
         );
       })}
+    </View>
+  );
+}
+
+// The same little tag on its own (Profile → Calendar uses it for its event rows and examples).
+export function KindTag({ kind, color }: { kind: BlockKind; color?: AvatarColorKey }) {
+  const tag = tagStyle(kind, useTagColor(color));
+  return (
+    <View style={[styles.tag, { backgroundColor: tag.bg }, tag.border !== undefined && { borderWidth: 1, borderColor: tag.border }]}>
+      <Text style={[styles.tagText, { color: tag.text }]}>{tag.label}</Text>
     </View>
   );
 }

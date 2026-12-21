@@ -80,12 +80,11 @@ export function normalizeColor(color: string | null | undefined): string {
   return FALLBACK_COLOR;
 }
 
-// Which dates an import reads: Monday 00:00 of this week (the roommate page's week grid)
-// through 15 days later (covers "tomorrow" even on a Sunday, with room to spare).
+// Which dates an import reads: Sunday 00:00 of this week (the roommate page's week grid
+// runs Sunday → Saturday) through 15 days later (covers "tomorrow" even on a Saturday).
 // Built from calendar days, never by adding hours, so daylight-saving weeks still land on midnight.
 export function importWindow(now: Date): { from: Date; to: Date } {
-  const sinceMonday = (now.getDay() + 6) % 7; // Monday 0 … Sunday 6
-  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - sinceMonday);
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()); // Sunday = 0
   const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 15);
   return { from, to };
 }

@@ -58,6 +58,7 @@ type Props = {
   screenReaderTitle: string; // the tap-twice version's calm title, e.g. "Leave suite"
   danger?: boolean; // red title even when calm (Delete account)
   hint?: string; // small muted words on the right while calm, e.g. "hold to confirm"
+  resetWhenDone?: boolean; // worked → back to calm (for actions that keep you on the page, like Reset calendar)
 };
 
 type Phase = 'calm' | 'holding' | 'busy';
@@ -74,13 +75,14 @@ export function HoldToConfirmRow(props: Props) {
         subtitle={props.subtitle}
         warning={props.warning}
         onConfirm={props.onConfirm}
+        resetWhenDone={props.resetWhenDone}
       />
     );
   }
   return <HoldRow {...props} />;
 }
 
-function HoldRow({ icon: Icon, title, busyTitle, subtitle, warning, onConfirm, danger, hint }: Props) {
+function HoldRow({ icon: Icon, title, busyTitle, subtitle, warning, onConfirm, danger, hint, resetWhenDone }: Props) {
   const [phase, setPhase] = useState<Phase>('calm');
   const [warningLine, setWarningLine] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -130,8 +132,11 @@ function HoldRow({ icon: Icon, title, busyTitle, subtitle, warning, onConfirm, d
       setProblem(failed);
       setPhase('calm');
       emptyFill();
+    } else if (resetWhenDone) {
+      setPhase('calm');
+      emptyFill();
     }
-    // Worked: the screen goes away by itself (the tabs redirect).
+    // Otherwise it worked and the screen goes away by itself (the tabs redirect).
   };
 
   const pressIn = () => {

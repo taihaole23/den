@@ -100,12 +100,14 @@ check('missing → grey', normalizeColor(undefined), '#9A9DA5');
 
 // ── window ──
 const w = importWindow(at(13, 15)); // a Wednesday
-check('window starts Monday 00:00 this week', [w.from.getDay(), w.from.getDate(), w.from.getHours()], [1, 11, 0]);
-check('window ends 15 days later at 00:00', [w.to.getDate(), w.to.getHours()], [26, 0]);
+check('window starts Sunday 00:00 this week', [w.from.getDay(), w.from.getDate(), w.from.getHours()], [0, 10, 0]);
+check('window ends 15 days later at 00:00', [w.to.getDate(), w.to.getHours()], [25, 0]);
 const sunday = importWindow(at(17, 20));
-check('on a Sunday it still starts the Monday before', sunday.from.getDate(), 11);
-const dst = importWindow(new Date(2027, 2, 14, 12)); // DST starts that Sunday
-check('DST week: window still starts at midnight', [dst.from.getDate(), dst.from.getHours()], [8, 0]);
+check('on a Sunday it starts that same day', sunday.from.getDate(), 17);
+const saturday = importWindow(at(16, 20));
+check('on a Saturday it starts the Sunday before', saturday.from.getDate(), 10);
+const dst = importWindow(new Date(2027, 2, 16, 12)); // DST started that Sunday (14th)
+check('DST week: window still starts at midnight', [dst.from.getDate(), dst.from.getHours()], [14, 0]);
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed.');
 process.exit(failed ? 1 : 0);

@@ -1,0 +1,131 @@
+// Every line of text on Profile → Calendar ("your calendar.", src/app/calendar.tsx) and its
+// two sheets, in one place so the voice stays the same.
+
+import type { ImportResult } from './calendar/sync';
+import type { CalendarMode, EventKind } from './calendar/types';
+
+// How each calendar can be shared, in the order the sheet lists them. `example` is what a
+// roommate would see for one event: the screen fills in a real title from that calendar
+// when it has one, so the difference between the four is easy to see.
+export const modeOptions: {
+  mode: CalendarMode;
+  label: string; // the sheet's option and the row's value
+  line: string; // one line under it
+  example: { title: 'real' | 'Busy'; kind: EventKind } | null; // null = nothing shows
+}[] = [
+  { mode: 'off', label: 'Not shared', line: 'Roommates see nothing from this calendar.', example: null },
+  { mode: 'titles', label: 'Shared · titles', line: 'Event names and times.', example: { title: 'real', kind: 'busy' } },
+  { mode: 'busy', label: 'Shared · "Busy"', line: 'Just the times. Names never leave your phone.', example: { title: 'Busy', kind: 'busy' } },
+  { mode: 'team', label: 'Shared · team', line: 'Names and times, tagged Team. For practice, clubs, group work.', example: { title: 'real', kind: 'team' } },
+];
+
+export const modeLabel = (mode: CalendarMode) => modeOptions.find((o) => o.mode === mode)?.label ?? '';
+
+export const kindLabels: Record<EventKind, string> = { busy: 'Busy', free: 'Free', team: 'Team' };
+
+export const calendarCopy = {
+  title: 'your calendar.',
+
+  // The preview of my week as roommates see it (SchedulePreview), at the bottom of Home.
+  profileLabel: 'calendar', // Profile's section label above the row
+  previewEmpty: "Roommates see this for now. Share a calendar and your week shows up here.",
+  rowTitle: 'Calendar', // Profile's row into this page
+  rowSubtitle: 'Choose what each calendar shares',
+
+  // Not connected yet (phone).
+  connectTitle: 'Bring your week in.',
+  connectLine:
+    "den. reads the calendar on your phone so roommates can see when you're free. You pick what each calendar shares, and den. never changes it.",
+  connect: 'Connect calendar',
+  connecting: 'Connecting…',
+
+  // Permission said no (or was taken back in the phone's settings).
+  deniedTitle: "den. can't see your calendar.",
+  deniedLine: "Allow Calendar for den. in your phone's settings, then come back here.",
+  openSettings: 'Open settings',
+
+  // The website: no phone calendar to read.
+  webTitle: 'Connect from your phone.',
+  webLine: 'Do this from the den. app on your phone. To rename or hide an event, tap it in your week on Home.',
+  webLineEmpty: 'Do this from the den. app on your phone.', // nothing imported yet: nothing to rename
+
+  // Calendars.
+  calendarsLabel: 'calendars',
+  calendarsNote: 'tap to choose what shows',
+  allOff: 'Everything starts as Not shared. Tap a calendar to pick what roommates see.',
+  noPhoneCalendars: 'No calendars on this phone yet. Add one in your calendar app.',
+  modeSheetTitle: (name: string) => name,
+  modeSheetLine: 'What roommates see from this calendar.',
+  exampleLabel: 'they see',
+  exampleNothing: 'Nothing',
+  exampleFallbackTitle: 'Chem lab', // when this calendar has no event names to borrow
+  modeSaved: (name: string, mode: CalendarMode) =>
+    mode === 'off' ? `${name} is private now.` : `${name}: ${modeLabel(mode).toLowerCase()}.`,
+
+  // Events (in my detailed week).
+  edited: 'Edited',
+  hidden: 'Hidden',
+  edit: 'Edit', // the pill on an event's card in my detailed week
+  today: 'Today',
+  tomorrow: 'Tomorrow',
+
+  // Import + reset.
+  importTitle: 'Import updates',
+  importSubtitle: 'den. also checks each time you open it',
+  importing: 'Checking your calendar…',
+  resetTitle: 'Hold to reset calendar',
+  resetBusy: 'Resetting…',
+  resetSubtitle: 'Undo every den. edit and import fresh',
+  resetWarning: 'Renamed and hidden events go back to how your calendar has them.',
+  resetScreenReaderTitle: 'Reset calendar',
+  resetScreenReaderConfirm: 'Tap again to reset',
+  resetDone: "Fresh start. It's just your calendar now.",
+  resetFailed: "Couldn't reset. Try again in a bit.",
+
+  footer: 'Only your suite sees what you share. All-day events stay off den.',
+
+  // The event sheet.
+  nameLabel: 'name roommates see',
+  kindLabel: 'counts as',
+  save: 'Save',
+  hide: 'Hide from roommates',
+  show: 'Show it again',
+  undoEdits: "Use my calendar's version",
+  saved: 'Saved.',
+  hiddenDone: "Hidden. Roommates won't see it.",
+  shownDone: 'Back on your schedule.',
+  saveFailed: "Couldn't save. Try again in a bit.",
+};
+
+// "Today", "Tomorrow", then "Fri 25".
+export function dayHeading(day: Date, now: Date): string {
+  // Both at midnight first, so 2:30 pm today still counts as today.
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const that = new Date(day.getFullYear(), day.getMonth(), day.getDate());
+  const diff = Math.round((that.getTime() - today.getTime()) / 86_400_000); // rounds away DST hours
+  if (diff === 0) return calendarCopy.today;
+  if (diff === 1) return calendarCopy.tomorrow;
+  // Built by hand: the date formatter writes "25 Fri" for this combination.
+  return `${day.toLocaleDateString('en-US', { weekday: 'short' })} ${day.getDate()}`;
+}
+
+// The toast after Import updates (or after picking how a calendar is shared).
+export function importToast(result: ImportResult): string {
+  if (!result.ok) {
+    if (result.reason === 'noPermission') return "den. can't see your calendar right now.";
+    if (result.reason === 'web') return calendarCopy.webLine;
+    return "Couldn't reach den. Try again in a bit.";
+  }
+  const parts = [
+    result.added > 0 && `${result.added} new`,
+    result.updated > 0 && `${result.updated} changed`,
+    result.removed > 0 && `${result.removed} gone`,
+  ].filter(Boolean);
+  return parts.length === 0 ? 'Up to date.' : `${parts.join(', ')}.`;
+}
+
+// Profile's Calendar row: "Off", or how many calendars are shared.
+export function settingsRowValue(sharedCount: number | null): string | undefined {
+  if (sharedCount === null) return undefined; // still loading: show nothing rather than guess
+  return sharedCount === 0 ? 'Off' : `${sharedCount} shared`;
+}

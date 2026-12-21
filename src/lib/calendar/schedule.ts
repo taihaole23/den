@@ -6,7 +6,7 @@
 // new Date(year, month, day, hour), never by adding 24 hours, so weeks with a
 // daylight-saving change still line up with the right days.
 
-import type { CalendarEventRow, EventKind, TimeBlock, WeekGrid } from './types.ts';
+import type { CalendarEventRow, EventKind, TimeBlock, WeekDay, WeekGrid, WeekPlace } from './types.ts';
 
 const MIN_OPEN_GAP = 60 * 60_000; // gaps this long (or longer) become "Open" rows
 const OPEN_FROM = 8; // Open rows only between 8:00 …
@@ -36,6 +36,11 @@ function clock(d: Date): string {
 // Midnight at the start of a day, `offset` days from `d` (local).
 function dayStart(d: Date, offset = 0, hour = 0): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + offset, hour);
+}
+
+// Sunday 00:00 of the week `d` is in. den.'s weeks run Sunday → Saturday.
+export function weekStart(d: Date): Date {
+  return dayStart(d, -d.getDay()); // getDay(): Sunday = 0
 }
 
 // Tomorrow's events in time order, with "Open" rows for free gaps of an hour or more.
@@ -69,10 +74,10 @@ export function buildTomorrow(rows: CalendarEventRow[], now: Date): TimeBlock[] 
   return blocks;
 }
 
-// This week (Monday → Sunday) as free/busy slots. A slot is free unless a
+// This week (Sunday → Saturday) as free/busy slots. A slot is free unless a
 // Busy or Team event overlaps it; Free events never block.
 export function buildWeekGrid(rows: CalendarEventRow[], now: Date): WeekGrid {
-  const monday = dayStart(now, -((now.getDay() + 6) % 7)); // getDay(): Sunday = 0
+  const sunday = weekStart(now);
   const blocking = rows
     .filter((r) => !r.removed)
     .map(effective)
@@ -80,10 +85,111 @@ export function buildWeekGrid(rows: CalendarEventRow[], now: Date): WeekGrid {
 
   const column = (slot: keyof typeof SLOTS) =>
     Array.from({ length: 7 }, (_, day) => {
-      const start = dayStart(monday, day, SLOTS[slot][0]);
-      const end = dayStart(monday, day, SLOTS[slot][1]);
+      const start = dayStart(sunday, day, SLOTS[slot][0]);
+      const end = dayStart(sunday, day, SLOTS[slot][1]);
       return !blocking.some((e) => e.start < end && e.end > start);
     });
 
   return { am: column('am'), pm: column('pm'), eve: column('eve') };
+}
+
+// Where "now" sits in the week grid, for its >--- marker: today's column, the part of the
+// day it's in, and how far through that part (0 = its top, 1 = its bottom). Before 6:00 it
+// sits at the top of AM; from 23:00 on, at the bottom of Eve.
+export function weekPlace(now: Date): WeekPlace {
+  const hour = now.getHours() + now.getMinutes() / 60;
+  const parts = ['am', 'pm', 'eve'] as const;
+  for (const part of parts) {
+    const [from, to] = SLOTS[part];
+    if (hour < to) return { day: now.getDay(), part, at: Math.max(0, (hour - from) / (to - from)) };
+  }
+  return { day: now.getDay(), part: 'eve', at: 1 };
+}
+
+// The detailed week (the "See exact times" sheet): Sunday → Saturday, each day's events
+// with their real minutes. An event running past midnight shows on both days. Events that
+// overlap sit side by side: `lane` is which column it takes, `lanes` how many its group needs.
+// withHidden: keep the ones I hid (my own week shows them faded, so they can be brought back).
+export function buildWeekDays(rows: CalendarEventRow[], now: Date, withHidden = false): WeekDay[] {
+  const sunday = weekStart(now);
+  const shown = rows.filter((r) => withHidden || !r.removed).map((r) => ({ ...effective(r), id: r.id, removed: r.removed }));
+  return Array.from({ length: 7 }, (_, i) => {
+    const from = dayStart(sunday, i);
+    const to = dayStart(sunday, i + 1);
+    const minutes = (d: Date) => Math.round((d.getTime() - from.getTime()) / 60_000);
+    const dayLength = minutes(to); // 1440, or 1380 / 1500 on a daylight-saving day
+    const events = shown
+      .filter((e) => e.start < to && e.end > from)
+      .map((e) => ({
+        id: e.id,
+        title: e.title,
+        kind: e.kind,
+        removed: e.removed,
+        start: Math.max(0, minutes(e.start)),
+        end: Math.min(dayLength, minutes(e.end)),
+        lane: 0,
+        lanes: 1,
+      }))
+      .sort((a, b) => a.start - b.start || b.end - a.end);
+
+    // Side by side: walk through in start order; a group lasts while events keep overlapping.
+    let group: typeof events = [];
+    let groupEnd = -1;
+    const closeGroup = () => {
+      const lanes = Math.max(1, ...group.map((e) => e.lane + 1));
+      for (const e of group) e.lanes = lanes;
+      group = [];
+    };
+    for (const e of events) {
+      if (e.start >= groupEnd) closeGroup();
+      const laneEnds = new Map<number, number>();
+      for (const g of group) laneEnds.set(g.lane, Math.max(laneEnds.get(g.lane) ?? 0, g.end));
+      let lane = 0;
+      while ((laneEnds.get(lane) ?? -1) > e.start) lane++;
+      e.lane = lane;
+      group.push(e);
+      groupEnd = Math.max(groupEnd, e.end);
+    }
+    closeGroup();
+    return { date: from, events };
+  });
+}
+
+// ─── For my own Calendar screen ───────────────────────────────────────────────
+
+// "1:00–2:30": an event's start and end, like the Tomorrow list writes times.
+export function timeRange(row: CalendarEventRow): string {
+  return `${clock(new Date(row.starts_at))}–${clock(new Date(row.ends_at))}`;
+}
+
+// My events from today through the next 6 days, one group per day that has any, in time order.
+// Removed ones stay in (the screen shows them faded, so they can be brought back).
+export function upcomingDays(rows: CalendarEventRow[], now: Date, days = 7): { day: Date; rows: CalendarEventRow[] }[] {
+  const groups: { day: Date; rows: CalendarEventRow[] }[] = [];
+  for (let i = 0; i < days; i++) {
+    const from = dayStart(now, i);
+    const to = dayStart(now, i + 1);
+    const inDay = rows
+      .filter((r) => {
+        const start = new Date(r.starts_at);
+        return start >= from && start < to;
+      })
+      .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)); // as times: the text forms can differ
+    if (inDay.length > 0) groups.push({ day: from, rows: inDay });
+  }
+  return groups;
+}
+
+// Everything someone's roommate page shows of their week, from their rows:
+//   null   → still loading (draw nothing yet)
+//   'none' → no rows left to show: the "No calendar yet." card
+//   else   → Tomorrow + the week grid
+// Used by the roommate page and by my own previews (Profile, the calendar page), so what I
+// see in a preview is exactly what roommates see.
+export type Schedule = null | 'none' | { tomorrow: TimeBlock[]; week: WeekGrid };
+
+export function toSchedule(rows: CalendarEventRow[] | null, now: Date): Schedule {
+  if (rows === null) return null;
+  if (!rows.some((r) => !r.removed)) return 'none';
+  return { tomorrow: buildTomorrow(rows, now), week: buildWeekGrid(rows, now) };
 }

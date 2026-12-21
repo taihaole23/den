@@ -44,6 +44,7 @@
       <li>den. keeps what it needs to show your suite who's home, and nothing else.</li>
       <li>Only the people in your suite see your status, name and photo.</li>
       <li>Your location is shared only while you switch it on, and only your latest spot is kept.</li>
+      <li>Your calendar is shared only for the calendars you pick, and den. never changes it.</li>
       <li>No ads. Nothing is sold. This website has no trackers or cookies.</li>
       <li>You can delete your account any time, from the app or by email.</li>
     </ul>
@@ -81,6 +82,11 @@
         <span class="aside">"Jump to me" on the map finds you once and sends nothing to den.</span></dd>
     </div>
     <div>
+      <dt>Calendar</dt>
+      <dd>Only if you connect it, and only the calendars you choose to share: each event's start and end time, and its name unless you share that calendar as "Busy" only. Events from this week to two weeks ahead are copied; all-day events are skipped. Your renames and hidden events are kept with them. Which calendars you have, and which you keep private, only you can see.
+        <span class="aside">den. only reads your calendar on your phone. It can't add, change or delete anything in it. Stop sharing a calendar and its events are deleted from den.</span></dd>
+    </div>
+    <div>
       <dt>Notifications</dt>
       <dd>A token that lets den. send pings to your phone, and your notification settings (which statuses ping you, quiet hours, your time zone for quiet hours, who you've muted).</dd>
     </div>
@@ -92,7 +98,7 @@
   <p class="aside">On your own device, den. also remembers small things like whether vibration is on and that you're signed in. Those stay on the device.</p>
 
   <h2 id="who">who sees it.</h2>
-  <p>Your suite, and only your suite. Your roommates see your name, colour, photo, status and, while you share it, your spot on the map. Nobody outside the suite can look you up, and den. has no public profiles.</p>
+  <p>Your suite, and only your suite. Your roommates see your name, colour, photo, status, the calendar events you share (not hidden ones), and, while you share it, your spot on the map. Nobody outside the suite can look you up, and den. has no public profiles.</p>
   <p>When you open an invite link, you see the suite's name and who's in it before you join. Every account can only do that a few times an hour.</p>
 
   <h2 id="services">services that handle it.</h2>
@@ -131,11 +137,12 @@
   <ul>
     <li>No ads, and no selling or sharing your data with anyone for marketing.</li>
     <li>No analytics or tracking in the app or on this website. The site loads nothing from other websites, not even fonts.</li>
+    <li>No changing your calendar: den. can only read it, and only the calendars you share leave your phone.</li>
     <li>No reading your contacts or messages. The camera is used only to scan an invite code or take a profile photo, and your photos only when you pick one for your profile.</li>
   </ul>
 
   <h2 id="keep">how long it's kept.</h2>
-  <p>As long as you have an account. When you delete it, your profile, photo, status, location, notification settings and suite membership are deleted straight away. Things you added to the shared list stay for your roommates, shown as added by "Someone". If you were the last one in your suite, the suite and its list go too.</p>
+  <p>As long as you have an account. When you delete it, your profile, photo, status, location, calendar, notification settings and suite membership are deleted straight away. Things you added to the shared list stay for your roommates, shown as added by "Someone". If you were the last one in your suite, the suite and its list go too.</p>
   <!-- Upper bound: Supabase Pro keeps 7 days of daily backups (the free plan keeps none we can restore).
        If the plan or its backup length changes, change this line and the same one on /delete-account. -->
   <p>Backups can keep a copy for up to 7 days before it's gone everywhere.</p>

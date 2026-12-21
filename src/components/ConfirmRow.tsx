@@ -27,11 +27,12 @@ type Props = {
   subtitle: string; // shown when calm
   warning: () => string; // shown while red; worked out at the first tap
   onConfirm: () => Promise<string | void>; // a string = it failed, and that's what to show
+  resetWhenDone?: boolean; // worked → back to calm, for actions that keep you on the page
 };
 
 type Phase = 'calm' | 'confirming' | 'busy';
 
-export function ConfirmRow({ icon: Icon, title, confirmTitle, busyTitle, subtitle, warning, onConfirm }: Props) {
+export function ConfirmRow({ icon: Icon, title, confirmTitle, busyTitle, subtitle, warning, onConfirm, resetWhenDone }: Props) {
   const [phase, setPhase] = useState<Phase>('calm');
   const [warningLine, setWarningLine] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -59,6 +60,7 @@ export function ConfirmRow({ icon: Icon, title, confirmTitle, busyTitle, subtitl
     } else {
       // Success buzz. The screen usually goes away by itself straight after.
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      if (resetWhenDone) setPhase('calm');
     }
   };
 

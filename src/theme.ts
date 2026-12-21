@@ -34,10 +34,14 @@ export const statusColors: Record<StatusKey, StatusColors> = {
 };
 
 // ─── Calendar kind colours ──────────────────────────────────────────────────
-// Kinds of calendar event that need a colour no status already uses.
-// Team (group activities) is a calm blue: no status is blue, so it never reads as one.
+// Busy (the default) has no colour of its own: it wears the person's avatar colour, so a
+// week reads as theirs. Free and Team need colours that no avatar colour can be mistaken for:
+// - Free is open space: near-white with a hairline edge, quieter than any event.
+// - Team (group activities) is solid deep teal with white text. No avatar or status colour is
+//   teal, and being solid (like the black Plan tag) marks it as a group thing, not "me, busy".
 export const kindColors = {
-  team: { tagBg: '#E0EEFF', tagText: '#1F5FB8', dot: '#4A90F0' },
+  free: { tagBg: '#F7F8F9', tagText: '#6B6E76', dot: '#D6D8DC' },
+  team: { tagBg: '#16756E', tagText: '#FFFFFF', dot: '#16756E' },
 } as const satisfies Record<string, StatusColors>;
 
 // ─── Profile colours ────────────────────────────────────────────────────────

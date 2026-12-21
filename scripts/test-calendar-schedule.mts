@@ -4,7 +4,7 @@
 // Run it:  node scripts/test-calendar-schedule.mts
 //   → every line should say PASS.
 
-import { buildTomorrow, buildWeekGrid, effective } from '../src/lib/calendar/schedule.ts';
+import { buildTomorrow, buildWeekDays, buildWeekGrid, effective, timeRange, upcomingDays, weekPlace, weekStart } from '../src/lib/calendar/schedule.ts';
 import type { CalendarEventRow, EventKind } from '../src/lib/calendar/types.ts';
 
 let failed = 0;
@@ -91,27 +91,69 @@ check('minutes shown with two digits', buildTomorrow([ev(tmr(8, 5), 60, { title:
 const allFree = [true, true, true, true, true, true, true];
 check('no events → all free', buildWeekGrid([], now), { am: allFree, pm: allFree, eve: allFree });
 
+// Weeks run Sunday → Saturday: the week of Tue 2027-01-12 is Sun 10th → Sat 16th.
 const wed = buildWeekGrid([ev(new Date(2027, 0, 13, 11, 30), 60)], now);
-check('11:30–12:30 Wednesday blocks AM', wed.am[2], false);
-check('11:30–12:30 Wednesday blocks PM', wed.pm[2], false);
-check('11:30–12:30 Wednesday leaves Eve free', wed.eve[2], true);
+check('11:30–12:30 Wednesday blocks AM', wed.am[3], false);
+check('11:30–12:30 Wednesday blocks PM', wed.pm[3], false);
+check('11:30–12:30 Wednesday leaves Eve free', wed.eve[3], true);
 
-check('free-kind event never blocks', buildWeekGrid([ev(new Date(2027, 0, 11, 9), 60, { kind: 'free' })], now).am[0], true);
-check('kind_override free unblocks a busy event', buildWeekGrid([ev(new Date(2027, 0, 11, 9), 60, { kind_override: 'free' })], now).am[0], true);
-check('team event blocks', buildWeekGrid([ev(new Date(2027, 0, 11, 9), 60, { kind: 'team' })], now).am[0], false);
-check('removed rows never block', buildWeekGrid([ev(new Date(2027, 0, 11, 9), 60, { removed: true })], now).am[0], true);
-check('event ending exactly at 12:00 leaves PM free', buildWeekGrid([ev(new Date(2027, 0, 11, 11), 60)], now).pm[0], true);
+check('free-kind event never blocks', buildWeekGrid([ev(new Date(2027, 0, 11, 9), 60, { kind: 'free' })], now).am[1], true);
+check('kind_override free unblocks a busy event', buildWeekGrid([ev(new Date(2027, 0, 11, 9), 60, { kind_override: 'free' })], now).am[1], true);
+check('team event blocks', buildWeekGrid([ev(new Date(2027, 0, 11, 9), 60, { kind: 'team' })], now).am[1], false);
+check('removed rows never block', buildWeekGrid([ev(new Date(2027, 0, 11, 9), 60, { removed: true })], now).am[1], true);
+check('event ending exactly at 12:00 leaves PM free', buildWeekGrid([ev(new Date(2027, 0, 11, 11), 60)], now).pm[1], true);
 check('late event 23:00–23:59 blocks nothing', buildWeekGrid([ev(new Date(2027, 0, 11, 23), 59)], now), { am: allFree, pm: allFree, eve: allFree });
 
-// now = Sunday 2027-01-17 → the week still starts Monday the 11th.
+// now = Sunday 2027-01-17 → a new week: Sunday the 17th is column 0.
 const sunday = new Date(2027, 0, 17, 12);
-check('Sunday now: Monday 6 days earlier is column 0', buildWeekGrid([ev(new Date(2027, 0, 11, 9), 60)], sunday).am[0], false);
-check('Sunday now: next Monday is outside the grid', buildWeekGrid([ev(new Date(2027, 0, 18, 9), 60)], sunday).am.every(Boolean), true);
+check('Sunday now: today is column 0', buildWeekGrid([ev(new Date(2027, 0, 17, 9), 60)], sunday).am[0], false);
+check('Sunday now: last week is outside the grid', buildWeekGrid([ev(new Date(2027, 0, 16, 9), 60)], sunday).am.every(Boolean), true);
+check('Saturday now: Saturday is column 6', buildWeekGrid([ev(new Date(2027, 0, 16, 18), 60)], new Date(2027, 0, 16, 12)).eve[6], false);
+check('weekStart: Tuesday → Sunday before, midnight', [weekStart(now).getDate(), weekStart(now).getDay(), weekStart(now).getHours()], [10, 0, 0]);
 
-// DST: (US/Canada) clocks jump on Sunday 2027-03-14. Week Mon 8th → Sun 14th.
-const dstSunday = new Date(2027, 2, 14, 12);
-check('DST week: Monday 09:00 lands in am[0]', buildWeekGrid([ev(new Date(2027, 2, 8, 9), 60)], dstSunday).am[0], false);
-check('DST week: Sunday 18:00 lands in eve[6]', buildWeekGrid([ev(new Date(2027, 2, 14, 18), 60)], dstSunday).eve[6], false);
+// DST: (US/Canada) clocks jump on Sunday 2027-03-14. That week is Sun 14th → Sat 20th.
+const dstTuesday = new Date(2027, 2, 16, 12);
+check('DST week: Sunday 09:00 lands in am[0]', buildWeekGrid([ev(new Date(2027, 2, 14, 9), 60)], dstTuesday).am[0], false);
+check('DST week: Saturday 18:00 lands in eve[6]', buildWeekGrid([ev(new Date(2027, 2, 20, 18), 60)], dstTuesday).eve[6], false);
+
+// ─── Where "now" is on the grid ───
+check('weekPlace: Tue 9:00 → AM, halfway', weekPlace(new Date(2027, 0, 12, 9)), { day: 2, part: 'am', at: 0.5 });
+check('weekPlace: 14:30 → PM, halfway', weekPlace(new Date(2027, 0, 12, 14, 30)).at, 0.5);
+check('weekPlace: 3:00 → top of AM', weekPlace(new Date(2027, 0, 12, 3)), { day: 2, part: 'am', at: 0 });
+check('weekPlace: 23:30 → bottom of Eve', weekPlace(new Date(2027, 0, 12, 23, 30)), { day: 2, part: 'eve', at: 1 });
+
+// ─── The detailed week ───
+const week = buildWeekDays(
+  [
+    ev(new Date(2027, 0, 11, 9), 80, { title: 'CS' }), // Mon 9:00–10:20
+    ev(new Date(2027, 0, 11, 9, 30), 60, { title: 'Overlap' }), // Mon 9:30–10:30, beside it
+    ev(new Date(2027, 0, 11, 13), 60, { title: 'Later' }), // Mon 13:00, alone again
+    ev(new Date(2027, 0, 13, 23), 120, { title: 'Late' }), // Wed 23:00 → Thu 1:00
+    ev(new Date(2027, 0, 14, 9), 60, { removed: true }),
+  ],
+  now,
+);
+check('week days: Sunday first, 7 days', [week.length, week[0].date.getDay(), week[0].date.getDate()], [7, 0, 10]);
+check('week days: Monday minutes', week[1].events.map((e) => [e.title, e.start, e.end]), [['CS', 540, 620], ['Overlap', 570, 630], ['Later', 780, 840]]);
+check('week days: overlaps side by side', week[1].events.map((e) => [e.lane, e.lanes]), [[0, 2], [1, 2], [0, 1]]);
+check('week days: past midnight shows on both days', [week[3].events[0].end, week[4].events[0].start, week[4].events[0].end], [1440, 0, 60]);
+check('week days: removed left out', week[4].events.length, 1);
+
+// ─── Calendar screen: my events, grouped by day ───────────────────────────────
+// now = Wednesday 2027-01-13 15:00. The list covers today + the next 6 days (13th → 19th).
+const wedNow = new Date(2027, 0, 13, 15);
+const morningToday = ev(new Date(2027, 0, 13, 9), 60);
+const hiddenFri = ev(new Date(2027, 0, 15, 10), 90, { removed: true });
+const friLate = ev(new Date(2027, 0, 15, 18), 30);
+const friEarly = ev(new Date(2027, 0, 15, 8), 30);
+const yesterday = ev(new Date(2027, 0, 12, 9), 60);
+const eighthDay = ev(new Date(2027, 0, 20, 9), 60);
+const days = upcomingDays([friLate, eighthDay, morningToday, hiddenFri, yesterday, friEarly], wedNow);
+check('upcoming: only days with events, in order', days.map((d) => d.day.getDate()), [13, 15]);
+check('upcoming: earlier today still listed', days[0].rows.map((r) => r.id), [morningToday.id]);
+check('upcoming: removed rows kept (shown faded), sorted by start', days[1].rows.map((r) => r.id), [friEarly.id, hiddenFri.id, friLate.id]);
+check('upcoming: yesterday and day 8 left out', days.flatMap((d) => d.rows).some((r) => r.id === yesterday.id || r.id === eighthDay.id), false);
+check('timeRange: 13:00–14:30 → 1:00–2:30', timeRange(ev(new Date(2027, 0, 13, 13), 90)), '1:00–2:30');
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed.');
 process.exit(failed ? 1 : 0);

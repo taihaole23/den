@@ -7,6 +7,7 @@
 //                              den. opens or comes back to the front (_layout.tsx). Never asks
 //                              for permission; does nothing if it was never given.
 //   loadSources / addSources → my calendar settings (which phone calendars are shared, and how).
+//   setSourceMode            → change how one calendar is shared (the Calendar screen's sheet).
 //
 // Which calendars: only the ones in calendar_sources with a mode other than "off". A calendar
 // with no settings row is never read.
@@ -22,6 +23,7 @@ import { hasCalendarPermission, readPhoneEvents } from './device';
 import { loadEvents } from './events';
 import { planSync, type SourceSetting } from './merge';
 import { importWindow } from './phoneRead';
+import type { CalendarMode } from './types';
 
 export type ImportResult =
   | { ok: true; added: number; updated: number; removed: number }
@@ -82,6 +84,16 @@ export async function addSources(userId: string, sources: SourceSetting[]): Prom
       { onConflict: 'user_id,calendar_key', ignoreDuplicates: true }
     );
   return !error;
+}
+
+export async function setSourceMode(userId: string, calendarKey: string, mode: CalendarMode): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('calendar_sources')
+    .update({ mode })
+    .eq('user_id', userId)
+    .eq('calendar_key', calendarKey)
+    .select('calendar_key');
+  return !error && (data?.length ?? 0) > 0;
 }
 
 async function runImport(userId: string): Promise<ImportResult> {

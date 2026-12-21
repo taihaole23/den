@@ -15,6 +15,10 @@
 // back in focus, the row turns to dust (DustAway), and the rows below glide up.
 // Someone left or was removed while I'm watching (live update)? Same: their row turns to dust.
 //
+// At the bottom, "Your week": my Tomorrow + week grid, exactly as roommates see them on my page
+// (SchedulePreview). Tap the grid for the detailed week, where my own events can be edited.
+// Nothing shared yet → "No calendar yet." with a button into "your calendar.".
+//
 // The rows, their order and the vibe come from useRoommateRows(); the section itself is
 // RoommateSection, and the + menu is usePlusMenu(). The desktop board's left column uses the
 // same three, so both layouts always agree.
@@ -26,6 +30,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Bell } from 'lucide-react-native';
 
+import { SchedulePreview } from '../../../components/calendar/SchedulePreview';
 import { MyStatusCard } from '../../../components/home/MyStatusCard';
 import { PingsCard } from '../../../components/home/PingsCard';
 import { PlusButton } from '../../../components/home/PlusButton';
@@ -39,9 +44,11 @@ import { useIslandClearance } from '../../../components/IslandTabBar';
 import { PressableScale } from '../../../components/PressableScale';
 import { PullToRefresh } from '../../../components/PullToRefresh';
 import { lastPanelTab } from '../../../lib/boardPanelTab';
+import { useRoommateEvents } from '../../../lib/calendar/events';
 import { getDayLine, getHeadcount, homeCopy } from '../../../lib/suiteCopy';
 import { useIsBoard } from '../../../lib/useIsBoard';
 import { useMyStatus } from '../../../state/MyStatus';
+import { useSession } from '../../../state/Session';
 import { useSuite } from '../../../state/Suite';
 import { colors, fonts, motion, radius, shadow, space, touchTarget, type } from '../../../theme';
 
@@ -78,6 +85,7 @@ function HomeScreen() {
   const islandClearance = useIslandClearance();
   const { me, myView, myCheckIn, extendMyStatus } = useMyStatus(); // shared, so it updates the moment "Update status" is tapped
   const { suite, refreshMembers } = useSuite();
+  const { userId } = useSession();
   const { rows, present, vibe, now } = useRoommateRows();
   const { open: menuOpen, anchor: menuAnchor, plusRef, toggle: toggleMenu, closeMenu, items: menuItems } =
     usePlusMenu();
@@ -180,6 +188,8 @@ function HomeScreen() {
             onInvite={openInvite}
           />
         </View>
+
+        {userId && <MyWeekSection userId={userId} now={now} />}
       </PullToRefresh>
 
       <PlusMenu
@@ -190,6 +200,20 @@ function HomeScreen() {
         onClose={closeMenu}
       />
     </>
+  );
+}
+
+// "Your week": the same preview roommates see on my page. Loads again whenever Home comes back
+// into view, so an edit made in the detailed week shows here straight away.
+function MyWeekSection({ userId, now }: { userId: string; now: Date }) {
+  const router = useRouter();
+  const rows = useRoommateEvents(userId);
+  if (rows === null) return null; // still loading: nothing, rather than a jump
+  return (
+    <Animated.View entering={enter(ROWS_START + 120)} style={styles.week}>
+      <Text style={[styles.sectionTitle, styles.weekTitle]}>Your week</Text>
+      <SchedulePreview userId={userId} rows={rows} now={now} delay={ROWS_START + 220} onConnect={() => router.push('/calendar')} />
+    </Animated.View>
   );
 }
 
@@ -248,5 +272,11 @@ const styles = StyleSheet.create({
   },
   rows: {
     gap: roommateRowsGap,
+  },
+  week: {
+    gap: space.sm,
+  },
+  weekTitle: {
+    marginTop: space.md,
   },
 });

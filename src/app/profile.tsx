@@ -15,6 +15,9 @@
 //     the box empty and your old name comes back.
 //   - Email: who you're signed in as.
 //   - Your colour: 7 swatches. Tapping one saves straight away.
+//   - calendar: a "Calendar" row (Off / 2 shared) into "your calendar." (src/app/calendar.tsx).
+//     The count loads again each time this page comes back into view. (The preview of my week
+//     lives at the bottom of Home.)
 //   - account: "Delete account", hold to confirm (HoldToConfirmRow, like Leave suite). It asks
 //     our delete-account Edge Function to delete me (src/lib/account.ts), then signs out here;
 //     the Redirect below then sends me to Welcome.
@@ -40,12 +43,15 @@ import { HoldToConfirmRow } from '../components/HoldToConfirmRow';
 import { ColourSwatches } from '../components/onboarding/ColourSwatches';
 import { ProfileAvatar } from '../components/onboarding/ProfileAvatar';
 import { PressableScale } from '../components/PressableScale';
+import { Group, Row } from '../components/settings/SettingsList';
 import { AvatarSheet } from '../components/profile/AvatarSheet';
 import { SaveIndicator } from '../components/profile/SaveIndicator';
 import type { SheetHandle } from '../components/Sheet';
 import type { SaveState } from '../components/profile/SaveIndicator';
 import { Toast, useToast } from '../components/Toast';
 import { deleteMyAccount } from '../lib/account';
+import { loadSources } from '../lib/calendar/sync';
+import { calendarCopy, settingsRowValue } from '../lib/calendarCopy';
 import { deletePhotoFile, newPhotoPath, pickPhoto, preparePhoto, tidyMyPhotos, uploadMyPhoto } from '../lib/avatarPhoto';
 import type { PhotoProblem } from '../lib/avatarPhoto';
 import { primePhoto } from '../lib/photoLinks';
@@ -368,7 +374,18 @@ function ProfilePage({ userId }: { userId: string }) {
             <ColourSwatches options={allAvatarColors} value={me.color} onChange={pickColour} size={swatch} />
           </Animated.View>
 
-          <Animated.View entering={enter(300)} style={[styles.section, styles.accountSection]}>
+          <Animated.View entering={enter(300)} style={styles.section}>
+            <Text style={styles.sectionLabel}>{calendarCopy.profileLabel}</Text>
+            <CalendarRow
+              userId={userId}
+              onOpen={() => {
+                saveName(); // a name still waiting to save goes first
+                router.push('/calendar');
+              }}
+            />
+          </Animated.View>
+
+          <Animated.View entering={enter(360)} style={[styles.section, styles.accountSection]}>
             <Text style={styles.sectionLabel}>account</Text>
             <DeleteAccountRow userId={userId} />
           </Animated.View>
@@ -390,6 +407,34 @@ function ProfilePage({ userId }: { userId: string }) {
       <Toast toast={toast.current} bottom={insets.bottom + space.lg} />
     </View>
   );
+}
+
+// The row into "your calendar.", with how many calendars are shared.
+function CalendarRow({ userId, onOpen }: { userId: string; onOpen: () => void }) {
+  const shared = useSharedCalendarCount(userId);
+  return (
+    <Group>
+      <Row title={calendarCopy.rowTitle} subtitle={calendarCopy.rowSubtitle} value={settingsRowValue(shared)} onPress={onOpen} />
+    </Group>
+  );
+}
+
+// How many of my calendars are shared (null until known). Checks again each time this page
+// comes back into view (after the calendar page, say).
+function useSharedCalendarCount(userId: string): number | null {
+  const [count, setCount] = useState<number | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      let current = true;
+      void loadSources(userId).then((sources) => {
+        if (current && sources) setCount(sources.filter((s) => s.mode !== 'off').length);
+      });
+      return () => {
+        current = false;
+      };
+    }, [userId])
+  );
+  return count;
 }
 
 // "Delete account", hold to confirm. Worked → signed out, and the page goes away by itself.

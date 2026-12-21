@@ -147,6 +147,26 @@ export default function RootLayout() {
                         contentStyle: page,
                       }}
                     />
+                    {/* Profile → Calendar ("your calendar."), also opened from my own roommate page.
+                    See-through like profile; its sheets are drawn inside it. */}
+                    <Stack.Screen
+                      name="calendar"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: page,
+                      }}
+                    />
+                    {/* "Free this week" → "See exact times": the detailed week, a sheet over
+                    whichever page opened it (roommate page, Profile, calendar). */}
+                    <Stack.Screen
+                      name="week/[id]"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                    />
                     <Stack.Screen
                       name="quiet-hours"
                       options={{

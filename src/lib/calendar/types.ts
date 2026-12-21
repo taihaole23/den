@@ -31,5 +31,22 @@ export type TimeBlock = {
   kind: BlockKind;
 };
 
-// Monday → Sunday, 7 entries each, true = free.
+// Sunday → Saturday, 7 entries each, true = free.
 export type WeekGrid = { am: boolean[]; pm: boolean[]; eve: boolean[] };
+
+// Where "now" is on the week grid (weekPlace in schedule.ts).
+export type WeekPlace = { day: number; part: 'am' | 'pm' | 'eve'; at: number };
+
+// One day of the detailed week sheet. start / end are minutes since that day's midnight.
+// id = the calendar_events row (to edit it); removed = hidden from roommates (only my own week shows those).
+export type WeekEvent = {
+  id: string;
+  title: string;
+  kind: EventKind;
+  removed: boolean;
+  start: number;
+  end: number;
+  lane: number;
+  lanes: number;
+};
+export type WeekDay = { date: Date; events: WeekEvent[] };

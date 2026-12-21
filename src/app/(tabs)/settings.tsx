@@ -6,7 +6,8 @@
 //   - notifications: one row → Settings → Notifications (src/app/notifications.tsx). Its value
 //     says On / Off (the "Status pings" switch), or "Off in phone settings" when this phone
 //     isn't allowing den.'s notifications.
-//   - privacy: Location sharing → a stand-in page for now (src/app/location-sharing.tsx).
+//   - privacy: Location sharing (src/app/location-sharing.tsx). (Calendar lives on Profile,
+//     next to the preview of what the suite sees of your week.)
 //   - feel: Haptics on/off (saved on this phone: src/lib/haptics.ts), and Motion, which follows
 //     the phone's "reduce motion" setting (Reanimated does that by itself).
 //   - account: Sign out, then Sign out everywhere (both tap twice: ConfirmRow).
@@ -35,8 +36,6 @@ import { PressableScale } from '../../components/PressableScale';
 import { Group, Row, SectionLabel } from '../../components/settings/SettingsList';
 import { SuiteNameRow } from '../../components/settings/SuiteNameRow';
 import { Toggle } from '../../components/Toggle';
-import { askCalendarPermission, listPhoneCalendars } from '../../lib/calendar/device';
-import { addSources, importNow, loadSources } from '../../lib/calendar/sync';
 import { setFakeOffline, useFakeOffline } from '../../lib/devNetwork';
 import * as Haptics from '../../lib/haptics';
 import { resetPingsCard } from '../../lib/pingsCardSnooze';
@@ -133,7 +132,7 @@ function ProfileCard({ onPress }: { onPress: () => void }) {
         <Text style={styles.profileName} numberOfLines={1}>
           {me.name}
         </Text>
-        <Text style={styles.profileSub}>Profile · name, colour, email</Text>
+        <Text style={styles.profileSub}>Profile · name, colour, calendar</Text>
       </View>
       <ChevronRight size={20} color={colors.textMuted} strokeWidth={2.2} />
     </PressableScale>
@@ -329,8 +328,6 @@ function DeveloperSection({ onRestartOnboarding }: { onRestartOnboarding: () => 
         />
         {/* Forgets every "Not now" on the pings card (src/lib/pingsCardSnooze.ts). Phone only. */}
         {Platform.OS !== 'web' && <ResetPingsCardRow />}
-        {/* Calendar import before the Calendar screen exists (Task 6 replaces this). Phone only. */}
-        {Platform.OS !== 'web' && <ImportCalendarRow />}
         {/* Act as if a ping was tapped (src/components/PingTapOpener.tsx). Works on web too. */}
         <PretendPingTapRows />
         {/* Replace (not push): onboarding takes over the whole app, like it will for a new user. */}
@@ -377,39 +374,6 @@ function PretendPingTapRows() {
   );
 }
 
-// Temporary, until Settings → Calendar exists: asks for calendar access, shares every phone
-// calendar with titles if none is shared yet (calendar_sources), then imports right away.
-function ImportCalendarRow() {
-  const { userId } = useSession();
-  const [note, setNote] = useState<string | null>(null);
-  const run = async () => {
-    if (!userId) return;
-    setNote('Importing…');
-    if ((await askCalendarPermission()) === 'denied') {
-      setNote("Calendar not allowed. Turn it on in the phone's settings.");
-      return;
-    }
-    const sources = await loadSources(userId);
-    if (sources && sources.length === 0) {
-      const phone = await listPhoneCalendars();
-      await addSources(userId, phone.map((c) => ({ calendar_key: c.key, name: c.name, color: c.color, mode: 'titles' })));
-    }
-    const result = await importNow(userId);
-    setNote(
-      result.ok
-        ? `${result.added} new, ${result.updated} changed, ${result.removed} gone.`
-        : `Didn't work: ${result.reason}.`
-    );
-  };
-  return (
-    <Row
-      title="Import calendar now"
-      subtitle={note ?? 'Shares every phone calendar with titles the first time'}
-      onPress={() => void run()}
-      chevron
-    />
-  );
-}
 
 // It can't switch notifications back off: no app can take back its own permission. So if pings are
 // already allowed, the card stays hidden even after a reset (turn them off in the phone's settings).

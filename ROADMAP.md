@@ -68,7 +68,7 @@ Tick things off as you go (`- [x]`).
 ## 🧩 Features for later
 - [ ] Plans / events (dinner night, movie night) — the + menu's "New plan"
 - [ ] Pings for the shopping list and plans: bring back the design's "also ping me about" switches (left out of B4 until these send pings)
-- [ ] Real roommate schedules (in progress: the roommate page reads real rows; import + Calendar screen next)
+- [x] Real roommate schedules (2026-12-20): calendar import + Settings → Calendar. Phone test pending
 - [ ] ~~Map v2: share in the background + arrive / leave alerts~~ Dropped 2026-12-20: Google Play's
       background-location declaration is too much hassle. The Map stays "only while den. is open".
 - [x] Google sign-in (2026-12-19): phone + web, same Gmail links to the existing email account
@@ -82,7 +82,8 @@ Tick things off as you go (`- [x]`).
 - [ ] Backups for the production database: a free weekly copy (decide how first), or Supabase Pro if den. ever
       earns money. Keep `/privacy`'s "up to 7 days" line true for whichever is picked
 - [x] Privacy policy + delete-account pages (2026-12-20): `/privacy`, `/delete-account`; Play developer name still to confirm
-- [ ] Google Play data safety form (fill it from `/privacy`)
+- [ ] Google Play data safety form (fill it from `/privacy`). Include **Calendar events**: collected, shared
+      with suitemates only (not third parties), optional (only if you connect), deletable (Not shared / delete account)
 - [ ] Add the **Play App Signing** key's SHA-1 as a second Android OAuth client in Google Cloud (Play re-signs
       the app, so Google sign-in from a Play install fails with DEVELOPER_ERROR until this is done)
 - [ ] Add the **Play App Signing** key's SHA-256 to `site/public/.well-known/assetlinks.json` (second entry

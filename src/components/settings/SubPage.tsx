@@ -32,9 +32,10 @@ type Props = {
   fallback: Href; // where Back goes if there's nothing to go back to (a reload on web)
   onLeave?: () => void;
   toast?: ReturnType<typeof useToast>['current'];
+  overlay?: ReactNode; // drawn over the whole page, under the toast: e.g. a sheet
 };
 
-export function SubPage({ title, children, fallback, onLeave, toast }: Props) {
+export function SubPage({ title, children, fallback, onLeave, toast, overlay }: Props) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
@@ -86,6 +87,7 @@ export function SubPage({ title, children, fallback, onLeave, toast }: Props) {
           {children}
         </ScrollView>
       </Animated.View>
+      {overlay}
       {toast !== undefined && <Toast toast={toast} bottom={insets.bottom + space.lg} />}
     </View>
   );

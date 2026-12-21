@@ -6,6 +6,7 @@
 //                                hides removed rows itself.
 //   editEvent(id, patch)       → my rename and/or Busy / Free / Team pick. true = saved.
 //   removeEvent(id)            → hides one of my events (removed = true). true = saved.
+//   restoreEvent(id)           → shows it again (removed = false). true = saved.
 //   useRoommateEvents(userId)  → the rows for a roommate page: null while loading, then the
 //                                rows. Loads again each time the page comes back into view.
 //
@@ -45,6 +46,15 @@ export async function removeEvent(id: string): Promise<boolean> {
   const { data, error } = await supabase
     .from('calendar_events')
     .update({ removed: true })
+    .eq('id', id)
+    .select('id');
+  return !error && (data?.length ?? 0) > 0;
+}
+
+export async function restoreEvent(id: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('calendar_events')
+    .update({ removed: false })
     .eq('id', id)
     .select('id');
   return !error && (data?.length ?? 0) > 0;

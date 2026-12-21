@@ -632,7 +632,7 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
     24 hours, because a DST day is 23 or 25 hours long. Checked by running the tests with
     `TZ=America/Toronto` and `TZ=Europe/London`.
 - **Team kind:** a 4th tag next to Busy / Free / Plan for group activities (practice, club). Colour in
-  `theme.ts` → `kindColors.team`.
+  `theme.ts` → `kindColors.team` (see "Calendar block colours" in 7. Decisions log → Calendar).
 - **Types moved:** `BlockKind` and `TimeBlock` now live in `src/lib/calendar/types.ts`; `src/data/mock.ts`
   re-exports them until its fake schedules are deleted (Task 4). Alex's fake "Practice" is now Team so the tag
   can be seen.
@@ -687,6 +687,48 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
     calendar as `titles` if none is shared yet, imports, shows "3 new, 0 changed, 0 gone." Task 6 replaces it.
   - **Test:** `node scripts/test-calendar-device.mts` (23 checks; also run with `TZ=America/Toronto` and
     `TZ=Europe/London`).
+- **Task 6 done: Settings → Calendar** (`src/app/calendar.tsx`, route `/calendar`, a see-through
+  `transparentModal` like Notifications, built on `SubPage`). The dev row "Import calendar now" is gone.
+  - Screen state comes from one `Access` value: `checking` / `granted` / `ask` / `denied` / `web`. It's re-checked
+    on focus and on every `AppState` → `active`, so allowing Calendar in the phone's settings and coming back
+    flips the page by itself (no "Refresh" button).
+  - Opening the page with access granted calls `addSources(..., mode: 'off')` for every phone calendar.
+    `addSources` ignores calendars that already have a row, so this only ever adds new ones, never resets a mode.
+  - Mode change: optimistic (`setSourceMode` in `sync.ts`, rolled back on failure), then `importNow` so
+    roommates see it at once. Event edits are optimistic too (`editEvent` / `removeEvent` / new `restoreEvent`).
+  - New pure helpers in `schedule.ts`: `upcomingDays(rows, now)` (today + 6 days, by local day, removed rows
+    kept) and `timeRange(row)`. 5 new checks in `test-calendar-schedule.mts`.
+- **Follow-up (2026-12-20): calendar moved to Profile, with a "what your suite sees" preview.** The user found
+  the page confusing: it listed raw events but never showed the result. Now:
+  - `SchedulePreview` (`src/components/calendar/`) draws Tomorrow + Free this week from my rows, using
+    `toSchedule` (moved from the roommate page into `schedule.ts`, so all three places share it) and the
+    roommate page's own `TomorrowCard` / `WeekGrid`. Empty → the "No calendar yet." card roommates see.
+  - Profile: preview (`useRoommateEvents(me)`, reloads on focus) + a Calendar row (shared count, moved from
+    Settings with `useSharedCalendarCount`). Settings → Privacy lost its Calendar row.
+  - "your calendar.": the preview at the top reads the page's own optimistic `events` state, so edits show
+    before the save finishes. `SubPage` fallback is now `/profile`.
+  - Testing gotcha: `/calendar` is a `transparentModal` over Profile, so in a Playwright check both previews are
+    "visible"; pick the right one by index.
+- **Follow-up (2026-12-20): weeks run Sunday → Saturday, a "now" marker, and a detailed week sheet.**
+  - `weekStart(d)` (Sunday 00:00) replaces the Monday maths in `buildWeekGrid`; `importWindow` starts Sunday too,
+    otherwise the Sunday column would stay empty Monday–Saturday. No migration: old rows just age out.
+  - `weekPlace(now)` → `{ day, part, at }` for the grid's >─── marker. `buildWeekDays(rows, now)` → 7 days of
+    events in minutes since midnight, split at midnight, with `lane` / `lanes` for overlaps (greedy lanes per
+    overlapping group, like most calendar apps).
+  - New route `/week/[id]` (`transparentModal`, a `Sheet size="full"`). Reads `useRoommateEvents(id)`, so it's
+    the saved rows, not the calendar page's unsaved edits.
+  - Gotcha: the sheet rebuilds its events every draw, so "which block is tapped" compares day + times + title,
+    not object identity (identity broke the outline after the first re-render).
+  - Tests: Monday-indexed checks rewritten for Sunday; new checks for `weekStart`, `weekPlace`, `buildWeekDays`
+    (overlaps, past-midnight, removed).
+  - Shared pieces changed: `HoldToConfirmRow` / `ConfirmRow` got `resetWhenDone` (Reset keeps you on the page;
+    before, the row only ever ran actions that leave it, so it stayed on "Resetting…"). `SubPage` got an
+    `overlay` slot for sheets. `TomorrowCard` exports `KindTag`, so the Busy / Free / Team tags look identical.
+  - Keyboard: the event sheet's rename box sits low on the screen. Android's keyboard covers it without moving
+    anything (edge-to-edge), so a spacer at the bottom of the sheet grows with Reanimated's
+    `useAnimatedKeyboard()`. ⚠️ Reanimated 4 marks that hook *deprecated* in favour of
+    `react-native-keyboard-controller` (a native module, so only with a new build). It still works; swap it
+    if it ever breaks or goes away. Untested on a phone yet.
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -1895,11 +1937,22 @@ TypeScript + ESLint are the checks.
 
 ### Calendar
 
-**Team tag colour: calm blue** (bg `#E0EEFF`, text `#1F5FB8`, dot `#4A90F0`), decided 2026-12-20
-- **Context:** calendar import adds a Team kind (group activities) next to Busy / Free / Plan.
-- **Why blue:** every pastel already means a status (green home, lavender sleeping, amber studying, pink
-  guests, grey out, coral hang). Blue is the one hue no status uses, so a Team tag never reads as a status.
-- **Revisit if:** a new status ever takes blue.
+**Calendar block colours: Busy = the person's colour, Free = near-white, Team = deep teal**, decided 2026-12-20
+(replaces the earlier "Team = calm blue, Busy = grey, Free = green")
+- **Context:** the user asked for the default block (Busy) to wear the person's chosen avatar colour, Free to be
+  white/grey, and a Team colour that fits.
+- **Busy:** `avatarColors[person.color]` (bg + text), so a week reads as *theirs* at a glance. Done in
+  `tagStyle(kind, color)` in `TomorrowCard.tsx`; `KindTag` / `TomorrowCard` take a `color` prop and fall back to
+  *my* colour (my own calendar pages leave it out).
+- **Free:** `#F7F8F9` with a `#D6D8DC` hairline and muted text (`kindColors.free`). Open time should look like
+  empty space, quieter than any event. The hairline is what keeps it visible on a white card.
+- **Team:** solid `#16756E` with white text (`kindColors.team`). The old calm blue clashed with the **sky** avatar
+  colour, so a sky person's Busy and Team would look the same. No avatar or status colour is teal, and being
+  solid (like the black Plan tag) says "group thing". White on it is about 5.5:1 contrast.
+- **Small grid too (same day, user's ask):** busy slots in the person's colour, free slots near-white with a
+  hairline. Busy cells now get the pop-in (they're the coloured ones); past days fade with opacity on the
+  cell's wrapper, because the cell's own fade-in animation owns its opacity.
+- **Revisit if:** a teal avatar colour is ever added.
 
 **Open rows only after an event**, decided 2026-12-20 (while building Task 1)
 - **Context:** the plan says gaps of 60+ min between 8:00 and 23:00 become "Open", but its own test case
@@ -1924,6 +1977,21 @@ TypeScript + ESLint are the checks.
   it becomes Team. The kind you'd see follows the calendar until you pick one yourself.
 - **Alternative:** skip edited rows entirely except for times. Simpler to explain, but would leave old titles
   stored on edited rows after a privacy downgrade.
+
+**Each sharing choice shows an example of what roommates see**, decided 2026-12-20 (Task 6)
+- **Context:** four modes (Not shared / titles / "Busy" / team) are easy to mix up from their names alone.
+- **Choice:** every option in the sheet has a mini Tomorrow row ("they see 10:00 Chem lab Busy"), using a real
+  event name from that calendar when den. has one. Showing beats explaining.
+
+**On the website, calendars are read-only**, decided 2026-12-20 (Task 6)
+- **Context:** a mode change only reaches the database's events when a phone imports.
+- **Choice:** the web page lists calendars and their modes but can't change them. Otherwise switching a calendar
+  to Not shared on the web would leave its events visible until the phone next opened den., which feels like a
+  privacy bug. Event edits do work on the web (they act on rows directly).
+
+**Hidden events stay listed (faded) on my Calendar page**, decided 2026-12-20 (Task 6)
+- **Choice:** the row stays, faded and crossed out, with "Show it again" in its sheet (`restoreEvent`). Without
+  that, the only way back was Hold to reset, which throws away every other edit too.
 
 **"Removed" events are kept as tombstones**, decided 2026-12-20 (spec; built in Task 3)
 - **Context:** removing an event in den. can't delete it from your phone (den. only reads calendars). If den.
@@ -1989,6 +2057,40 @@ TypeScript + ESLint are the checks.
   "denied" if either is refused, so it would say "denied" even after you tapped Allow (checked in its source).
 - **Choice:** on Android, ask with React Native's `PermissionsAndroid` for `READ_CALENDAR` only. expo-calendar's
   reading functions only need read. iOS (later) uses expo's own request.
+
+**Calendar lives on Profile, with a preview of what roommates see**, decided 2026-12-20
+- **Context:** Settings → Privacy → Calendar showed your raw events (real names, edit buttons) but never the
+  result, so it was hard to tell what roommates actually saw.
+- **Choice:** a "your week, as the suite sees it" section on Profile (next to "how your roommates see you")
+  plus a row into the calendar page, which shows the same preview at the top. One entry point, not two.
+- **Why this way:** the preview reuses the roommate page's maths and cards on the same rows roommates read,
+  so it can't drift from the real thing. Putting the whole calendar page inside Profile was rejected: too long.
+- **Cost:** one more scroll on Profile. Calendar is no longer under "privacy" in Settings, though it is a privacy setting.
+
+**Calendar preview on Home; events edited from the detailed week**, decided 2026-12-20 (replaces "Calendar
+lives on Profile, with a preview" above)
+- **Context:** the user wanted the preview where it's seen (Home), and Profile and "your calendar." slimmed down.
+- **Choice (user's):** Home ends with "Your week" (`SchedulePreview`). Profile keeps only the Calendar row.
+  "your calendar." keeps connect, calendars, Import, Reset. The "next 7 days" list is gone; editing moved to
+  my own detailed week: tap an event → small "Edit" pill on its card → the same `EventSheet`.
+- **Hidden events:** the list was the only way to un-hide one, so my own week now draws them faded and struck
+  through (`buildWeekDays(rows, now, withHidden)`). Roommates never get removed rows (the database filters them).
+- **How edits show at once:** the week screen keeps an `edits` map laid over the loaded rows; a failed save
+  puts the old values back. `WeekEvent` gained `id` and `removed`; the picked card is tracked by row id.
+- **Gotcha (web):** the Edit pill can't sit inside the card's close button (nested `<button>` error), so the
+  card is a plain view with the text as one button and Edit as another.
+- **Cost:** the import covers two weeks but the week view shows one, so next week's events can't be edited
+  until it starts. Fix if it bites: next/previous-week arrows on the week sheet. `upcomingDays` is now only
+  used by its tests.
+- **Not done:** the desktop board's Home column doesn't show "Your week" yet.
+
+**Weeks run Sunday → Saturday, with a tap-through to exact times**, decided 2026-12-20
+- **Context:** Monday → Sunday meant that on a Sunday the grid showed six days that were already over (the
+  user saw old classes and thought the calendar was broken).
+- **Choice (user's):** Sunday → Saturday, today circled, past days washed out, a >─── "now" marker, and a
+  "See exact times ›" sheet with the whole week, hours down. A rolling "next 7 days" grid was offered and not picked.
+- **Cost:** on a Saturday the grid is still mostly past days; the washed-out colours are what keep that readable.
+  Narrow columns cut names short; tapping a block shows the full name.
 
 **Calendar syncs only while den. is open**, decided 2026-12-20 (Task 5)
 - **Choice:** import on open and on each return to the front (at most every 10 min). No background task
