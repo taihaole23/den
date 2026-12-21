@@ -648,6 +648,18 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
   - Odd input: the same event twice on the phone → inserted once; two stored rows with one `source_key` → the
     extra is deleted (the Task 3 table will also forbid that with a unique rule).
 - **Test:** `node scripts/test-calendar-merge.mts` (28 checks).
+- **Task 3 written: the database tables** (`supabase/migrations/0027_calendar.sql`; ⏸ the user runs it).
+  - `calendar_sources`: one row per phone calendar + its sharing mode (`off` / `titles` / `busy` / `team`).
+    **Only its owner can read it**: suitemates never learn which calendars you have or keep off.
+  - `calendar_events`: one row per shared event. The phone's half (`starts_at`, `ends_at`, `title`, `kind`) and
+    the user's half (`title_override`, `kind_override`, `removed`) are separate columns. `unique (user_id,
+    source_key)` so one phone event can't be stored twice.
+  - **Rules (RLS):** you read / add / change / delete only your own rows; add or change only while in a suite
+    (same as `locations`). Suitemates may **read** your events where `removed = false`, nothing else. `user_id`
+    has no update grant, so a row can't be handed to someone else.
+  - **Cap:** trigger `calendar_events_limit_size` refuses event 501 (`calendar_full`), same shape as the shopping
+    list cap: it locks your profile row first so two imports at once can't both slip in as number 500.
+  - **Tests:** `rls_check.sql` 485–525 (41). Run on PGlite first: 37 FAIL without 0027, all PASS with it.
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -678,6 +690,8 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
 | `push_tokens` | phone | `token` (primary key, Expo format), `user_id`, `created_at`, `updated_at` (0017; no grants, only 3 functions) |
 | `ping_queue` | person | `status` + `ends_at` (waiting to be announced), `send_after` (null = nothing waiting), `sent_status` + `sent_ends_at` (last actually pinged), `last_sent_at` (when, for the cooldown, 0024), `updated_at` (0018; app: no grants; `service_role`: none since 0023, it only gets in through 0019's `claim_due_pings`) |
 | `notification_prefs` | person who changed a setting | `pings_on`, `ping_home` … `ping_hang`, `sleep_time`, `quiet_on`, `quiet_from` / `quiet_until` (`time`, from ≠ until), `quiet_nights` (`smallint[]`, 0 = Sunday), `time_zone` (IANA name Postgres knows) (0021; only my own row: read, insert, update; no row = defaults) |
+| `calendar_sources` | (person, phone calendar) | `calendar_key` (the phone's id, ≤ 200), `name` (≤ 80), `color` (`#RRGGBB`), `mode` (`off`/`titles`/`busy`/`team`) (0027; owner-only, even for reading) |
+| `calendar_events` | shared calendar event | `user_id`, `calendar_key`, `source_key` (phone's event id; unique per person), `starts_at` < `ends_at`, `title` (≤ 80, null = "Busy" only), `kind` (`busy`/`free`/`team`), `title_override`, `kind_override`, `removed` (tombstone) (0027; suitemates read non-removed rows; 500 per person) |
 | `ping_mutes` | (muter, muted) pair | `user_id` (who muted), `muted_id`, `created_at` (0021; only the muter can read / add / delete; only suitemates; cleared when either leaves) |
 | `private.join_attempts` | wrong code guess | `user_id`, `attempted_at` (unreachable from the app) |
 | `private.avatar_emojis` | allowed avatar emoji | `emoji` (primary key; 1,109 rows; unreachable from the app) |
@@ -713,6 +727,7 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0024 | Ping cooldown (B7 fix #2): `private.ping_timing.cooldown_seconds` (120, 0–1800), `ping_queue.last_sent_at`; `queue_status_ping` waits for `greatest(now + debounce, last_sent_at + cooldown)`; `claim_due_pings` (same shape) stamps `last_sent_at`. |
 | 0025 | Ping faces + Poke: `private.is_quiet_now(person)` (Sleep time + Sleeping that hasn't run out, or quiet hours; one rule for pings and pokes), `claim_due_pings` re-made (uses it, also returns the sender's `avatar_path`), `public.poke_targets(sender, target)` (`service_role` only). |
 | 0026 | Invite links: `public.peek_suite(code)` (signed-in only), the suite's name + members' first names, colours and emoji before joining; wrong codes share `join_suite`'s 10-an-hour limit. |
+| 0027 | Calendar import: `calendar_sources` (owner-only) + `calendar_events` (suitemates read non-removed rows), trigger `calendar_events_limit_size` (500 per person). |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -764,6 +779,7 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `locations_prepare` | before a spot is saved | rounds to 4 decimals, stamps `updated_at` |
 | `statuses_queue_ping` → `private.queue_status_ping` | after a status is saved | queues / re-times / cancels that person's ping in `ping_queue` (0018, see section 8 "Step B3a") |
 | `suite_members_forget_mutes` → `private.forget_mutes_on_leave` | after a leave | deletes every mute that person made, and every mute of them (0021) |
+| `calendar_events_limit_size` → `private.limit_calendar_size` | before each new calendar event | refuses event 501 for that person (0027) |
 | `ping_timing_reschedule` → `private.reschedule_send_pings` | after `private.ping_timing`'s tick is set | re-times the `send-pings` cron job (0022) |
 
 **Realtime publication** (`supabase_realtime`): `statuses`, `shopping_items` (0004), `suite_removals`
@@ -1881,6 +1897,36 @@ TypeScript + ESLint are the checks.
   it becomes Team. The kind you'd see follows the calendar until you pick one yourself.
 - **Alternative:** skip edited rows entirely except for times. Simpler to explain, but would leave old titles
   stored on edited rows after a privacy downgrade.
+
+**"Removed" events are kept as tombstones**, decided 2026-12-20 (spec; built in Task 3)
+- **Context:** removing an event in den. can't delete it from your phone (den. only reads calendars). If den.
+  just deleted the row, the next import would see the event on the phone and add it straight back.
+- **Choice:** the row stays with `removed = true`. Roommates can't see it (the read rule checks `not removed`);
+  you can (so the app knows not to re-add it). When the event is deleted from the real calendar, the next
+  import deletes the row for good. "Hold to reset" deletes every row.
+- **Term:** a *tombstone* is a row that only exists to say "this was deleted on purpose".
+
+**Your calendar list is private, even from suitemates**, decided 2026-12-20 (spec; built in Task 3)
+- **Why:** calendar names ("Therapy", "Job hunt") and which ones you keep off say more than the events you chose
+  to share. Roommates only need the events, so `calendar_sources` has no suitemate read rule at all.
+
+**Leaving a suite keeps your calendar rows**, decided 2026-12-20 (Task 3)
+- **Context:** `locations` are deleted when you leave. Calendar rows aren't.
+- **Why:** they're your own data and still match your phone; the read rule checks your suite live, so
+  ex-suitemates stop seeing them the moment you leave, and a new suite sees them when you join. Deleting would
+  only force a re-import. Adding or changing rows needs a suite (like the map); deleting doesn't, so Reset
+  still works on its own.
+- **Cost if wrong:** a person who leaves den.'s suites for good keeps rows nobody can see until they delete the
+  account (which deletes them).
+
+**Phone ids capped at 200 characters**, decided 2026-12-20 (Task 3)
+- **Why:** `calendar_key` / `source_key` come from the phone and are never shown, but without a limit a tampered
+  app could store huge strings. Android's ids are short numbers; 200 is far above anything real.
+  ⚠️ not checked against iOS's id format (iOS is later).
+
+**No live updates for calendar tables (yet)**, decided 2026-12-20 (Task 3)
+- **Why:** calendars change at most every 10 minutes (auto-import), and a roommate's page loads them when
+  opened. Adding a table to Realtime later is one line. ⚠️ revisit if pages look stale in testing.
 
 ---
 

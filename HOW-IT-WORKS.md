@@ -1328,6 +1328,19 @@ you, and makes a short to-do list: **add** these, **change** these, **delete** t
 - **Skipped:** all-day events, and calendars you haven't switched on.
 - **Test it:** `node scripts/test-calendar-merge.mts` → every line says PASS.
 
+### Calendar schedules (part 3: where it's saved)
+Two new database tables hold imported calendars (`supabase/migrations/0027_calendar.sql`). Nothing writes to
+them yet; the phone import (part 5) will.
+- **`calendar_sources`:** your phone calendars and how each is shared (not shared / with titles / "Busy" only /
+  as Team). **Only you** can see this list. Roommates never learn which calendars you have.
+- **`calendar_events`:** the events you share. Your current suitemates can read them, except ones you removed.
+  Other suites and signed-out people see nothing.
+- **Removed events** stay as a hidden row, so the next import doesn't bring them back.
+- **Limits:** 500 events each; only you can add, change or delete yours, and only while you're in a suite
+  (deleting works any time). Leaving a suite hides your events from your old suitemates. Deleting your account
+  deletes all of it.
+- **Test it:** run `0027`, then `rls_check.sql` (485–525 PASS).
+
 ---
 
 ## 13. The Map tab

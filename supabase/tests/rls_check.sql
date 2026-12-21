@@ -64,6 +64,11 @@
 -- a wrong code gives nothing back and counts as a wrong guess, the right code shows only the suite's
 -- name and each member's first name, colour and emoji, people already in a suite can peek too, and
 -- peeks and joins share ONE 10-wrong-per-hour limit. Before 0026 most of them FAIL. After: all PASS.
+-- Tests 485–525 are calendar import (0027_calendar.sql): you add or change only your own calendar rows,
+-- and only while in a suite; suitemates see your events but not ones you removed, and never your calendar
+-- list; other suites and signed-out people see nothing; at most 500 events each; leaving hides them,
+-- coming back shows them; deleting the account deletes them. Run 0027 BEFORE this script (it needs the
+-- new tables, or it stops with an error).
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -135,8 +140,8 @@ declare
 begin
 
   -- Refuse to run if a real suite happens to use our test codes.
-  if exists (select 1 from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTEE','TESTXX')) then
-    raise exception 'A real suite already uses code TESTAA, TESTBB, TESTCC, TESTDD, TESTEE or TESTXX. Change the codes in this script.';
+  if exists (select 1 from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTEE','TESTFF','TESTXX')) then
+    raise exception 'A real suite already uses code TESTAA, TESTBB, TESTCC, TESTDD, TESTEE, TESTFF or TESTXX. Change the codes in this script.';
   end if;
 
   begin  -- ===== everything from here to "undo" gets rolled back =====
@@ -837,7 +842,51 @@ begin
                  where case when g <= 4 then (public.join_suite('TESTXX')).id is null
                             else public.peek_suite('TESTXX') is null end$q$),
         (483, 'bob',   '...now even the RIGHT code can''t be peeked', 'error:too_many_tries', $q$select public.peek_suite('TESTDD')$q$),
-        (484, 'bob',   '...and joining is locked too (one shared limit)', 'error:too_many_tries', $q$select public.join_suite('TESTDD')$q$)
+        (484, 'bob',   '...and joining is locked too (one shared limit)', 'error:too_many_tries', $q$select public.join_suite('TESTDD')$q$),
+
+        -- AC. Calendar import (0027_calendar.sql). Suite D = Erin + Gus, Bob is in no suite.
+        --     Erin shares her calendar; Gus is her suitemate; Bob (later in his own Suite F) is a stranger.
+        (485, 'bob',   'adds a calendar while in no suite',       'none',    $q$insert into public.calendar_sources (user_id, calendar_key, name, color, mode) values ({bob}, 'cal-b', 'Bob''s', '#4A90F0', 'titles')$q$),
+        (486, 'bob',   'adds an event while in no suite',         'none',    $q$insert into public.calendar_events (user_id, calendar_key, source_key, starts_at, ends_at, title, kind) values ({bob}, 'cal-b', 'ev-b1', now(), now() + interval '1 hour', 'Gym', 'busy')$q$),
+        (487, 'erin',  'adds her calendar, shared with titles',   'ok',      $q$insert into public.calendar_sources (user_id, calendar_key, name, color, mode) values ({erin}, 'cal-e', 'Classes', '#4A90F0', 'titles')$q$),
+        (488, 'erin',  'imports 2 events (1 she''ll have removed in den.)', 'ok', $q$insert into public.calendar_events (user_id, calendar_key, source_key, starts_at, ends_at, title, kind, removed) values ({erin}, 'cal-e', 'ev-1', now() + interval '1 day', now() + interval '1 day 1 hour', 'Chem lecture', 'busy', false), ({erin}, 'cal-e', 'ev-2', now() + interval '2 days', now() + interval '2 days 1 hour', 'Dentist', 'busy', true)$q$),
+        (489, 'erin',  'sees both her events, removed one too',   'count:2', $q$select count(*) from public.calendar_events where user_id = {erin}$q$),
+        (490, 'erin',  'sees her calendar list',                  'count:1', $q$select count(*) from public.calendar_sources where user_id = {erin}$q$),
+        (491, 'gus',   'suitemate sees Erin''s shown event',      'count:1', $q$select count(*) from public.calendar_events where user_id = {erin} and source_key = 'ev-1'$q$),
+        (492, 'gus',   '...but not the one she removed',          'none',    $q$select count(*) from public.calendar_events where user_id = {erin} and removed$q$),
+        (493, 'gus',   '...and never her calendar list',          'none',    $q$select count(*) from public.calendar_sources$q$),
+        (494, 'gus',   'renames Erin''s event',                   'none',    $q$update public.calendar_events set title_override = 'nap' where user_id = {erin}$q$),
+        (495, 'gus',   'deletes Erin''s event',                   'none',    $q$delete from public.calendar_events where user_id = {erin}$q$),
+        (496, 'gus',   'adds an event as Erin',                   'none',    $q$insert into public.calendar_events (user_id, calendar_key, source_key, starts_at, ends_at, title, kind) values ({erin}, 'cal-e', 'ev-fake', now(), now() + interval '1 hour', 'Free all day', 'free')$q$),
+        (497, 'gus',   'switches Erin''s calendar to "busy"',     'none',    $q$update public.calendar_sources set mode = 'busy' where user_id = {erin}$q$),
+        (498, 'gus',   'deletes Erin''s calendar',                'none',    $q$delete from public.calendar_sources where user_id = {erin}$q$),
+        (499, 'erin',  'renames her event and calls it Team (den. edits)', 'ok', $q$update public.calendar_events set title_override = 'Chem (group)', kind_override = 'team' where source_key = 'ev-1'$q$),
+        (500, 'erin',  'moves her event to Gus',                  'none',    $q$update public.calendar_events set user_id = {gus} where user_id = {erin}$q$),
+        (501, 'erin',  'an event that ends before it starts',     'refused', $q$insert into public.calendar_events (user_id, calendar_key, source_key, starts_at, ends_at, title, kind) values ({erin}, 'cal-e', 'ev-bad', now(), now() - interval '1 hour', 'Backwards', 'busy')$q$),
+        (502, 'erin',  'a rename longer than 80 characters',      'refused', $q$update public.calendar_events set title_override = repeat('x', 81) where source_key = 'ev-1'$q$),
+        (503, 'erin',  'an event of a made-up kind',              'refused', $q$update public.calendar_events set kind = 'party' where source_key = 'ev-1'$q$),
+        (504, 'erin',  'a calendar shared in a made-up mode',     'refused', $q$update public.calendar_sources set mode = 'everyone' where calendar_key = 'cal-e'$q$),
+        (505, 'erin',  'a calendar colour that isn''t #RRGGBB',   'refused', $q$update public.calendar_sources set color = 'red' where calendar_key = 'cal-e'$q$),
+        (506, 'admin', 'Bob makes his own Suite F, code TESTFF (setup)', 'ok', $q$with s as (insert into public.suites (name, code, created_by) values ('Suite F (test)', 'TESTFF', {bob}) returning id) insert into public.suite_members (suite_id, user_id, role) select id, {bob}, 'owner' from s$q$),
+        (507, 'bob',   'someone in ANOTHER suite reads any events', 'none',  $q$select count(*) from public.calendar_events$q$),
+        (508, 'bob',   '...or any calendar lists',                'none',    $q$select count(*) from public.calendar_sources$q$),
+        (509, 'anon',  'read all events',                         'none',    $q$select count(*) from public.calendar_events$q$),
+        (510, 'anon',  'read all calendar lists',                 'none',    $q$select count(*) from public.calendar_sources$q$),
+        (511, 'anon',  'write an event',                          'none',    $q$insert into public.calendar_events (user_id, calendar_key, source_key, starts_at, ends_at, title, kind) values ({erin}, 'cal-e', 'ev-anon', now(), now() + interval '1 hour', 'x', 'busy')$q$),
+        (512, 'admin', 'Erin has 500 events (setup: 498 more)',   'ok',      $q$insert into public.calendar_events (user_id, calendar_key, source_key, starts_at, ends_at, kind) select {erin}, 'cal-e', 'bulk-' || g, now() + g * interval '1 hour', now() + g * interval '1 hour' + interval '30 minutes', 'busy' from generate_series(1, 498) g$q$),
+        (513, 'erin',  'adds event 501',                          'error:calendar_full', $q$insert into public.calendar_events (user_id, calendar_key, source_key, starts_at, ends_at, kind) values ({erin}, 'cal-e', 'ev-501', now(), now() + interval '1 hour', 'busy')$q$),
+        (514, 'erin',  'deletes the event she''d removed',        'ok',      $q$delete from public.calendar_events where source_key = 'ev-2'$q$),
+        (515, 'erin',  'adds 2 at once with room for 1',          'error:calendar_full', $q$insert into public.calendar_events (user_id, calendar_key, source_key, starts_at, ends_at, kind) values ({erin}, 'cal-e', 'ev-x1', now(), now() + interval '1 hour', 'busy'), ({erin}, 'cal-e', 'ev-x2', now(), now() + interval '1 hour', 'busy')$q$),
+        (516, 'erin',  '...adds just 1: fits (500 again)',        'ok',      $q$insert into public.calendar_events (user_id, calendar_key, source_key, starts_at, ends_at, kind) values ({erin}, 'cal-e', 'ev-x1', now(), now() + interval '1 hour', 'busy')$q$),
+        (517, 'erin',  'imports the same event twice',            'error:duplicate key value violates unique constraint "calendar_events_user_id_source_key_key"', $q$update public.calendar_events set source_key = 'ev-1' where source_key = 'ev-x1'$q$),
+        (518, 'admin', 'Gus leaves Suite D (setup)',              'ok',      $q$delete from public.suite_members where user_id = {gus}$q$),
+        (519, 'gus',   'ex-suitemate no longer sees Erin''s events', 'none', $q$select count(*) from public.calendar_events$q$),
+        (520, 'erin',  'her own are all still there',             'count:500', $q$select count(*) from public.calendar_events where user_id = {erin}$q$),
+        (521, 'admin', 'Gus moves back into Suite D (setup)',     'ok',      $q$insert into public.suite_members (suite_id, user_id, role) values ({suite_d}, {gus}, 'member')$q$),
+        (522, 'gus',   '...and sees them again (none are removed now)', 'count:500', $q$select count(*) from public.calendar_events where user_id = {erin}$q$),
+        (523, 'admin', 'Erin''s account is deleted (setup)',      'ok',      $q$delete from auth.users where id = {erin}$q$),
+        (524, 'admin', '...her events went with it',              'count:0', $q$select count(*) from public.calendar_events where user_id = {erin}$q$),
+        (525, 'admin', '...and her calendar list',                'count:0', $q$select count(*) from public.calendar_sources where user_id = {erin}$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
@@ -947,7 +996,7 @@ begin
 
   -- Proof nothing was left behind.
   select (select count(*) from auth.users where id in (alice, bob, carol, casey, dana, erin, finn, gus))
-       + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTEE','TESTFK') or id in (suite_a, suite_b, suite_d))
+       + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTEE','TESTFF','TESTFK') or id in (suite_a, suite_b, suite_d))
        + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item, bob_hidden_item))
        + (select count(*) from public.locations where user_id in (alice, bob, carol, casey, dana))
        + (select count(*) from public.push_tokens where token like 'ExponentPushToken[test-%')
@@ -955,6 +1004,8 @@ begin
        + (select count(*) from public.notification_prefs where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from public.ping_mutes where user_id in (alice, bob, carol, casey, dana, erin, finn, gus)
                                                    or muted_id in (alice, bob, carol, casey, dana, erin, finn, gus))
+       + (select count(*) from public.calendar_events where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
+       + (select count(*) from public.calendar_sources where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from storage.objects where bucket_id = 'avatars'
              and (storage.foldername(name))[1] in (alice::text, bob::text, carol::text, casey::text, dana::text))
     into leftovers;
