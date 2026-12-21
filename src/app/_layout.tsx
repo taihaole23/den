@@ -9,7 +9,8 @@
 // Sheets (Change status, Invite) keep their full-window dim; Sheet.tsx narrows the sheet itself.
 
 import '../lib/webPointerFix'; // must run before any gestures do
-import { useWindowDimensions } from 'react-native';
+import { useEffect } from 'react';
+import { AppState, useWindowDimensions } from 'react-native';
 import type { ViewStyle } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
@@ -28,9 +29,10 @@ import { MyLocationProvider } from '../state/MyLocation';
 import { MyStatusProvider } from '../state/MyStatus';
 import { NotificationPrefsProvider } from '../state/NotificationPrefs';
 import { RoommateSpotsProvider } from '../state/RoommateSpots';
-import { SessionProvider } from '../state/Session';
+import { SessionProvider, useSession } from '../state/Session';
 import { ShoppingListProvider } from '../state/ShoppingList';
 import { SuiteProvider } from '../state/Suite';
+import { maybeAutoImport } from '../lib/calendar/sync';
 import { startPush } from '../lib/push';
 import { useIsBoard } from '../lib/useIsBoard';
 import { colors } from '../theme';
@@ -82,6 +84,8 @@ export default function RootLayout() {
                   <NotificationPrefsProvider>
                   {/* Draws nothing: keeps all of the above in step with roommates' changes (Realtime). */}
                   <LiveUpdates />
+                  {/* Draws nothing: copies my phone calendar in when den. opens (calendar/sync.ts). */}
+                  <CalendarAutoImport />
                   <Stack
                     screenOptions={{
                       headerShown: false,
@@ -183,4 +187,19 @@ export default function RootLayout() {
       <StatusBar style="dark" />
     </GestureHandlerRootView>
   );
+}
+
+// When den. opens, and each time it comes back to the front: import my phone calendar,
+// at most every 10 minutes, and only if I already allowed it (never shows a popup).
+function CalendarAutoImport() {
+  const { userId } = useSession();
+  useEffect(() => {
+    if (!userId) return;
+    maybeAutoImport(userId);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') maybeAutoImport(userId);
+    });
+    return () => sub.remove();
+  }, [userId]);
+  return null;
 }

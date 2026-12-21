@@ -69,8 +69,8 @@ Tick things off as you go (`- [x]`).
 - [ ] Plans / events (dinner night, movie night) — the + menu's "New plan"
 - [ ] Pings for the shopping list and plans: bring back the design's "also ping me about" switches (left out of B4 until these send pings)
 - [ ] Real roommate schedules (in progress: the roommate page reads real rows; import + Calendar screen next)
-- [ ] Map v2: share in the background + arrive / leave alerts (needs a new build + Google Play
-      background-location declaration)
+- [ ] ~~Map v2: share in the background + arrive / leave alerts~~ Dropped 2026-12-20: Google Play's
+      background-location declaration is too much hassle. The Map stays "only while den. is open".
 - [x] Google sign-in (2026-12-19): phone + web, same Gmail links to the existing email account
 - [ ] iOS (needs an Apple Developer account)
 
@@ -87,9 +87,7 @@ Tick things off as you go (`- [x]`).
       the app, so Google sign-in from a Play install fails with DEVELOPER_ERROR until this is done)
 - [ ] Add the **Play App Signing** key's SHA-256 to `site/public/.well-known/assetlinks.json` (second entry
       in the list) and redeploy, or invite links open the browser instead of a Play-installed den.
-- [ ] Before the first Play build: switch background location OFF in `app.json`
-      (`isAndroidBackgroundLocationEnabled` + `isAndroidForegroundServiceEnabled` → `false`) unless Map v2
-      is built. Play rejects apps that list it without using it
+- [x] Background location switched OFF in `app.json` (2026-12-20, in the calendar build): Map v2 dropped
 - [ ] Google sign-in: publish the consent screen (out of Testing mode) so anyone can sign in, not just test users
 - [ ] Google Play's "delete your account" web link (a page that lets people ask for deletion without the app)
 - [ ] Decide whether deleting your account should ask for a fresh sign-in code first

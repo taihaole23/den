@@ -35,7 +35,8 @@
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
-      ]
+      ],
+      "blockedPermissions": ["android.permission.WRITE_CALENDAR"]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -48,9 +49,8 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "den. shows your spot to your suitemates on the map, only while the app is open and only if you turn sharing on.",
-          "isAndroidBackgroundLocationEnabled": true,
-          "isAndroidForegroundServiceEnabled": true,
-          "androidForegroundServiceIcon": "./assets/notification-icon.png"
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false
         }
       ],
       "expo-task-manager",
@@ -91,6 +91,12 @@
         }
       ],
       "expo-localization",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "den. reads your calendar so your suitemates can see when you're free. It never changes it."
+        }
+      ],
       "@react-native-google-signin/google-signin"
     ],
     "extra": {

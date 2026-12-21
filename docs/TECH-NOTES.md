@@ -59,9 +59,10 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `expo-haptics` | ~58.0.8 | Small vibrations on taps, saves and errors. | The design rules ask for it. |
 | `expo-clipboard` | ~58.0.4 | Copies the invite code/link. | |
 | `expo-crypto` | ~58.0.9 | `randomUUID()`: the phone makes a new list item's id itself (`src/lib/list.ts`). | So an optimistic row keeps the same id after it's saved. |
-| `expo-location` | ~58.0.24 | Asks for location permission and follows you while den. is open (`src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts`). | Foreground only in the code (section 7). Since 2026-12-20 the build *also* carries the background-location permissions (`isAndroidBackgroundLocationEnabled` + foreground service, with our notification icon), unused until Map v2. Must be switched off before a Play Store build unless Map v2 exists (section 7, "Ready-for-later build"). |
-| `expo-task-manager` | ~58.0.16 | Runs code when the app is closed (e.g. "a new location arrived"). Not used yet. | Installed early for Map v2's background sharing, so that feature doesn't need another build. Its `app.json` plugin only changes iOS. Native code. |
+| `expo-location` | ~58.0.24 | Asks for location permission and follows you while den. is open (`src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts`). | Foreground only in the code (section 7). Background location was in one earlier build (for Map v2) and is switched **off** again since the calendar build (2026-12-20): Map v2 was dropped (see section 7, "Background location (Map v2)"). |
+| `expo-task-manager` | ~58.0.16 | Runs code when the app is closed (e.g. "a new location arrived"). Not used yet. | Installed early for Map v2's background sharing (Map v2 dropped 2026-12-20). Kept: no permissions of its own, and background-task libraries build on it. Its `app.json` plugin only changes iOS. Native code. |
 | `expo-secure-store` | ~58.0.4 | Encrypted key → value storage on the phone (Android Keystore). Not used yet. | Installed early for "encrypted session storage" (before public release). Native code. |
+| `expo-calendar` | ~58.0.8 | Reads the phone's calendars and events, read only (`src/lib/calendar/device.ts`): `getCalendars(EntityTypes.EVENT)`, `listEvents(ids, from, to)`, `event.getAttendees()`. Its `app.json` plugin sets the permission question; `android.blockedPermissions` strips `WRITE_CALENDAR`, so den. *can't* change your calendar. | Calendar import, approach A (spec 2026-12-20): Android's calendar store already holds Google Calendar etc., so no extra sign-in or Google review. Native code: in the calendar build. SDK 58 moved to a new API: the old `getEventsAsync`-style names now throw unless imported from `expo-calendar/legacy`. |
 | `react-native-webview` | 14.0.1 | Shows a web page inside the app. Not used yet. | Installed early for the sign-in CAPTCHA (Cloudflare Turnstile runs in a web page). Native code; no `app.json` plugin needed. |
 | `expo-image-picker` | ~58.0.10 | Opens the camera or the photo picker for a profile photo, with Android's square crop screen (`src/lib/avatarPhoto.ts`). Its `app.json` plugin sets the camera question's text and blocks the microphone permission (we never record). | Expo's standard picker. On the web it opens a file picker. Native code: needs a new development build. |
 | `expo-camera` | ~58.0.15 | The live camera for the QR scanner (`src/app/scan.tsx`): `CameraView` with `barcodeScannerSettings={{ barcodeTypes: ['qr'] }}` + `onBarcodeScanned`, and `useCameraPermissions({ request: true })`. Its `app.json` plugin shares image-picker's camera text, and `recordAudioAndroid: false` keeps the microphone permission out. | Our own den.-styled screen on Google's ML Kit engine (Android), instead of Google's unstyled `launchScanner`. Native code: in the one new build (invite-links Task 6). |
@@ -669,6 +670,23 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
     (`useFocusEffect`). A failed reload keeps what's on screen.
   - The page: rows → `buildTomorrow` / `buildWeekGrid`; no non-removed rows → one "No calendar yet." card.
     Mock `schedules` / `getSchedule` / `Schedule` / `WeekRow` deleted; `WeekGrid` takes the `WeekGrid` type.
+- **Task 5 built: reading the phone + importing** (⏸ needs the new dev build to try on a phone).
+  - `device.ts` (phone) / `device.web.ts` (website: always "no", empty lists). `hasCalendarPermission()` never
+    shows a popup; `askCalendarPermission()` does. On Android both use React Native's `PermissionsAndroid` for
+    `READ_CALENDAR` alone (see the decision below).
+  - `phoneRead.ts` (pure, tested): raw events → `PhoneEvent`s. Builds the key, skips cancelled and zero-length
+    events, trims titles to 80, turns colours into `#RRGGBB`, and picks the dates (`importWindow`: this Monday
+    00:00 → 15 days on, built from calendar days so DST can't shift it).
+  - `sync.ts`: `importNow` = permission? → my sources + rows → read the phone → `planSync` → deletes, then
+    updates (10 at a time), then inserts (`upsert` with `ignoreDuplicates` = `ON CONFLICT DO NOTHING`, so two
+    imports racing can't fail on the unique key). Over 500 → keeps the soonest. Only one import runs at a time
+    (a second call shares the first one's answer). `maybeAutoImport` runs it at most every 10 min
+    (`den.calendarImportedAt` in `deviceCache`), from `<CalendarAutoImport />` in `_layout.tsx` on open and on
+    each return to the front. `resetCalendar` waits for a running import, deletes all my rows, imports again.
+  - Settings → developer → **Import calendar now** (dev builds, phones): asks permission, shares every phone
+    calendar as `titles` if none is shared yet, imports, shows "3 new, 0 changed, 0 gone." Task 6 replaces it.
+  - **Test:** `node scripts/test-calendar-device.mts` (23 checks; also run with `TZ=America/Toronto` and
+    `TZ=Europe/London`).
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -1953,6 +1971,36 @@ TypeScript + ESLint are the checks.
 
 ---
 
+**Calendar import: the event key** (`sourceKey`), decided 2026-12-20 (Task 5)
+- **Context:** an import finds "the same event" in the phone and in the database by its key, and that's what
+  keeps a rename or "remove" made in den. The plan said "event id + start time". But then moving an event to
+  another time would change its key, and the edit would be lost on every move.
+- **Choice:** a one-off event's key is its phone id (`42`): move it anywhere, same key. Every repeat of a
+  repeating event shares one id on Android, so repeats get `id@local-day#n` (`9@2027-01-13#0`): moving one
+  later that day keeps its key. Android's own per-repeat "instance id" is documented as able to change, so
+  it isn't used.
+- ⚠️ **Limitation:** a repeat moved to another *day* gets a new key, so its den. edit is lost. And the first
+  time you change a single repeat in Google Calendar, Android splits it into its own event with a new id, so
+  that change loses its den. edit too (later moves of it keep it).
+
+**Calendar permission: ask for read only**, decided 2026-12-20 (Task 5)
+- **Context:** `app.json` blocks `WRITE_CALENDAR` (den. promises it never changes your calendar). But
+  expo-calendar's `requestCalendarPermissions()` asks Android for read *and* write together, and answers
+  "denied" if either is refused, so it would say "denied" even after you tapped Allow (checked in its source).
+- **Choice:** on Android, ask with React Native's `PermissionsAndroid` for `READ_CALENDAR` only. expo-calendar's
+  reading functions only need read. iOS (later) uses expo's own request.
+
+**Calendar syncs only while den. is open**, decided 2026-12-20 (Task 5)
+- **Choice:** import on open and on each return to the front (at most every 10 min). No background task
+  (`expo-background-task` was offered for the build and declined): simpler, no battery or Play questions.
+- **Cost:** if you don't open den. for a while, roommates see your calendar as it was when you last did.
+
+**"Team" from guests**, decided 2026-12-20 (Task 5)
+- **Choice:** an event counts as having guests if its guest list has anyone besides the calendar's own account
+  (`ownerAccount`). A solo event usually lists nobody, or only you.
+- **Cost if wrong:** if a calendar app lists you under a different email, a solo event would show as Team.
+  Fix: also ignore the event's `organizerEmail`.
+
 ## 8. Decisions in progress (undecided)
 
 **How den. reaches real users**
@@ -1983,6 +2031,9 @@ TypeScript + ESLint are the checks.
 - **Options:** stay foreground-only, or share in the background + arrive/leave alerts.
 - **What mattered:** privacy, battery, Google Play's background-location declaration, needing push notifications.
 - **Choice:** undecided (roadmap "later").
+- **Decided 2026-12-20: dropped.** Google Play wants a declaration, a video and a review for background
+  location, which is too much hassle for den. `isAndroidBackgroundLocationEnabled` and
+  `isAndroidForegroundServiceEnabled` are `false` from the calendar build on; the Map shares only while den. is open.
 
 **Push notifications** (plan started 2026-12-09; A5 test code built 2026-12-09)
 - **Context:** roadmap "Push notifications (opt-in pings)", and Nudge depends on it. Settings shows the

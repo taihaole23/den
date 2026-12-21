@@ -1353,6 +1353,20 @@ schedules are gone from `src/data/mock.ts`.
   while Tomorrow already shows Monday.
 - **Try it in the browser:** `scripts/local/fake-session.js` gives the pretend roommate Jordan a few events.
 
+### Calendar schedules (part 5: reading your phone's calendar)
+den. can now read the calendar on your phone (whatever syncs into it, like Google Calendar) and copy the
+shared events into the database. It only ever **reads**: the app isn't even allowed to change your calendar.
+- **Where:** `src/lib/calendar/device.ts` talks to the phone, `phoneRead.ts` tidies what comes back, and
+  `sync.ts` does the import (using the to-do list from part 2).
+- **When:** each time den. opens or comes back to the front, at most every 10 minutes, and only if you
+  already allowed calendar access (it never pops up a question by itself).
+- **What:** only calendars you've switched on, from this Monday to two weeks ahead. All-day events are skipped.
+- **Recognising an event again:** a one-off event keeps its key wherever you move it. Repeating events (a
+  weekly lecture) are recognised by day, so moving one to a different day counts as a new event.
+- **On the website:** nothing to read, so importing only happens in the app on your phone.
+- **Try it (dev build only):** Settings → developer → **Import calendar now**.
+- **Test it:** `node scripts/test-calendar-device.mts` → every line says PASS.
+
 ---
 
 ## 13. The Map tab
