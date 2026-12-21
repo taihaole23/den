@@ -33,6 +33,13 @@ export const statusColors: Record<StatusKey, StatusColors> = {
   hang: { tagBg: '#FFE6E0', tagText: '#B8391F', dot: '#FF7A59' },
 };
 
+// ─── Calendar kind colours ──────────────────────────────────────────────────
+// Kinds of calendar event that need a colour no status already uses.
+// Team (group activities) is a calm blue: no status is blue, so it never reads as one.
+export const kindColors = {
+  team: { tagBg: '#E0EEFF', tagText: '#1F5FB8', dot: '#4A90F0' },
+} as const satisfies Record<string, StatusColors>;
+
 // ─── Profile colours ────────────────────────────────────────────────────────
 // Each person picks one during onboarding. Used for their avatar circle.
 export type AvatarColorKey = 'lavender' | 'mint' | 'pink' | 'grey' | 'peach' | 'butter' | 'sky';
@@ -151,5 +158,5 @@ export const motion = {
   pressScale: 0.96, // how much buttons shrink when pressed
 } as const;
 
-export const theme = { colors, statusColors, fonts, type, radius, space, touchTarget, shadow, motion };
+export const theme = { colors, statusColors, kindColors, fonts, type, radius, space, touchTarget, shadow, motion };
 export default theme;

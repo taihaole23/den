@@ -1303,6 +1303,18 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
   run `npm install --no-save playwright-core` and `node scripts/make-og-image.mjs`.
 - *Note:* invite links don't get the preview card yet, only the front page does.
 
+### Calendar schedules (part 1: the maths)
+The roommate page's **Tomorrow** list and **Free this week** grid are still fake. This first part is the
+recipe that will draw them from real calendar events once they're imported.
+- **Where:** `src/lib/calendar/schedule.ts` (the recipe) and `src/lib/calendar/types.ts` (the shapes).
+- **Tomorrow:** tomorrow's events in time order. A gap of an hour or more after an event (up to 11 pm)
+  becomes an "Open · Free" row. Nothing before 8 am counts as Open.
+- **The grid:** each day has three slots, morning (6–12), afternoon (12–5) and evening (5–11). A slot is
+  free unless a Busy or Team event touches it. "Free" events never block.
+- **Your edits win:** if you rename an event or mark it Free in den., that's what roommates see.
+- **Team:** a new blue tag for group things like practice or a club meeting (see Alex's fake page).
+- **Test it:** `node scripts/test-calendar-schedule.mts` → every line says PASS.
+
 ---
 
 ## 13. The Map tab

@@ -614,6 +614,29 @@ Design: `0025_quiet_and_poke.sql`, `supabase/functions/poke/`, `supabase/functio
 - **Tests:** `rls_check.sql` 445–471, `node supabase/tests/poke_check.mjs` (15), `send_pings_check.mjs`
   20–23 (`photoLink`). 0025 also run on PGlite with the old quiet scenarios: unchanged.
 
+### Calendar import (in progress, started 2026-12-20)
+Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fills their roommate page
+(the Tomorrow list and the Free-this-week grid) instead of fake data.
+- **Task 1 done: the schedule maths** (`src/lib/calendar/types.ts`, `schedule.ts`). Pure functions, no screen,
+  no database yet:
+  - `effective(row)`: what an event is after the user's edits. Override wins; a `null` title (calendar shared as
+    "Busy" only) shows as "Busy".
+  - `buildTomorrow(rows, now)`: tomorrow's events in time order (an event belongs to the day it **starts**), plus
+    "Open · Free" rows for gaps of 60 min or more, only between 8:00 and 23:00, and only **after** an event
+    (the list starts at the first event, as in the design). Times like the design: `1:00`, no am/pm.
+  - `buildWeekGrid(rows, now)`: Monday → Sunday, AM 6–12, PM 12–17, Eve 17–23. A slot is free unless a Busy or
+    Team event overlaps it; Free events never block. An event touching the edge (ends exactly 12:00) doesn't
+    count for the next slot.
+  - **Daylight saving:** day boundaries are made with `new Date(year, month, day, hour)` (local), never by adding
+    24 hours, because a DST day is 23 or 25 hours long. Checked by running the tests with
+    `TZ=America/Toronto` and `TZ=Europe/London`.
+- **Team kind:** a 4th tag next to Busy / Free / Plan for group activities (practice, club). Colour in
+  `theme.ts` → `kindColors.team`.
+- **Types moved:** `BlockKind` and `TimeBlock` now live in `src/lib/calendar/types.ts`; `src/data/mock.ts`
+  re-exports them until its fake schedules are deleted (Task 4). Alex's fake "Practice" is now Team so the tag
+  can be seen.
+- **Test:** `node scripts/test-calendar-schedule.mts` (24 checks).
+
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
    request waits 0.6 s and then fails like a phone with no signal. Switch it from Settings → developer
@@ -1814,6 +1837,27 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 
 **No Prettier.** **Why:** the files were never Prettier-formatted, and running it would rewrite everything.
 TypeScript + ESLint are the checks.
+
+### Calendar
+
+**Team tag colour: calm blue** (bg `#E0EEFF`, text `#1F5FB8`, dot `#4A90F0`), decided 2026-12-20
+- **Context:** calendar import adds a Team kind (group activities) next to Busy / Free / Plan.
+- **Why blue:** every pastel already means a status (green home, lavender sleeping, amber studying, pink
+  guests, grey out, coral hang). Blue is the one hue no status uses, so a Team tag never reads as a status.
+- **Revisit if:** a new status ever takes blue.
+
+**Open rows only after an event**, decided 2026-12-20 (while building Task 1)
+- **Context:** the plan says gaps of 60+ min between 8:00 and 23:00 become "Open", but its own test case
+  (events at 10:00 and 13:00) expects no Open row for 8:00–10:00.
+- **Choice:** Open rows fill gaps between events and after the last one, never before the first. Matches the
+  design mockup, which starts with the first event.
+- **Cost if wrong:** someone free all morning shows the morning as nothing rather than "Open". One line to change
+  in `buildTomorrow`.
+
+**An event counts for the day it starts**, decided 2026-12-20
+- **Context:** Tomorrow lists one day; an event from 23:00 today to 1:00 tomorrow is on both.
+- **Choice:** it's in today's list, not tomorrow's. The week grid still uses real overlap, so it blocks the
+  right slots either way.
 
 ---
 
