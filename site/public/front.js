@@ -246,6 +246,15 @@ addEventListener('resize', onScroll, { passive: true });
 parallax();
 updatePokes();
 
+// ─── Download for Android (not out yet) ──────────────────────────────────────
+// Tapping it shows the "almost ready" note under the buttons. When the real app file exists,
+// the button becomes a link to it and this goes.
+for (const btn of document.querySelectorAll('.android')) {
+  btn.addEventListener('click', () => {
+    document.getElementById(btn.getAttribute('aria-describedby'))?.classList.add('show');
+  });
+}
+
 // ─── The shared list: tap to tick off ────────────────────────────────────────
 for (const item of document.querySelectorAll('#listPanel .item')) {
   item.addEventListener('click', () => {

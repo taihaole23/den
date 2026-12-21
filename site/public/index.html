@@ -48,8 +48,15 @@
       transition: background-color .3s var(--ease);
     }
     .lede { font-size: 21px; color: var(--muted); font-weight: 500; max-width: 40ch; margin: 28px auto 0; line-height: 1.45; text-wrap: balance; }
-    .ctas { display: flex; flex-direction: column; gap: 14px; align-items: center; margin-top: 34px; }
-    .soon { font-size: 14px; color: var(--muted); font-weight: 600; }
+    /* Two buttons side by side; they stack when the window is too narrow for both. */
+    .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 34px; }
+    .soon { flex-basis: 100%; font-size: 14px; color: var(--muted); font-weight: 600; margin-top: 2px; }
+    /* The Android download isn't out yet: with the script running, the note stays hidden until
+       someone taps the button (space is kept, so nothing jumps). Without it, the note just shows. */
+    .js .soon { opacity: 0; transform: translateY(-4px); transition: opacity .25s var(--ease), transform .25s var(--ease); }
+    .js .soon.show { opacity: 1; transform: none; }
+    /* Stacked on phones: same width, so they read as a pair. */
+    @media (max-width: 600px) { .ctas .pill.big { width: 100%; max-width: 340px; } }
 
     /* The live suite */
     .stagewrap { position: relative; max-width: 980px; margin: 72px auto 0; padding-bottom: 110px; }
@@ -221,7 +228,11 @@
     <p class="lede">One glance tells you who's home, who's asleep and who's down to hang. Made for dorm roommates.</p>
     <div class="ctas">
       <a class="pill black big" href="/app">Open den. in your browser</a>
-      <span class="soon">Android app coming soon</span>
+      <button class="pill white big android" type="button" aria-describedby="soon1">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.6 10.4 5.9 7.5M16.4 10.4l1.7-2.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M2.8 18.5a9.2 9.2 0 0 1 18.4 0z" fill="currentColor"/><circle cx="8.3" cy="14.6" r="1.15" fill="#fff"/><circle cx="15.7" cy="14.6" r="1.15" fill="#fff"/></svg>
+        Download for Android
+      </button>
+      <p class="soon" id="soon1" aria-live="polite">The Android app is almost ready. Use den. in your browser for now.</p>
     </div>
 
     <div class="stagewrap">
@@ -317,7 +328,11 @@
     <p class="lede">Start a suite, send your roommates the code, and you're set.</p>
     <div class="ctas">
       <a class="pill black big" href="/app">Open den. in your browser</a>
-      <span class="soon">Android app coming soon</span>
+      <button class="pill white big android" type="button" aria-describedby="soon2">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.6 10.4 5.9 7.5M16.4 10.4l1.7-2.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M2.8 18.5a9.2 9.2 0 0 1 18.4 0z" fill="currentColor"/><circle cx="8.3" cy="14.6" r="1.15" fill="#fff"/><circle cx="15.7" cy="14.6" r="1.15" fill="#fff"/></svg>
+        Download for Android
+      </button>
+      <p class="soon" id="soon2" aria-live="polite">The Android app is almost ready. Use den. in your browser for now.</p>
     </div>
   </section>
 </main>
@@ -327,6 +342,8 @@
   <a href="/privacy">Privacy</a>
   <a href="/delete-account">Delete your account</a>
   <a href="mailto:support@ericzhong.ca">Contact</a>
+  <!-- Google's brand rules: the robot is CC BY 3.0 and needs this credit; "Android" needs the trademark line. -->
+  <p class="credit">The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. Android is a trademark of Google LLC.</p>
 </div></footer>
 
 </body>

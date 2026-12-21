@@ -83,6 +83,10 @@ button, a { font: inherit; color: inherit; border: 0; background: none; cursor: 
 .pill.black { background: var(--ink); color: #fff; }
 .pill.black:hover { box-shadow: 0 10px 24px rgba(17, 17, 20, .16); }
 .pill.big { min-height: 60px; padding: 0 32px; font-size: 18px; }
+/* White = the second choice next to a black one (e.g. Download for Android). */
+.pill.white { background: var(--card); color: var(--ink); box-shadow: var(--soft); }
+.pill.white:hover { box-shadow: 0 2px 6px rgba(17, 17, 20, .05), 0 10px 24px rgba(17, 17, 20, .09); }
+.pill svg { flex: none; }
 
 footer.site { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--muted); font-size: 14px; font-weight: 600; }
 footer.site .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
@@ -154,3 +158,6 @@ footer.site a:hover { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Small print at the very bottom (e.g. the Android robot credit). */
+footer.site .credit { flex-basis: 100%; font-size: 12px; font-weight: 500; line-height: 1.5; margin-top: 4px; text-wrap: balance; }

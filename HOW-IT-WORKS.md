@@ -1246,6 +1246,11 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
   **shared list** · the **map** ("Around, only if you say so.") · three **pokes**, one of them silent ·
   "get your suite in sync." with another Open den. button · the footer (Privacy, Delete your account,
   Contact).
+- **Download for Android** sits beside both big Open den. buttons (white, so the black one stays the
+  main choice, with a black Android robot head). Google asks for a credit line wherever the robot appears,
+  so the footer ends with one in small print. The app file isn't out yet, so tapping it just fades in "The Android app is almost ready.
+  Use den. in your browser for now." (if scripts are blocked, that line simply always shows). When the
+  real file exists, the button becomes a link to it.
 - **Every Open den. button goes to `/app`**, the real web app. The names are made up (Jordan, Sam,
   Priya, Alex, Maya); the sentences are the app's real ones ("Jordan's asleep. Tiptoe mode.", "Boop.").
 - **Where the files are** (all in `site/public/`): `index.html` (the page and its own styles),

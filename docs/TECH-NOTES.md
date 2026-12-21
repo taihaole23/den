@@ -1336,6 +1336,29 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   parallax, poke buzz/swipe/reset, touch swipe at 390 px, reduced motion, nav landings with Lenis on and off, no console
   errors, no requests leaving the site.
 
+**Download for Android button (placeholder)** (2026-12-20)
+- **What:** a white "Download for Android" pill next to both "Open den. in your browser" buttons. It's a `<button>`,
+  not a link, until a real app file exists; a tap fades in an "almost ready" note (`front.js`, the `.android` loop).
+- **Why a placeholder now:** the owner wants den. public soon. Google Play's rule for new personal developer accounts
+  (a closed test with 12+ testers opted in for 14 days in a row before going public) makes the Play listing weeks
+  away. The button sets up the page for whichever comes first: a direct APK download or the Play Store link.
+- **Options discussed** (2026-12-20): organization account (skips the 12-tester rule, but needs a registered company
+  + D-U-N-S number; not worth it), tester-swap groups (free, the usual solo-dev route), direct APK from the website
+  (public now, but "unknown source" warning and manual native updates; JS updates still arrive through EAS Update),
+  someone else's pre-Nov-2023 account (rejected: the app would legally be theirs). Closed tests have no maximum
+  length; 14 days is the minimum. Sources were third-party guides, not Google's own help pages ⚠️ re-check there.
+- **If the APK route is picked:** the file is too big for the website itself (Workers static assets cap files at
+  25 MiB ⚠️ check the current limit) and the GitHub repo is private, so it needs a host (e.g. Cloudflare R2, or a
+  separate public "releases" repo). Before any public build: background location off, `EXPO_PUBLIC_` vars in EAS,
+  and Google's app-signing fingerprint in `assetlinks.json` once on Play (or upload our own key to Play so APK
+  installs can update from the Play Store later: a hard-to-undo choice, decide before the first Play upload).
+- **No-JS:** the note shows all the time (`.js .soon` hides it only when the script runs).
+- **Android robot icon** (2026-12-20, owner's request, replaced a download arrow): drawn as a small inline SVG,
+  black like the button text, not Android green (on this page colour means a status). Google's brand guidelines:
+  the robot is CC BY 3.0, so it may be used and modified **with their credit line**, and "Android" needs a
+  "trademark of Google LLC" line: both are in the footer (`.credit`). *Why not skip the credit:* it's the licence's
+  one condition, and it costs one line of small print.
+
 **Privacy and delete-account pages** (2026-12-20, front-page plan Task 3)
 - **Plain `.html` files at clean addresses** ★: Workers static assets' default `html_handling` ("auto-trailing-slash")
   serves `privacy.html` at `/privacy` with a 200, and 307s `/privacy.html` and `/privacy/` to it. Checked with

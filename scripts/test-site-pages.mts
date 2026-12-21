@@ -64,7 +64,8 @@ function checkPage(name: string) {
 // ─── Front page ───
 const front = checkPage('index.html');
 check('front: at least 2 "Open den." links to /app', count(front, /href="\/app"/g) >= 2, true);
-check('front: says "Android app coming soon"', front.includes('Android app coming soon'), true);
+check('front: 2 "Download for Android" buttons', count(front, /Download for Android/g), 2);
+check('front: each Android button has its own note', ['soon1', 'soon2'].every((id) => front.includes(`aria-describedby="${id}"`) && front.includes(`id="${id}"`)), true);
 check('front: no draft notes left', /draft/i.test(front), false);
 check('front: board has 4 roommate rows in the HTML', count(front, /class="mate s-/g), 4);
 check('front: rows are m0..m3', ['m0', 'm1', 'm2', 'm3'].every((id) => front.includes(`id="${id}"`)), true);
