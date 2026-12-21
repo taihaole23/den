@@ -1313,6 +1313,29 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   big status sentence came out small and grey. Fixed by scoping the paragraph style to `.copy p`. Likewise `padding: 72px 0 0`
   on an element that also has `.wrap` wiped the side padding on phones: set only `padding-top`.
 
+**Front page: motion and interaction** (2026-12-20, front-page plan Task 2)
+- **One plain script, `site/public/front.js`** (an ES module, no build step), loaded after Lenis with `defer`. It only
+  changes rows already in the HTML; the first thing it does is add `js` to `<html>`, which is what lets the CSS hide pokes
+  until they "arrive". Script blocked → no `js` class → everything simply shows.
+- **Lenis for mouse/trackpad only** ★: checked in the vendored 1.3.32 file that `syncTouch` defaults to `false`, so touch
+  scrolling stays native. *Why:* smoothing finger scrolls fights the phone's own momentum and feels laggy. Off entirely
+  with reduced motion.
+- **Gotcha: Lenis 1.3 reads `scroll-margin-top` itself.** Passing `offset: -navHeight` to `lenis.scrollTo` as the plan
+  said landed sections a whole bar too low (152 px instead of 76). Fix: no offset; the CSS `scroll-margin-top` on sections
+  is the single source of the gap, for both the browser's own jump and Lenis.
+- **Board timer pauses in hidden tabs** ★: a `setTimeout` chain, cleared on `visibilitychange` → hidden and restarted on
+  visible. *Why:* browsers slow timers in background tabs and can fire several at once on return, which would play a
+  burst of changes. Restarting means one change 2.6 s after you're back.
+- **Why the board is in the HTML, not drawn by JS:** see Task 1 above (readable without the script, previews see it, no
+  empty flash). The script swaps classes and text on the four existing rows.
+- **Pokes swipe with Pointer Events + `touch-action: pan-y`:** the browser keeps vertical finger moves as page scrolls
+  and only hands sideways drags to our code, so a poke never traps the page. Mouse drags work the same way.
+- **Floating cards never touch the window edge:** at about 900–1060 px wide the "Oat milk" card stuck 10 px past the
+  right edge (sideways scroll). Their offsets are now `max(-50px, 16px - free space beside the board)` in CSS.
+- **Tested in a real browser** (Edge via playwright-core, script kept out of the repo): board timing, hidden tab, chips,
+  parallax, poke buzz/swipe/reset, touch swipe at 390 px, reduced motion, nav landings with Lenis on and off, no console
+  errors, no requests leaving the site.
+
 **Peek shows first names only, and locks like a join** (2026-12-19, while building Task 2)
 - **Context:** the plan said "first name, colour, emoji". Profiles store one `name` field, which some people
   might fill with a full name.

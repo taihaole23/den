@@ -1252,8 +1252,25 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
   `site.css` (colours, fonts, top bar, buttons and footer, shared with the privacy pages coming next),
   `fonts/` (Figtree), `vendor/` (Lenis, the smooth-scroll helper the motion step uses).
 - **Everything is written straight into the HTML**, so the page reads fine even if its script never
-  loads. The moving parts (board changing by itself, status buttons, swipeable pokes) come in the next
-  step.
+  loads. The script, `site/public/front.js`, only changes what's already there.
+- **What moves** (all in `front.js`):
+  - **The board** lives its evening: every 2.6 s one roommate's status changes (tag colour fades, the tag
+    bounces, the line under "who's home." fades to the new one). The order is the `SCRIPT` list. The
+    headline's full stop takes the latest colour (grey "out" is skipped, like the logo). The timer stops
+    while the tab is hidden, so coming back doesn't play a burst of changes.
+  - **Status buttons:** click one and the big sentence changes with its colour. Click only: scrolling
+    past does nothing.
+  - **Smooth scrolling (Lenis)** with a mouse or trackpad. Phones keep their normal scrolling.
+  - **The two floating cards** drift at their own speeds as you scroll (parallax, desktop only).
+  - **Pokes** drop in one by one as you scroll down; the two loud ones buzz, the silent one doesn't.
+    Drag one sideways (more than 110 px) to clear it; scroll back above and down again and they're back.
+    An up-and-down finger swipe on a poke still scrolls the page.
+  - **List items** tick off when you tap them.
+- **Reduce motion** (a setting in Windows, Android, macOS...) turns all of that off: the board stays
+  still, pokes just show, no smooth scrolling. Status buttons and list ticks still work, instantly.
+- **Tweaking it:** in `front.js`, `BOARD_STEP_MS` (board speed, 2600 = 2.6 s), `lerp: 0.09` (smooth
+  scroll weight: smaller = floatier), `FLOAT_SPEEDS` (parallax), `SWIPE_AWAY_PX` (how far to drag a poke).
+  Animation lengths (bounce, buzz, fades) are in the `<style>` in `index.html`.
 - **Nothing is loaded from other websites**, not even the font: visitors' browsers only ever talk to
   den.ericzhong.ca. `node scripts/test-site-pages.mts` checks this, plus links, preview tags and the
   pieces the script will need.

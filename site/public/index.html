@@ -23,11 +23,19 @@
 
   <link rel="preload" href="/fonts/Figtree_800ExtraBold.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/site.css">
+  <link rel="stylesheet" href="/vendor/lenis.css">
+  <!-- Both run after the page is read (defer / module), in this order: Lenis first, then our script. -->
+  <script src="/vendor/lenis.min.js" defer></script>
+  <script type="module" src="/front.js"></script>
 
   <style>
     /* ─── Front page only. Shared bits (colours, nav, buttons, footer) are in /site.css. ─── */
 
     section[id] { scroll-margin-top: var(--nav-h); }
+    /* Nav links glide when Lenis isn't running (e.g. phones). Lenis does its own scrolling. */
+    @media (prefers-reduced-motion: no-preference) {
+      html:not(.lenis) { scroll-behavior: smooth; }
+    }
 
     /* Hero */
     .hero { text-align: center; padding-top: 72px; }
@@ -65,6 +73,9 @@
       font-weight: 700; font-size: 14px; background: var(--sb); color: var(--sf);
       transition: background-color .3s var(--ease), color .3s var(--ease);
     }
+    /* A tag gives a small bounce when its status changes. */
+    .tag.bump { animation: bump .3s var(--ease); }
+    @keyframes bump { 40% { transform: scale(1.12); } }
 
     /* Cards floating around the board (desktop only) */
     .float {
@@ -73,8 +84,10 @@
       font-weight: 600; font-size: 15px; will-change: transform;
     }
     .float small { display: block; color: var(--muted); font-weight: 500; font-size: 13px; }
-    .f1 { left: -60px; bottom: 40px; }
-    .f2 { right: -50px; top: -36px; }
+    /* They hang off the board's edges, but never closer than 16px to the window's edge
+       (the space beside the board is the page padding, 40px, or more on wide screens). */
+    .f1 { left: max(-60px, calc(16px - max(40px, (100vw - 980px) / 2))); bottom: 40px; }
+    .f2 { right: max(-50px, calc(16px - max(40px, (100vw - 980px) / 2))); top: -36px; }
     .tick { width: 24px; height: 24px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; flex: none; }
     .face { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; background: var(--sb); flex: none; }
 
@@ -93,6 +106,8 @@
       min-height: 2.1em; display: flex; align-items: center; justify-content: center;
       margin-top: 20px; color: var(--sf); transition: color .3s var(--ease); text-wrap: balance;
     }
+    .sentence.swap { animation: swap .32s var(--ease); }
+    @keyframes swap { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
     .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 36px; }
     .chip {
       display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 22px; border-radius: 99px;
@@ -142,12 +157,26 @@
       transition: opacity .3s var(--ease), transform .3s var(--ease);
     }
     .js .bubble.in { opacity: 1; transform: none; pointer-events: auto; }
+    .js .bubble.in.buzz { animation: buzz .42s .25s linear; }
+    .js .bubble.dragging { transition: none; cursor: grabbing; }
+    .js .bubble.gone { opacity: 0; pointer-events: none; }
+    @keyframes buzz {
+      0%, 100% { transform: none; }
+      15% { transform: translateX(-4px) rotate(-.6deg); }
+      30% { transform: translateX(4px) rotate(.6deg); }
+      45% { transform: translateX(-3px); }
+      60% { transform: translateX(3px); }
+      75% { transform: translateX(-1px); }
+    }
     .bubble .txt { flex: 1; min-width: 0; }
     .bubble .app { font-size: 13px; font-weight: 700; color: var(--muted); display: flex; justify-content: space-between; }
     .bubble small { display: block; color: var(--muted); font-weight: 500; font-size: 15px; margin-top: 1px; }
     .bubble .av { width: 48px; height: 48px; font-size: 19px; }
     .bubble.quiet { box-shadow: none; background: #F7F7F9; }
     .swipe-hint { text-align: center; color: var(--muted); font-size: 14px; font-weight: 600; margin-top: 6px; opacity: 0; transition: opacity .3s; }
+    .swipe-hint.on { opacity: 1; }
+    /* No script: nothing to swipe, so no hint. */
+    html:not(.js) .swipe-hint { display: none; }
 
     /* Closing */
     .closing { text-align: center; padding-top: 140px; padding-bottom: 120px; }
