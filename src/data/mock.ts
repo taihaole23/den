@@ -4,13 +4,9 @@
 // page and the Invite sheet use useSuite().members since Step 7), and the shopping list (Step 9).
 // Still fake here:
 //   - `me`: the starting status for src/state/MyStatus.tsx (real in Step 8)
-//   - `schedules`: the roommate page's schedule + week grid (later)
+// (The pretend schedules are gone: roommate pages read real calendar rows since 2026-12-20.)
 
-import type { TimeBlock } from '../lib/calendar/types';
 import type { AvatarColorKey, StatusKey } from '../theme';
-
-// Calendar types live in src/lib/calendar/types.ts now; re-exported for old imports.
-export type { BlockKind, TimeBlock } from '../lib/calendar/types';
 
 export type Person = {
   id: string; // every real database row has a unique id
@@ -40,77 +36,3 @@ export const me: Person = {
   status: 'studying',
   note: 'until 11:00 pm',
 };
-
-// ─── Schedules ──────────────────────────────────────────────────────────────
-// Kept apart from Person on purpose: with a real backend this would be its own
-// table, loaded only when you open someone's page.
-
-// Monday → Sunday, true = free. One row per part of the day.
-export type WeekRow = [boolean, boolean, boolean, boolean, boolean, boolean, boolean];
-
-export type Schedule = {
-  tomorrow: TimeBlock[];
-  week: { am: WeekRow; pm: WeekRow; eve: WeekRow };
-};
-
-// Shorthand so the grids below are easy to read: 1 = free, 0 = busy.
-const row = (...days: (0 | 1)[]) => days.map(Boolean) as WeekRow;
-
-export const schedules: Record<string, Schedule> = {
-  jordan: {
-    tomorrow: [
-      { time: '10:00', title: 'Class', kind: 'busy' },
-      { time: '11:30', title: 'Open', kind: 'free' },
-      { time: '1:00', title: 'Study block', kind: 'busy' },
-      { time: '4:00', title: 'Open', kind: 'free' },
-      { time: '7:00', title: 'Dinner night', kind: 'plan' },
-    ],
-    week: {
-      am: row(0, 1, 0, 1, 0, 1, 1),
-      pm: row(1, 0, 0, 1, 1, 1, 0),
-      eve: row(1, 1, 0, 0, 1, 1, 1),
-    },
-  },
-  sam: {
-    tomorrow: [
-      { time: '9:00', title: 'Lab', kind: 'busy' },
-      { time: '12:00', title: 'Open', kind: 'free' },
-      { time: '2:30', title: 'Shift at the café', kind: 'busy' },
-      { time: '7:00', title: 'Dinner night', kind: 'plan' },
-    ],
-    week: {
-      am: row(0, 0, 0, 0, 0, 1, 1),
-      pm: row(1, 1, 0, 1, 0, 1, 1),
-      eve: row(1, 0, 1, 1, 0, 1, 0),
-    },
-  },
-  priya: {
-    tomorrow: [
-      { time: '8:30', title: 'Gym', kind: 'busy' },
-      { time: '10:00', title: 'Open', kind: 'free' },
-      { time: '1:00', title: 'Lecture', kind: 'busy' },
-      { time: '3:30', title: 'Group project', kind: 'busy' },
-      { time: '6:00', title: 'Open', kind: 'free' },
-    ],
-    week: {
-      am: row(1, 0, 1, 0, 1, 0, 1),
-      pm: row(0, 0, 1, 0, 0, 1, 1),
-      eve: row(1, 1, 1, 0, 1, 0, 0),
-    },
-  },
-  alex: {
-    tomorrow: [
-      { time: '11:00', title: 'Open', kind: 'free' },
-      { time: '1:30', title: 'Practice', kind: 'team' },
-      { time: '5:00', title: 'Open', kind: 'free' },
-      { time: '9:00', title: 'Movie night', kind: 'plan' },
-    ],
-    week: {
-      am: row(1, 1, 1, 1, 1, 0, 0),
-      pm: row(0, 1, 0, 1, 0, 0, 1),
-      eve: row(0, 0, 1, 0, 1, 1, 1),
-    },
-  },
-};
-
-export const getSchedule = (id: string): Schedule | undefined => schedules[id];

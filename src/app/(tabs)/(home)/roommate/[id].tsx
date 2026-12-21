@@ -1,8 +1,8 @@
 // Roommate detail: who they are, what they're up to, and when they're free.
 // Opens when you tap a roommate on Home, e.g. /roommate/<their account id>.
-// The person and their status are real (useSuite().members). The schedule and week grid
-// are still fake and only exist for the old pretend roommates, so for now real people
-// show no schedule (they get their own table later).
+// The person and their status are real (useSuite().members). So are Tomorrow and the week
+// grid: their calendar rows (src/lib/calendar/events.ts), turned into rows and slots by
+// src/lib/calendar/schedule.ts. No rows = one "No calendar yet." card instead.
 //
 // The suite's owner also sees "Hold to remove" at the bottom (never on their own page): the
 // same hold-and-shake row as Leave suite (HoldToConfirmRow). Once the database says yes
@@ -53,15 +53,17 @@ import { useIslandClearance } from '../../../../components/IslandTabBar';
 import { HoldToConfirmRow } from '../../../../components/HoldToConfirmRow';
 import { PlaceholderScreen } from '../../../../components/PlaceholderScreen';
 import { PressableScale } from '../../../../components/PressableScale';
+import { SuiteNoteCard } from '../../../../components/home/SuiteNoteCard';
 import { TomorrowCard } from '../../../../components/roommate/TomorrowCard';
 import { WeekGrid } from '../../../../components/roommate/WeekGrid';
 import { statusLabels } from '../../../../components/statusIcons';
 import { Toast, useToast } from '../../../../components/Toast';
-import { getSchedule } from '../../../../data/mock';
-import type { Schedule } from '../../../../data/mock';
+import { useRoommateEvents } from '../../../../lib/calendar/events';
+import { buildTomorrow, buildWeekGrid } from '../../../../lib/calendar/schedule';
+import type { TimeBlock, WeekGrid as WeekGridData } from '../../../../lib/calendar/types';
 import type { Member } from '../../../../lib/members';
 import { pokeRoommate } from '../../../../lib/poke';
-import { planSoonToast, pokeCopy } from '../../../../lib/roommateCopy';
+import { noCalendarCopy, planSoonToast, pokeCopy } from '../../../../lib/roommateCopy';
 import { describeStatus } from '../../../../lib/statusCopy';
 import { removeCopy } from '../../../../lib/suiteCopy';
 import type { StatusView } from '../../../../lib/statusCopy';
@@ -99,6 +101,7 @@ export default function RoommateScreen() {
   const { members, membersFailed, removeMember } = useSuite();
   const { userId } = useSession();
   const now = useNow();
+  const events = useRoommateEvents(params.id);
   // Just removed them? They're gone from `members` straight away, but this page still has
   // to fly back to Home, so it keeps showing them until it closes.
   const [removed, setRemoved] = useState<Member | null>(null);
@@ -134,7 +137,8 @@ export default function RoommateScreen() {
     <RoommateDetail
       person={person}
       view={describeStatus(person.status, now)}
-      schedule={getSchedule(person.id)}
+      schedule={toSchedule(events, now)}
+      isMe={person.id === userId}
       from={parseFrom(params)}
       onBack={goBack}
       canPoke={person.id !== userId}
@@ -143,17 +147,28 @@ export default function RoommateScreen() {
   );
 }
 
+// What the page draws under the buttons: null = still loading (nothing yet),
+// 'none' = no calendar rows at all, otherwise Tomorrow + the week grid.
+type Schedule = null | 'none' | { tomorrow: TimeBlock[]; week: WeekGridData };
+
+function toSchedule(rows: ReturnType<typeof useRoommateEvents>, now: Date): Schedule {
+  if (rows === null) return null;
+  if (!rows.some((r) => !r.removed)) return 'none';
+  return { tomorrow: buildTomorrow(rows, now), week: buildWeekGrid(rows, now) };
+}
+
 type DetailProps = {
   person: Pick<Member, 'id' | 'name' | 'color'>;
   view: StatusView; // what their status means right now
-  schedule: Schedule | undefined;
+  schedule: Schedule;
+  isMe: boolean; // my own page (the empty card points me to Settings)
   from: Point | null; // where the row's avatar was, for the flight
   onBack: () => void;
   canPoke: boolean; // not on your own page
   onRemove?: () => Promise<string | void>; // owner only; a string back = it failed
 };
 
-function RoommateDetail({ person, view, schedule, from, onBack, canPoke, onRemove }: DetailProps) {
+function RoommateDetail({ person, view, schedule, isMe, from, onBack, canPoke, onRemove }: DetailProps) {
   const insets = useSafeAreaInsets();
   const islandClearance = useIslandClearance();
   const toast = useToast();
@@ -429,7 +444,17 @@ function RoommateDetail({ person, view, schedule, from, onBack, canPoke, onRemov
           </View>
         </Animated.View>
 
-        {schedule && (
+        {schedule === 'none' && (
+          <Animated.View entering={enter(160)}>
+            {/* Same card as Home's "just you so far.", so empty states look alike. */}
+            <SuiteNoteCard
+              title={noCalendarCopy.title}
+              line={isMe ? noCalendarCopy.mine : noCalendarCopy.theirs(person.name)}
+            />
+          </Animated.View>
+        )}
+
+        {schedule && schedule !== 'none' && (
           <>
             <Animated.Text entering={enter(160)} style={styles.sectionTitle}>
               Tomorrow
@@ -444,7 +469,7 @@ function RoommateDetail({ person, view, schedule, from, onBack, canPoke, onRemov
         )}
 
         {onRemove && (
-          <Animated.View entering={enter(schedule ? GRID_START : 180)} style={styles.removeRow}>
+          <Animated.View entering={enter(schedule && schedule !== 'none' ? GRID_START : 180)} style={styles.removeRow}>
             <HoldToConfirmRow
               icon={UserMinus}
               title={removeCopy.title}

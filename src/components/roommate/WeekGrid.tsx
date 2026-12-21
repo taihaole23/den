@@ -11,7 +11,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeIn, ZoomIn } from 'react-native-reanimated';
 
-import type { Schedule } from '../../data/mock';
+import type { WeekGrid as WeekGridData } from '../../lib/calendar/types';
 import { colors, fonts, motion, radius, shadow, space, statusColors } from '../../theme';
 
 const CELL_STAGGER = 25; // ms between each step of the wave
@@ -32,7 +32,7 @@ const popIn = (delay: number) =>
 const fadeIn = (delay: number) => FadeIn.duration(motion.normal).delay(delay);
 
 type Props = {
-  week: Schedule['week'];
+  week: WeekGridData;
   delay?: number; // when the first cell starts, in ms
 };
 

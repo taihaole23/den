@@ -660,6 +660,15 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
   - **Cap:** trigger `calendar_events_limit_size` refuses event 501 (`calendar_full`), same shape as the shopping
     list cap: it locks your profile row first so two imports at once can't both slip in as number 500.
   - **Tests:** `rls_check.sql` 485–525 (41). Run on PGlite first: 37 FAIL without 0027, all PASS with it.
+- **Task 4 done: real schedules on the roommate page** (`src/lib/calendar/events.ts`).
+  - `loadEvents(userId)` → that person's rows in time order, or `null` if it couldn't load. No suite filter: RLS
+    already limits it to suitemates and hides their removed rows; my own call returns removed rows too.
+  - `editEvent(id, patch)` / `removeEvent(id)` → write only `title_override`, `kind_override`, `removed`
+    (the columns imports never touch). They ask for the changed row back, so "0 rows" counts as a failure.
+  - `useRoommateEvents(userId)` → `null` while loading, then rows; reloads on screen focus
+    (`useFocusEffect`). A failed reload keeps what's on screen.
+  - The page: rows → `buildTomorrow` / `buildWeekGrid`; no non-removed rows → one "No calendar yet." card.
+    Mock `schedules` / `getSchedule` / `Schedule` / `WeekRow` deleted; `WeekGrid` takes the `WeekGrid` type.
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -1918,6 +1927,20 @@ TypeScript + ESLint are the checks.
   still works on its own.
 - **Cost if wrong:** a person who leaves den.'s suites for good keeps rows nobody can see until they delete the
   account (which deletes them).
+
+**`loadEvents` returns `null` on failure, not an empty list**, decided 2026-12-20 (Task 4)
+- **Context:** the plan's signature was `Promise<CalendarEventRow[]>`.
+- **Why:** an empty list means "no calendar", which draws the "No calendar yet." card. A dropped connection would
+  wrongly tell you your roommate has no calendar. `null` lets the page show nothing instead.
+
+**"No calendar yet." on your own page is text, not a link (until Task 6)**, decided 2026-12-20 (Task 4)
+- **Why:** Settings → Calendar doesn't exist until Task 6; a link now would open a dead page. Task 6 adds the
+  shortcut.
+
+**Browser check uses the fake session, not dashboard rows**, decided 2026-12-20 (Task 4)
+- **Context:** the plan said the user would insert two test rows in the dashboard.
+- **Why:** `scripts/local/fake-session.js` already answers every database call inside the browser, so it got
+  pretend calendar rows instead. Same check, nothing written to the real database.
 
 **Phone ids capped at 200 characters**, decided 2026-12-20 (Task 3)
 - **Why:** `calendar_key` / `source_key` come from the phone and are never shown, but without a limit a tampered

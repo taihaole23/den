@@ -13,3 +13,11 @@ export const pokeCopy = {
 
 // Plans don't exist yet, so this button just says so, nicely.
 export const planSoonToast = 'plans are coming soon. hold that thought';
+
+// Someone with no calendar rows (never connected one, or nothing shared this week).
+// On my own page the line points me to where I'd connect one (Settings → Calendar).
+export const noCalendarCopy = {
+  title: 'No calendar yet.',
+  theirs: (name: string) => `When ${name} connects one, their week shows up here.`,
+  mine: 'Connect yours in Settings → Calendar and your week shows up here.',
+};

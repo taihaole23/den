@@ -90,7 +90,7 @@ den/
     ├── app/             ← SCREENS. Every file here is a page you can visit.
     ├── components/      ← REUSABLE PIECES used by screens (buttons, rows, cards)
     ├── state/           ← SHARED MEMORY that many screens read (my status, the list, the suite)
-    ├── data/mock.ts     ← FAKE DATA still left (my starting status, schedules)
+    ├── data/mock.ts     ← FAKE DATA still left (my starting status)
     ├── data/mockMap.ts  ← the Map's shapes + where the map starts if there's nothing to show (nothing fake left)
     ├── lib/             ← HELPERS (fun copy text, small utilities, the Supabase connection)
     └── theme.ts         ← ALL colours, fonts, sizes, radii, animation timings
@@ -100,7 +100,7 @@ A simple rule of thumb:
 - **"I want to change what a screen shows"** → `src/app/`
 - **"I want to change how a button/row/card looks everywhere"** → `src/components/`
 - **"I want to change a colour or font size"** → `src/theme.ts`
-- **"I want to change the fake schedules"** → `src/data/mock.ts` (roommates and the list are real now)
+- **"I want to change what the roommate page says with no calendar"** → `src/lib/roommateCopy.ts`
 - **"I want to change the jokey text"** → `src/lib/` (e.g. `statusCopy.ts`)
 
 ---
@@ -507,8 +507,8 @@ restart Expo with `npx expo start -c`.
   `useNow()` (`src/lib/useNow.ts`) re-draws Home once a minute, so statuses run out without a refresh.
 - **Nobody else yet?** A "just you so far." card with an Invite button. **Offline with nothing saved?**
   "can't reach den. right now. Pull down to try again." All these words are in `homeCopy` (`suiteCopy.ts`).
-- The roommate page and the Invite sheet use the same real list. Schedules are still fake, so real
-  people's pages don't show one yet.
+- The roommate page and the Invite sheet use the same real list. Schedules on the roommate page come from
+  real calendar rows (see "Calendar schedules (part 4)").
 
 **Leaving a suite (Step 7b).** Settings → your suite → "Hold to leave".
 - **Press and hold for 3 seconds** (`src/components/HoldToConfirmRow.tsx`). While you hold, the warning
@@ -1340,6 +1340,18 @@ them yet; the phone import (part 5) will.
   (deleting works any time). Leaving a suite hides your events from your old suitemates. Deleting your account
   deletes all of it.
 - **Test it:** run `0027`, then `rls_check.sql` (485–525 PASS).
+
+### Calendar schedules (part 4: the roommate page reads them)
+The roommate page's **Tomorrow** list and **Free this week** grid now come from the database. The fake
+schedules are gone from `src/data/mock.ts`.
+- **Where:** `src/lib/calendar/events.ts` loads someone's rows (`useRoommateEvents`), and the page hands them
+  to the recipe from part 1. The same file has `editEvent` / `removeEvent` for the Calendar screen (part 6).
+- **When:** each time the page comes into view, so coming back to it shows fresh rows.
+- **Nobody's imported anything yet**, so for now everyone shows a **"No calendar yet."** card. On your own
+  page the line points you to Settings → Calendar (that screen arrives in part 6).
+- **Note:** the grid is Monday → Sunday of *this* week, so on a Sunday it shows a week that's nearly over
+  while Tomorrow already shows Monday.
+- **Try it in the browser:** `scripts/local/fake-session.js` gives the pretend roommate Jordan a few events.
 
 ---
 

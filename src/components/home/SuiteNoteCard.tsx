@@ -7,7 +7,8 @@
 //   │ [ 👤+ Invite roommates ]              │   ← only if there's an action
 //   └──────────────────────────────────────┘
 //
-// Used on Home for "just me in the suite" and "couldn't reach den.".
+// Used on Home for "just me in the suite" and "couldn't reach den.", and on the roommate page
+// for "No calendar yet."
 
 import { StyleSheet, Text, View } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';

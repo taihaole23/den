@@ -68,7 +68,7 @@ Tick things off as you go (`- [x]`).
 ## 🧩 Features for later
 - [ ] Plans / events (dinner night, movie night) — the + menu's "New plan"
 - [ ] Pings for the shopping list and plans: bring back the design's "also ping me about" switches (left out of B4 until these send pings)
-- [ ] Real roommate schedules (currently fake)
+- [ ] Real roommate schedules (in progress: the roommate page reads real rows; import + Calendar screen next)
 - [ ] Map v2: share in the background + arrive / leave alerts (needs a new build + Google Play
       background-location declaration)
 - [x] Google sign-in (2026-12-19): phone + web, same Gmail links to the existing email account
