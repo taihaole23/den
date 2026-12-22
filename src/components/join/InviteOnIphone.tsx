@@ -49,6 +49,17 @@ export function InviteOnIphone({ code, onStay }: { code: string; onStay: () => v
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  // The manifest (public/index.html) tells the iPhone "open den. at /app". Without it, iOS may
+  // save THIS page's address instead, so the new icon opens on the invite and nobody has to paste.
+  // Taken out only while this page is up. (The icon, name and full screen come from other tags.)
+  useEffect(() => {
+    const manifest = document.querySelector('link[rel="manifest"]');
+    manifest?.remove();
+    return () => {
+      if (manifest) document.head.append(manifest);
+    };
+  }, []);
+
   const copyCode = async () => {
     const ok = await copyOnWeb(code);
     setCopyState(ok ? 'copied' : 'failed');
