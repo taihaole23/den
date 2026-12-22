@@ -1,6 +1,6 @@
 // The website's stand-in for device.ts: there's no phone calendar to read in a browser,
-// so permission is always "no" and every list is empty. (Viewing schedules works on the
-// website; importing only happens in the den. app on a phone.)
+// so permission is always "no" and every list is empty. (On the website, calendars are
+// added by pasting a link instead: links.ts.)
 
 import type { PhoneEvent } from './merge';
 

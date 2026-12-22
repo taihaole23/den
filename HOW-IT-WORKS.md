@@ -1411,7 +1411,7 @@ them yet; the phone import (part 5) will.
 
 ### Calendar by link (part 1: where links are saved)
 For iPhone roommates, who will paste a calendar link on the website. This part is only the storage
-(`supabase/migrations/0028_calendar_links.sql`); you can't add a link in den. yet.
+(`supabase/migrations/0028_calendar_links.sql`).
 - **`calendar_links`:** one row per pasted link. The calendar's name, colour and sharing stay in
   `calendar_sources`, same as a phone calendar.
 - **Locked:** a link can open your whole calendar, so it's treated like a password. The app can't read it back,
@@ -1422,7 +1422,7 @@ For iPhone roommates, who will paste a calendar link on the website. This part i
 
 ### Calendar by link (part 2: the server opens the link)
 A web page isn't allowed to open files on other sites, so a small program on Supabase does it: the
-`calendar-link` server function. You still can't add a link in den. (that's part 3).
+`calendar-link` server function. The app's side is part 3.
 - **Where:** `supabase/functions/calendar-link/`. `safeOpen.ts` opens the link, `readCalendar.ts` turns the file
   into events, `request.ts` decides what the app may ask, `index.ts` checks who's signed in.
 - **Three things it can do:** *check* a link (name, colour, how many events), *add* it (saved as "Not shared"), and
@@ -1434,6 +1434,20 @@ A web page isn't allowed to open files on other sites, so a small program on Sup
 - **Your edits stick:** each event gets a key made from its own id (plus its original day, for repeats). The key is
   the same on every device, so a rename in den. survives the next import.
 - **Test it:** `node supabase/tests/calendar_link_check.mjs` → every line says PASS.
+
+### Calendar by link (part 3: adding one on the website)
+On the website, Profile → **Calendar** now has **Paste calendar link**. The calendar you add works like a phone one:
+pick what it shares, and den. keeps it up to date.
+- **Where:** `src/components/calendar/AddLinkSheet.tsx` (paste it → name it), `src/lib/calendar/links.ts` (talks to the
+  server), `src/lib/calendar/sync.ts` (the import), `src/lib/calendarLinkCopy.ts` (all the words, errors too).
+- **Importing:** den. asks the server for your links' events, compares them with what's saved, and saves only the
+  difference. It does this when den. opens (at most every 10 minutes), after a sharing change, and on **Import updates**.
+- **A link that can't be read changes nothing.** Its row says "Link stopped working" or "Couldn't check just now", its
+  events stay, and your other calendars still update. Switching it to "Busy" still hides its event names.
+- **Remove calendar** (at the bottom of a linked calendar's sheet, tapped twice) deletes the link and its events.
+- **Phone and link calendars stay apart:** the website lists Android phone calendars but can't change them. The Android
+  app can change and remove linked ones, but not add them.
+- **Test it:** `node scripts/test-calendar-merge.mts` → every line says PASS.
 
 ### Calendar schedules (part 4: the roommate page reads them)
 The roommate page's **Tomorrow** list and **Free this week** grid now come from the database. The fake
@@ -1472,11 +1486,11 @@ page has a **Connect calendar** button too, when it's empty.
   when den. has one. Picking one saves it and imports straight away.
 - **Editing an event** isn't on this page any more: it's in your detailed week (part 9).
 - **Import updates** checks your phone calendar now (den. also does it by itself when opened).
-  **Hold to reset calendar** forgets every den. edit and imports fresh.
+  **Hold to reset calendar** clears every den. edit (renames, hidden events) and imports fresh.
 - **Said no to calendar access?** The page says so, with **Open settings**. Allow it there, come back, and
   the page notices by itself.
-- **On the website:** connecting, importing and changing what's shared need the phone ("Do this from the
-  den. app on your phone."). Editing events still works, from your week on Home.
+- **On the website:** you add calendars by pasting a link instead (see "Calendar by link (part 3)"). Calendars from
+  an Android phone are listed there but only change in the app. Editing events works, from your week on Home.
 - **Profile's Calendar row** says **Off** or how many calendars are shared.
 - **Test it:** `node scripts/test-calendar-schedule.mts` (now also checks the day-by-day list).
 

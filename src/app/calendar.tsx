@@ -6,12 +6,17 @@
 //       not connected  → "Bring your week in." + black "Connect calendar" (asks Android for
 //                        calendar access, then lists the phone's calendars, all Not shared)
 //       said no        → "den. can't see your calendar." + "Open settings"
-//       website        → "Connect from your phone." (there's no phone calendar to read here)
-//   - calendars: one row per phone calendar with how it's shared. Tap → ModeSheet (Not shared /
+//       website, no link added yet → "Bring your week in." + black "Paste calendar link"
+//   - calendars: one row per calendar with how it's shared. Tap → ModeSheet (Not shared /
 //     titles / "Busy" / team, each with an example of what roommates see). Picking one saves it
 //     (calendar_sources) and imports straight away, so the change shows at once.
-//   - Import updates: check the phone calendar now (den. also does it by itself when opened).
+//   - Import updates: check the calendars now (den. also does it by itself when opened).
 //   - Hold to reset calendar: forget every den. edit and import fresh.
+//
+// Two kinds of calendar (isLinkKey tells them apart):
+//   - from the phone: read and changed only in the Android app. The website lists them, that's all.
+//   - added by pasting a link: added on the website, changed and removed anywhere. When a link
+//     can't be read, its row says so and its events stay.
 //
 // Previewing and editing my week isn't here: the preview is at the bottom of Home, and tapping
 // an event in my detailed week (src/app/week/[id].tsx) → Edit opens EventSheet.
@@ -27,11 +32,13 @@ import { AppState, BackHandler, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { Redirect, useFocusEffect } from 'expo-router';
 import * as Linking from 'expo-linking';
-import { CalendarDays, CalendarOff, Smartphone } from 'lucide-react-native';
+import { CalendarDays, CalendarOff, Plus } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 
+import { AddLinkSheet } from '../components/calendar/AddLinkSheet';
 import { CalendarSourceRow } from '../components/calendar/CalendarSourceRow';
 import { ModeSheet } from '../components/calendar/ModeSheet';
+import { SheetDialog } from '../components/calendar/SheetDialog';
 import { HoldToConfirmRow } from '../components/HoldToConfirmRow';
 import { PressableScale } from '../components/PressableScale';
 import { Group, Row, SectionLabel } from '../components/settings/SettingsList';
@@ -40,18 +47,30 @@ import type { SheetHandle } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { askCalendarPermission, hasCalendarPermission, listPhoneCalendars } from '../lib/calendar/device';
 import { loadEvents } from '../lib/calendar/events';
-import type { SourceSetting } from '../lib/calendar/merge';
-import { addSources, importNow, loadSources, resetCalendar, setSourceMode } from '../lib/calendar/sync';
+import { removeLink, type LinkState } from '../lib/calendar/links';
+import { isLinkKey, type SourceSetting } from '../lib/calendar/merge';
+import {
+  addSources,
+  importAfterChange,
+  importNow,
+  lastLinkStates,
+  loadSources,
+  resetCalendar,
+  setSourceMode,
+  type ImportResult,
+} from '../lib/calendar/sync';
 import type { CalendarEventRow, CalendarMode } from '../lib/calendar/types';
 import { calendarCopy as copy, importToast } from '../lib/calendarCopy';
+import { calendarLinkCopy as linkCopy, linkStateLine } from '../lib/calendarLinkCopy';
 import * as Haptics from '../lib/haptics';
+import { pasteOnWeb } from '../lib/webClipboard';
 import { IS_WEB } from '../lib/webMotion';
 import { useSession } from '../state/Session';
 import { colors, fonts, motion, radius, shadow, space, touchTarget, type } from '../theme';
 
 // Where things stand with the phone's calendar.
 //   checking → finding out; granted → allowed; ask → not allowed yet (or taken back);
-//   denied → said no just now; web → the website, nothing to read.
+//   denied → said no just now; web → the website, where calendars are added by link.
 type Access = 'checking' | 'granted' | 'ask' | 'denied' | 'web';
 
 export default function CalendarScreen() {
@@ -70,10 +89,13 @@ function CalendarPage({ userId }: { userId: string }) {
   const [events, setEvents] = useState<CalendarEventRow[] | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [linkStates, setLinkStates] = useState<Record<string, LinkState>>({}); // how each pasted link did last time
 
   // The open sheet, if any (kept until it has slid away).
   const [modeFor, setModeFor] = useState<SourceSetting | null>(null);
   const modeSheet = useRef<SheetHandle>(null);
+  const [adding, setAdding] = useState<{ link: string } | null>(null); // the "Paste your link." sheet
+  const addSheet = useRef<SheetHandle>(null);
 
   const reloadEvents = useCallback(async () => {
     const rows = await loadEvents(userId);
@@ -101,6 +123,8 @@ function CalendarPage({ userId }: { userId: string }) {
     }
     const [loadedSources, loaded] = await Promise.all([loadSources(userId), reloadEvents()]);
     if (loadedSources) setSources(loadedSources);
+    // Waits for an import that's running (den. just opened, say), so nothing waits for this.
+    void lastLinkStates(userId).then(setLinkStates);
     if (!loadedSources || !loaded) showToast("Couldn't reach den. Try again in a bit.");
   }, [userId, reloadEvents, showToast]);
 
@@ -119,11 +143,11 @@ function CalendarPage({ userId }: { userId: string }) {
 
   // Android's back button closes an open sheet first. (Added after the page's own listener,
   // so it's asked first.)
-  const sheetOpen = modeFor !== null;
+  const sheetOpen = modeFor !== null || adding !== null;
   useEffect(() => {
     if (!sheetOpen) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      modeSheet.current?.close();
+      (modeSheet.current ?? addSheet.current)?.close();
       return true;
     });
     return () => sub.remove();
@@ -148,6 +172,46 @@ function CalendarPage({ userId }: { userId: string }) {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
   };
 
+  // ── importing ──
+  const finishImport = async (running: Promise<ImportResult>) => {
+    setImporting(true);
+    const result = await running;
+    if (result.ok) setLinkStates(result.links);
+    await reloadEvents();
+    setImporting(false);
+    return result;
+  };
+
+  // ── adding by link (website) ──
+  // Reading what's copied has to be the very first thing in the tap (webClipboard.ts). The sheet
+  // doesn't wait for it: a browser may be asking "Paste?" and get no answer.
+  const openAddLink = () => {
+    const copied = pasteOnWeb();
+    setAdding({ link: '' });
+    void copied.then((text) => {
+      // Only a link: whatever else was copied is none of den.'s business.
+      const link = text?.match(/(?:https?|webcals?):\/\/\S+/i)?.[0];
+      if (link) setAdding((open) => open && { link });
+    });
+  };
+
+  // Saved as Not shared. Straight on to choosing what it shares.
+  const added = (source: SourceSetting) => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    setSources((list) => [...(list ?? []), source]);
+    addSheet.current?.close(() => setModeFor(source));
+  };
+
+  const remove = async (source: SourceSetting) => {
+    if (!(await removeLink(userId, source.calendar_key))) return linkCopy.removeFailed;
+    setSources((list) => list?.filter((s) => s.calendar_key !== source.calendar_key) ?? list);
+    modeSheet.current?.close();
+    const isApple = source.calendar_key.startsWith('link:apple-');
+    toast.show(linkCopy.removed(source.name, isApple), { long: isApple });
+    // An import that was halfway through may have put events back: this one clears them.
+    void finishImport(importAfterChange(userId));
+  };
+
   // ── a calendar's sharing ──
   const pickMode = async (source: SourceSetting, mode: CalendarMode) => {
     modeSheet.current?.close();
@@ -160,8 +224,7 @@ function CalendarPage({ userId }: { userId: string }) {
       fail(copy.saveFailed);
       return;
     }
-    const result = await importNow(userId);
-    await reloadEvents();
+    const result = await finishImport(importAfterChange(userId));
     if (result.ok) toast.show(copy.modeSaved(source.name, mode));
     else fail(importToast(result));
   };
@@ -169,10 +232,7 @@ function CalendarPage({ userId }: { userId: string }) {
   // ── import + reset ──
   const runImport = async () => {
     if (importing) return;
-    setImporting(true);
-    const result = await importNow(userId);
-    await reloadEvents();
-    setImporting(false);
+    const result = await finishImport(importNow(userId));
     if (result.ok) toast.show(importToast(result));
     else fail(importToast(result));
   };
@@ -185,12 +245,17 @@ function CalendarPage({ userId }: { userId: string }) {
 
   // ── what to show ──
   // On the phone, only calendars that are still on it (one deleted from the phone just disappears).
+  // Without calendar access there, only the linked ones. The website lists everything.
+  const connected = access === 'granted';
   const shownSources = (sources ?? [])
-    .filter((s) => access === 'web' || !phoneKeys || phoneKeys.has(s.calendar_key))
+    .filter(
+      (s) => access === 'web' || isLinkKey(s.calendar_key) || (connected && (!phoneKeys || phoneKeys.has(s.calendar_key)))
+    )
     .sort((a, b) => a.name.localeCompare(b.name));
   const sourceByKey = new Map((sources ?? []).map((s) => [s.calendar_key, s]));
+  const canChange = (s: SourceSetting) => connected || isLinkKey(s.calendar_key);
+  const anyLinks = shownSources.some((s) => isLinkKey(s.calendar_key));
   const anyShared = shownSources.some((s) => s.mode !== 'off');
-  const connected = access === 'granted';
 
   return (
     <SubPage
@@ -198,24 +263,36 @@ function CalendarPage({ userId }: { userId: string }) {
       fallback="/profile"
       toast={toast.current}
       overlay={
-        modeFor && (
-          <View style={StyleSheet.absoluteFill}>
+        modeFor ? (
+          <SheetDialog key="mode" label={modeFor.name} sheet={modeSheet}>
             <ModeSheet
               ref={modeSheet}
               name={modeFor.name}
               mode={sourceByKey.get(modeFor.calendar_key)?.mode ?? modeFor.mode}
               sampleTitle={events?.find((r) => r.calendar_key === modeFor.calendar_key && r.title)?.title ?? null}
               onPick={(mode) => void pickMode(modeFor, mode)}
+              onRemove={isLinkKey(modeFor.calendar_key) ? () => remove(modeFor) : undefined}
               onClosed={() => setModeFor(null)}
             />
-          </View>
+          </SheetDialog>
+        ) : (
+          adding && (
+            <SheetDialog key="add" label={linkCopy.paste} sheet={addSheet}>
+              <AddLinkSheet ref={addSheet} link={adding.link} onAdded={added} onClosed={() => setAdding(null)} />
+            </SheetDialog>
+          )
         )
       }
     >
-      {/* The top card: connect / can't see / website. Nothing while checking. */}
-      {access === 'web' && (
+      {/* The top card: connect / can't see / paste a link. Nothing while checking. */}
+      {access === 'web' && sources && !anyLinks && (
         <Animated.View entering={enterAt(60)}>
-          <NoteCard icon={Smartphone} title={copy.webTitle} line={events?.length ? copy.webLine : copy.webLineEmpty} />
+          <NoteCard
+            icon={CalendarDays}
+            title={linkCopy.cardTitle}
+            line={linkCopy.cardLine}
+            button={{ label: linkCopy.paste, onPress: openAddLink }}
+          />
         </Animated.View>
       )}
       {access === 'ask' && (
@@ -239,25 +316,43 @@ function CalendarPage({ userId }: { userId: string }) {
         </Animated.View>
       )}
 
-      {/* calendars: on the phone once connected; on the website, read-only (changes need the phone
-          to import them, or a calendar switched off would stay visible until then). */}
-      {(connected || (access === 'web' && shownSources.length > 0)) && sources && (
+      {/* calendars. Phone ones can't be changed on the website: that needs the phone to import them,
+          or a calendar switched off would stay visible until then. */}
+      {(connected || shownSources.length > 0) && sources && (
         <Animated.View entering={enterAt(120)}>
-          <SectionLabel note={connected ? copy.calendarsNote : undefined}>{copy.calendarsLabel}</SectionLabel>
+          <SectionLabel note={connected || anyLinks ? copy.calendarsNote : undefined}>{copy.calendarsLabel}</SectionLabel>
           <Group>
             {shownSources.length === 0 ? (
               <Text style={styles.empty}>{copy.noPhoneCalendars}</Text>
             ) : (
               shownSources.map((s) => (
-                <CalendarSourceRow key={s.calendar_key} source={s} onPress={connected ? () => setModeFor(s) : undefined} />
+                <CalendarSourceRow
+                  key={s.calendar_key}
+                  source={s}
+                  note={s.mode === 'off' ? undefined : linkStateLine(linkStates[s.calendar_key])}
+                  onPress={canChange(s) ? () => setModeFor(s) : undefined}
+                />
               ))
             )}
+            {access === 'web' && anyLinks && (
+              <Row
+                title={linkCopy.addAnother}
+                leading={
+                  <View style={styles.plus}>
+                    <Plus size={20} color={colors.text} strokeWidth={2.4} />
+                  </View>
+                }
+                onPress={openAddLink}
+                chevron={false}
+              />
+            )}
           </Group>
-          {connected && shownSources.length > 0 && !anyShared && <Text style={styles.hint}>{copy.allOff}</Text>}
+          {(connected || anyLinks) && shownSources.length > 0 && !anyShared && <Text style={styles.hint}>{copy.allOff}</Text>}
+          {access === 'web' && shownSources.some((s) => !canChange(s)) && <Text style={styles.hint}>{copy.webPhoneNote}</Text>}
         </Animated.View>
       )}
 
-      {connected && (
+      {(connected || anyLinks) && (
         <Animated.View entering={enterAt(180)} style={styles.actions}>
           <Group>
             <Row
@@ -373,6 +468,11 @@ const styles = StyleSheet.create({
     ...type.body,
     color: colors.textMuted,
     padding: 20,
+  },
+  plus: {
+    width: 14, // the same column as the calendars' dots
+    marginRight: space.xs,
+    alignItems: 'center',
   },
   hint: {
     fontFamily: fonts.medium,

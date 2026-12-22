@@ -1,5 +1,5 @@
 // Every line of text on Profile → Calendar ("your calendar.", src/app/calendar.tsx) and its
-// two sheets, in one place so the voice stays the same.
+// sheets, in one place so the voice stays the same. (Adding by link: calendarLinkCopy.ts.)
 
 import type { ImportResult } from './calendar/sync';
 import type { CalendarMode, EventKind } from './calendar/types';
@@ -44,10 +44,8 @@ export const calendarCopy = {
   deniedLine: "Allow Calendar for den. in your phone's settings, then come back here.",
   openSettings: 'Open settings',
 
-  // The website: no phone calendar to read.
-  webTitle: 'Connect from your phone.',
-  webLine: 'Do this from the den. app on your phone. To rename or hide an event, tap it in your week on Home.',
-  webLineEmpty: 'Do this from the den. app on your phone.', // nothing imported yet: nothing to rename
+  // The website, when there are calendars from an Android phone in the list (they can't be changed there).
+  webPhoneNote: 'Change calendars from your phone in the den. app.',
 
   // Calendars.
   calendarsLabel: 'calendars',
@@ -113,7 +111,6 @@ export function dayHeading(day: Date, now: Date): string {
 export function importToast(result: ImportResult): string {
   if (!result.ok) {
     if (result.reason === 'noPermission') return "den. can't see your calendar right now.";
-    if (result.reason === 'web') return calendarCopy.webLine;
     return "Couldn't reach den. Try again in a bit.";
   }
   const parts = [
@@ -121,7 +118,10 @@ export function importToast(result: ImportResult): string {
     result.updated > 0 && `${result.updated} changed`,
     result.removed > 0 && `${result.removed} gone`,
   ].filter(Boolean);
-  return parts.length === 0 ? 'Up to date.' : `${parts.join(', ')}.`;
+  // A pasted link that couldn't be read: the calendar's row says which one and why.
+  const missed = Object.values(result.links).some((state) => state !== 'ok');
+  if (parts.length === 0) return missed ? "Couldn't check every calendar." : 'Up to date.';
+  return `${parts.join(', ')}.${missed ? " Couldn't check every calendar." : ''}`;
 }
 
 // Profile's Calendar row: "Off", or how many calendars are shared.

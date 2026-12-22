@@ -11,7 +11,7 @@
 
 import type { CalendarEventRow, CalendarMode } from './types.ts';
 
-// One event as read from the phone's calendar.
+// One event as read from the phone's calendar, or from a pasted link (links.ts).
 export type PhoneEvent = {
   sourceKey: string; // the phone's id for this event (stays the same between imports)
   calendarKey: string; // which phone calendar it's in
@@ -49,6 +49,33 @@ export function phoneRows(stored: CalendarEventRow[]): CalendarEventRow[] {
 // so a "link:…" key would make the whole read fail.
 export function phoneKeysToRead(sources: SourceSetting[]): string[] {
   return sources.filter((s) => s.mode !== 'off' && !isLinkKey(s.calendar_key)).map((s) => s.calendar_key);
+}
+
+export function linkKeysToRead(sources: SourceSetting[]): string[] {
+  return sources.filter((s) => s.mode !== 'off' && isLinkKey(s.calendar_key)).map((s) => s.calendar_key);
+}
+
+// Which saved rows from pasted links this import may compare with what it just read. Anything
+// compared and not found gets deleted, so a calendar that couldn't be read must stay out.
+//   okKeys = the calendars whose link was read just now.
+// Also in: calendars switched to "Not shared", and rows whose calendar is gone (removed on
+// another device). Those should go whether or not a link still works.
+export function linkRowsToCompare(
+  stored: CalendarEventRow[],
+  sources: SourceSetting[],
+  okKeys: Set<string>
+): CalendarEventRow[] {
+  const shared = new Set(linkKeysToRead(sources));
+  return stored.filter((row) => isLinkKey(row.calendar_key) && (okKeys.has(row.calendar_key) || !shared.has(row.calendar_key)));
+}
+
+// Switching a calendar to "Busy" must hide its event names even while its link doesn't work.
+// Those rows aren't compared (above), so this finds the ones that still have a name: their ids.
+export function titlesToClear(stored: CalendarEventRow[], sources: SourceSetting[], okKeys: Set<string>): string[] {
+  const busy = new Set(sources.filter((s) => s.mode === 'busy' && isLinkKey(s.calendar_key)).map((s) => s.calendar_key));
+  return stored
+    .filter((row) => busy.has(row.calendar_key) && !okKeys.has(row.calendar_key) && row.title !== null)
+    .map((row) => row.id);
 }
 
 // A phone event → the row it should be, or null if it isn't shared.

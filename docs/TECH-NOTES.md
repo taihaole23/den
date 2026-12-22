@@ -752,7 +752,7 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
   - **Tests:** `rls_check.sql` 523–553 (31; Erin's account deletion moved from 523 to 550). Practised on PGlite
     first, with the undo: old calendar rows, rules and permissions were identical before and after.
 - **Calendar by link, step 3 (2026-12-22): the server function `calendar-link`** (`supabase/functions/calendar-link/`,
-  JWT verification on, like `poke`). The app doesn't call it yet (step 4).
+  JWT verification on, like `poke`). The app calls it from `links.ts` (step 4).
   - **Requests:** `check` / `add` (with a link) and `read` (my saved, shared links). Unknown fields, a window over 16
     days, or one starting more than 8 days from now → 400. The person always comes from the sign-in token.
   - **Answers** are status 200 with `{ ok: false, reason }` when the link is the problem. `read` answers per calendar:
@@ -781,6 +781,24 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
     instead of using it).
   - **Tests:** `node supabase/tests/calendar_link_check.mjs` (128), with sample files in `supabase/tests/calendars/`.
     `index.ts` was also run in Deno on the PC, with a pretend Supabase and Google's public holiday calendar.
+- **Calendar by link, step 4 (2026-12-22): adding and importing on the website.** No new libraries, no new build.
+  - `links.ts`: `checkLink`, `addLink`, `readLinks`, `removeLink`. The pasted link goes to the server and nowhere else:
+    not into a log, the device's saved data or an error.
+  - `runImport` (`sync.ts`) reads the phone (Android, with permission) and the links at the same time, then makes one plan.
+    Only calendars that were really read are compared (`linkRowsToCompare`), because anything compared and not found
+    is deleted. Calendars that are off or removed are compared too, so their events go even if the link is dead.
+  - Opening links can take 10 s, so settings and saved events are loaded **after** that. Otherwise a calendar removed
+    meanwhile on another device would get its events back.
+  - `importAfterChange` waits for a running import and then starts a new one. `importNow` shares the running one, which
+    may have started before your change.
+  - `titlesToClear`: a dead link's rows aren't compared, so switching it to "Busy" would have left its event names
+    visible to roommates. This clears them.
+  - How each link did is kept on the device (`den.calendarLinkStates`), so the page can say so after an automatic import.
+  - `pasteOnWeb()` is the first thing in the tap (iPhones only allow it then). The sheet opens without waiting for the
+    answer, and only something that looks like a link goes into the box.
+  - `SheetDialog.tsx`: Escape closes the sheet, and keyboard focus moves in and back out (website).
+  - **Tests:** 11 new checks in `test-calendar-merge.mts`, plus a browser run with a pretend server at phone and desktop
+    width: every error, one dead link of two, server down, reset, removing mid-import, keyboard only, reduced motion.
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -2132,7 +2150,8 @@ TypeScript + ESLint are the checks.
 - **Choice:** every option in the sheet has a mini Tomorrow row ("they see 10:00 Chem lab Busy"), using a real
   event name from that calendar when den. has one. Showing beats explaining.
 
-**On the website, calendars are read-only**, decided 2026-12-20 (Task 6)
+**On the website, calendars are read-only**, decided 2026-12-20 (Task 6). Since 2026-12-22 only true for calendars
+from an Android phone: ones added by link are imported by the website itself, so they can be changed there.
 - **Context:** a mode change only reaches the database's events when a phone imports.
 - **Choice:** the web page lists calendars and their modes but can't change them. Otherwise switching a calendar
   to Not shared on the web would leave its events visible until the phone next opened den., which feels like a
@@ -2280,6 +2299,13 @@ lives on Profile, with a preview" above)
 - **Context:** events missing from an import get deleted. A download cut in half looks like many deleted events.
 - **Choice:** no `END:VCALENDAR`, a line that makes no sense, or too much work → `retry` for that calendar.
 - **Cost:** one broken line in a calendar stops that whole calendar from updating. Better than losing edits.
+
+**Reset clears the edits instead of deleting the events**, decided 2026-12-22
+- **Context:** "Hold to reset calendar" used to delete every event, then import them again. With links, the second half
+  can fail (a dead link, den.'s server down), and those events would be gone.
+- **Choice:** set the rename, the kind and "hidden" back to empty, then import as usual.
+- **Why:** an import already makes everything else match the real calendar, so the result is the same, and nothing is
+  lost when a link can't be read.
 
 ## 8. Decisions in progress (undecided)
 

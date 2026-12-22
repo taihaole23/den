@@ -13,15 +13,21 @@
 //
 // Each choice shows one example row, drawn like the roommate page's Tomorrow list, so the four
 // are easy to tell apart. Picking one hands it back (onPick) and the sheet slides away.
+//
+// A calendar added by link (onRemove is given) also gets "Remove calendar", tapped twice, and its
+// "Busy" line differs: den.'s server does see those names, it just never saves them.
 
 import type { Ref } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { Trash2 } from 'lucide-react-native';
 import Animated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { CalendarMode, EventKind } from '../../lib/calendar/types';
 import { calendarCopy as copy, modeOptions } from '../../lib/calendarCopy';
+import { calendarLinkCopy } from '../../lib/calendarLinkCopy';
 import { colors, fonts, motion, radius, shadow, space } from '../../theme';
+import { ConfirmRow } from '../ConfirmRow';
 import { PressableScale } from '../PressableScale';
 import { Sheet, SheetScrollView } from '../Sheet';
 import type { SheetHandle } from '../Sheet';
@@ -33,10 +39,11 @@ type Props = {
   mode: CalendarMode; // how it's shared now
   sampleTitle: string | null; // a real event name from this calendar, if den. has one
   onPick: (mode: CalendarMode) => void;
+  onRemove?: () => Promise<string | void>; // calendars added by link only; a string = it failed
   onClosed: () => void;
 };
 
-export function ModeSheet({ ref, name, mode, sampleTitle, onPick, onClosed }: Props) {
+export function ModeSheet({ ref, name, mode, sampleTitle, onPick, onRemove, onClosed }: Props) {
   const insets = useSafeAreaInsets();
   return (
     <Sheet ref={ref} onClosed={onClosed}>
@@ -56,7 +63,7 @@ export function ModeSheet({ ref, name, mode, sampleTitle, onPick, onClosed }: Pr
               key={option.mode}
               selected={option.mode === mode}
               label={option.label}
-              line={option.line}
+              line={onRemove && option.mode === 'busy' ? calendarLinkCopy.busyLine : option.line}
               example={
                 option.example && {
                   title: option.example.title === 'real' ? (sampleTitle ?? copy.exampleFallbackTitle) : 'Busy',
@@ -67,6 +74,17 @@ export function ModeSheet({ ref, name, mode, sampleTitle, onPick, onClosed }: Pr
             />
           ))}
         </View>
+        {onRemove && (
+          <ConfirmRow
+            icon={Trash2}
+            title={calendarLinkCopy.remove}
+            confirmTitle={calendarLinkCopy.removeConfirm}
+            busyTitle={calendarLinkCopy.removing}
+            subtitle={calendarLinkCopy.removeSubtitle}
+            warning={() => calendarLinkCopy.removeWarning}
+            onConfirm={onRemove}
+          />
+        )}
       </SheetScrollView>
     </Sheet>
   );

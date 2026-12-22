@@ -4,7 +4,7 @@
 // Run it:  node scripts/test-calendar-merge.mts
 //   → every line should say PASS.
 
-import { isLinkKey, phoneKeysToRead, phoneRows, planSync, toRow } from '../src/lib/calendar/merge.ts';
+import { isLinkKey, linkRowsToCompare, phoneKeysToRead, phoneRows, planSync, titlesToClear, toRow } from '../src/lib/calendar/merge.ts';
 import type { PhoneEvent, SourceSetting } from '../src/lib/calendar/merge.ts';
 import type { CalendarEventRow } from '../src/lib/calendar/types.ts';
 
@@ -198,6 +198,50 @@ check(
   phoneKeysToRead([source('titles', '7'), source('off', '8'), source('titles', 'link:abc')]),
   ['7'],
 );
+
+// ─── Pasted links: which saved rows an import may compare (and so delete) ───
+const inCal = (id: string, key: string, extra: Partial<CalendarEventRow> = {}) =>
+  stored(`${key}:${id}`, { id, calendar_key: key, ...extra });
+const rowA = inCal('row-a1', 'link:a');
+const rowB = inCal('row-b1', 'link:b');
+const phone7 = stored('p', { id: 'row-p', calendar_key: '7' });
+const abOn = [source('titles', 'link:a'), source('titles', 'link:b'), source('titles', '7')];
+const compared = linkRowsToCompare([rowA, rowB, phone7], abOn, new Set(['link:a']));
+check('one link works, one fails → only the working one is compared', compared, [rowA]);
+check('…so only its missing events are removed', planSync([], abOn, compared).remove, ['row-a1']);
+check('no link could be read → nothing is compared', linkRowsToCompare([rowA, rowB, phone7], abOn, new Set()), []);
+check(
+  'a linked calendar switched to off → its rows are removed, without opening the link',
+  planSync([], [source('off', 'link:a')], linkRowsToCompare([rowA], [source('off', 'link:a')], new Set())).remove,
+  ['row-a1'],
+);
+check(
+  'a calendar removed on another device → its leftover rows are removed',
+  planSync([], [], linkRowsToCompare([rowA], [], new Set())).remove,
+  ['row-a1'],
+);
+check(
+  '…even when this import had just read it: nothing is added back',
+  planSync([phone('link:a:new', { calendarKey: 'link:a' })], [], linkRowsToCompare([rowA], [], new Set(['link:a']))),
+  { insert: [], update: [], remove: ['row-a1'] },
+);
+check('phone rows never come back', linkRowsToCompare([phone7], [], new Set(['7'])), []);
+const nap = inCal('row-n', 'link:a', { title_override: 'Nap' });
+check(
+  'an edited linked event that moved → the patch holds only the times',
+  planSync(
+    [phone(nap.source_key, { calendarKey: 'link:a', start: at(14), end: at(15) })],
+    abOn,
+    linkRowsToCompare([nap], abOn, new Set(['link:a'])),
+  ),
+  { insert: [], update: [{ id: 'row-n', patch: { starts_at: at(14).toISOString(), ends_at: at(15).toISOString() } }], remove: [] },
+);
+
+// ─── Switching a link to "Busy" hides names even when the link can't be read ───
+const aBusy = [source('busy', 'link:a'), source('titles', 'link:b')];
+check('unreadable link shared as "Busy" → its saved names go', titlesToClear([rowA, rowB, phone7], aBusy, new Set()), ['row-a1']);
+check('readable link → planSync does it instead', titlesToClear([rowA], aBusy, new Set(['link:a'])), []);
+check('no name saved → nothing to do', titlesToClear([inCal('row-x', 'link:a', { title: null })], aBusy, new Set()), []);
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed.');
 process.exit(failed ? 1 : 0);

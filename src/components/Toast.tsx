@@ -18,7 +18,7 @@ type ToastAction = { label: string; onPress: () => void };
 type ToastMessage = { id: number; text: string; action?: ToastAction };
 
 const SHOW_FOR = 2200; // ms on screen
-const SHOW_WITH_ACTION_FOR = 4000; // longer when there's a button, so there's time to reach it
+const SHOW_LONGER_FOR = 4000; // when there's a button (time to reach it) or two sentences to read
 
 // Plain presets only: see the note in components/roommate/TomorrowCard.tsx.
 const enter = FadeInDown.duration(motion.normal).easing(Easing.out(Easing.cubic));
@@ -36,13 +36,13 @@ export function useToast() {
     setCurrent(null);
   }, []);
 
-  const show = useCallback((text: string, options?: { action?: ToastAction }) => {
+  const show = useCallback((text: string, options?: { action?: ToastAction; long?: boolean }) => {
     clearTimeout(timer.current);
     const action = options?.action;
     // A new id each time, so tapping again swaps in a fresh toast.
     nextId.current += 1;
     setCurrent({ id: nextId.current, text, action });
-    timer.current = setTimeout(() => setCurrent(null), action ? SHOW_WITH_ACTION_FOR : SHOW_FOR);
+    timer.current = setTimeout(() => setCurrent(null), action || options?.long ? SHOW_LONGER_FOR : SHOW_FOR);
   }, []);
 
   return { current, show, hide };
