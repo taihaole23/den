@@ -1422,6 +1422,11 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   default `single`, where `public/index.html` replaces the built-in template (checked in the CLI's `webTemplate.js`).
 - **`viewport-fit=cover`** lets the page draw to the screen's edges and makes the safe-area sizes real, so the
   island sits clear of the swipe line.
+- **No `apple-mobile-web-app-status-bar-style` tag** (removed 2026-12-22): in dark mode the strip behind the clock was
+  black above den.'s light page. A WebKit engineer says to remove the tag so the strip takes the page's colour
+  ([bug 317153](https://bugs.webkit.org/show_bug.cgi?id=317153)). *Not `black-translucent`:* it's deprecated and draws a
+  dark fade over the page. ⚠️ Not yet confirmed on a real iPhone; other guides say iOS treats a missing tag like
+  `default`. iOS may only read it when the icon is added, so test with a newly added icon.
 - **Splash goes when words appear, not when `useStartRoute` stops loading.** *Why:* signed out, the route is known
   at once, but `asyncRoutes` still has to download Welcome's code, so the splash would fade to an empty page. A
   `MutationObserver` waits for the first readable text inside `#root`, ignoring the island's labels (drawn before

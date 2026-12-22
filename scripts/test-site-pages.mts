@@ -139,6 +139,7 @@ for (const [name, html] of [[TEMPLATE, template], [`${ROOT}/index.html`, front]]
   check(`${name}: links the manifest`, html.includes('rel="manifest" href="/den.webmanifest"'), true);
   check(`${name}: links the iPhone icon`, html.includes('rel="apple-touch-icon" href="/apple-touch-icon.png"'), true);
   check(`${name}: iPhone icon is called den.`, html.includes('name="apple-mobile-web-app-title" content="den."'), true);
+  check(`${name}: leaves the clock strip's colour to iOS`, html.includes('name="apple-mobile-web-app-status-bar-style"'), false);
 }
 check('apple-touch-icon.png exists', existsSync(`${ROOT}/apple-touch-icon.png`), true);
 check('template: keeps what Expo fills in', ['%LANG_ISO_CODE%', '%WEB_TITLE%', 'id="root"'].every((t) => template.includes(t)), true);
