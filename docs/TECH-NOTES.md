@@ -1428,18 +1428,6 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   Home is) and hidden tabs. The splash has `pointer-events: none`, and is hidden
   when JavaScript is off, so it can't cover the "enable JavaScript" message.
 - **Icon:** the white tile, same as `icon.png`, no rounded corners (iOS cuts them itself).
-- **Dark mode launch bug** ★ (found on the user's iPhone, 2026-12-21): a black flash before the splash (the black strip
-  behind the clock is the next bullet). *Cause of the flash:* iOS paints its own background (black in dark mode) before it reads the page, so no CSS
-  can reach it; WebKit bug 311569 is the mirror image (white flash). *Fix:* `apple-touch-startup-image` pictures, one per
-  iPhone screen size (11), because iOS only uses an exact fit. Plus `<meta name="color-scheme" content="light">`.
-  That tag alone did **not** fix the strip behind the clock.
-  *Cost:* a new iPhone size needs a new line in `scripts/icons/make.js` or it gets the black moment back. The tags
-  live in both HTML pages (iOS reads whichever was added); `test-site-pages.mts` checks they match and every size is right.
-- **Black strip behind the clock** ★ (same night): recent iOS ignores `theme-color` there and copies the colour of a
-  `position: fixed` element at the top edge (at least 90% wide, over 10px tall, solid). den.'s only one was the splash,
-  so once it was removed iOS used its own default, black in dark mode. *Fix:* `#clock-tint`, a permanent 12px strip
-  behind the app. Undocumented by Apple: rules from WebKit's source and tests written up in
-  `joe-bell/skills` (apple-web-app); WebKit bug 325807 is about the same thing. ⚠️ Fix waiting on the iPhone check.
 - **Known limit:** if a script never downloads, the splash stays up; there's no screen behind it to show.
 
 **Front page: layout and copy** (2026-12-20, front-page plan Task 1)
