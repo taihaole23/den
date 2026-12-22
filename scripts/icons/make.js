@@ -11,6 +11,7 @@
 // And into site/public/ (the website; the same picture as icon.png, iPhones round the corners):
 //   apple-touch-icon.png          180  the icon on an iPhone's home screen
 //   icon-192.png, icon-512.png         the sizes den.webmanifest lists
+//   launch/WxH.png                     what an iPhone shows while den. starts, one per screen size
 // Plus a check sheet, scripts/icons/preview.png (git-ignored, never copied into assets/).
 //
 // TOOLS IT NEEDS (not in package.json on purpose; install them just for the run):
@@ -22,6 +23,8 @@
 //   npm install --no-save opentype.js @resvg/resvg-js
 //   node scripts/icons/make.js                  rebuilds assets/ and preview.png
 //   node scripts/icons/make.js --preview-only   redraws preview.png only, assets/ untouched
+//   node scripts/icons/make.js --launch-links   only prints the launch picture tags; paste them into
+//                                               public/index.html AND site/public/index.html
 //   node scripts/icons/make.js --splash-svg     only prints the splash drawing for public/index.html
 // preview.png row 2 compares MARK_SCALE 1 / 0.93 / 0.86 at real home-screen size (144px circles).
 // "--no-save" leaves package.json and package-lock.json alone; the next plain `npm install`
@@ -127,6 +130,31 @@ if (process.argv.includes('--splash-svg')) {
   process.exit(0);
 }
 
+// iPhone screens: [width, height, pixels per point, height of the clock area]. iOS only uses a picture
+// that fits the phone exactly, so a new iPhone size needs a new line here (then --launch-links).
+const IPHONES = [
+  [375, 667, 2, 20], // SE
+  [375, 812, 3, 47], // X, XS, 11 Pro, 12 mini, 13 mini
+  [414, 896, 2, 48], // XR, 11
+  [414, 896, 3, 44], // XS Max, 11 Pro Max
+  [390, 844, 3, 47], // 12, 13, 14, 16e
+  [428, 926, 3, 47], // 12 Pro Max, 13 Pro Max, 14 Plus
+  [393, 852, 3, 59], // 14 Pro, 15, 15 Pro, 16
+  [430, 932, 3, 59], // 14 Pro Max, 15 Plus, 15 Pro Max, 16 Plus
+  [402, 874, 3, 62], // 16 Pro, 17, 17 Pro, 18 Pro
+  [420, 912, 3, 68], // Air
+  [440, 956, 3, 62], // 16 Pro Max, 17 Pro Max, 18 Pro Max
+];
+const launchName = ([w, h, ratio]) => `launch/${w * ratio}x${h * ratio}.png`;
+if (process.argv.includes('--launch-links')) {
+  for (const phone of IPHONES) {
+    const [w, h, ratio] = phone;
+    const media = `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${ratio}) and (orientation: portrait)`;
+    console.log(`<link rel="apple-touch-startup-image" media="${media}" href="/${launchName(phone)}">`);
+  }
+  process.exit(0);
+}
+
 // `node scripts/icons/make.js --preview-only` redraws preview.png and leaves assets/ alone.
 const PREVIEW_ONLY = process.argv.includes('--preview-only');
 
@@ -144,6 +172,14 @@ write('icon.png', 1024, iconSvg);
 write('apple-touch-icon.png', 180, iconSvg, SITE_OUT);
 write('icon-192.png', 192, iconSvg, SITE_OUT);
 write('icon-512.png', 512, iconSvg, SITE_OUT);
+fs.mkdirSync(path.join(SITE_OUT, 'launch'), { recursive: true });
+for (const phone of IPHONES) {
+  const [w, h, ratio, clock] = phone;
+  // The page starts below the clock, so its middle (where the splash logo sits) is a little lower
+  // than the screen's. Same 110pt logo, same spot: the picture turns into the page without a jump.
+  const picture = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#F2F3F5"/>${wordmark(110, w / 2, (h + clock) / 2)}</svg>`;
+  write(launchName(phone), w * ratio, picture, SITE_OUT);
+}
 write('android-icon-background.png', 512, svg(512, '', `fill="${ICON_BG}"`));
 write('android-icon-foreground.png', 1024, svg(1024, dMark(1024 * MARK_W * ADAPTIVE, 512, 512, ICON_LETTER, GREEN)));
 write('android-icon-monochrome.png', 432, svg(432, dMark(432 * MARK_W * ADAPTIVE, 216, 216, WHITE, WHITE)));

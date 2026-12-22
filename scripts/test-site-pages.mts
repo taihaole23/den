@@ -107,6 +107,23 @@ check('apple-touch-icon.png exists', existsSync(`${ROOT}/apple-touch-icon.png`),
 check('template: keeps what Expo fills in', ['%LANG_ISO_CODE%', '%WEB_TITLE%', 'id="root"'].every((t) => template.includes(t)), true);
 check('template: has the splash', template.includes('id="splash"'), true);
 
+// While den. starts from the home screen, iOS shows a picture that exactly fits that iPhone, or its
+// own colour if there isn't one (black in dark mode). iOS reads the list from whichever page was
+// added, so both pages carry the same one.
+const launchLinks = (html: string) => [...html.matchAll(/<link rel="apple-touch-startup-image" media="([^"]+)" href="([^"]+)"/g)]
+  .map(([, media, href]) => ({ media, href }));
+const launch = launchLinks(template);
+check('launch pictures: there are some', launch.length > 0, true);
+check('launch pictures: front page has the same list', JSON.stringify(launchLinks(front)), JSON.stringify(launch));
+for (const { media, href } of launch) {
+  const [w, h, ratio] = ['device-width: ', 'device-height: ', 'pixel-ratio: '].map((k) => Number(media.split(k)[1]?.match(/^\d+/)?.[0]));
+  const png = existsSync(ROOT + href) ? readFileSync(ROOT + href) : null; // a PNG's size is at bytes 16-23
+  check(`launch picture ${href}: is ${w}x${h} at ${ratio}x`, png && `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, `${w * ratio}x${h * ratio}`);
+}
+for (const [name, html] of [[TEMPLATE, template], [`${ROOT}/index.html`, front]]) {
+  check(`${name}: always light, even in dark mode`, html.includes('name="color-scheme" content="light"'), true);
+}
+
 const css = readFileSync(`${ROOT}/site.css`, 'utf8');
 check('site.css: no files from other websites', /url\((["']?)(https?:)?\/\//.test(css), false);
 

@@ -1428,6 +1428,13 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   Home is) and hidden tabs. The splash has `pointer-events: none`, and is hidden
   when JavaScript is off, so it can't cover the "enable JavaScript" message.
 - **Icon:** the white tile, same as `icon.png`, no rounded corners (iOS cuts them itself).
+- **Dark mode launch bug** ★ (found on the user's iPhone, 2026-12-21): a black flash before the splash, and black top
+  corners. *Cause of the flash:* iOS paints its own background (black in dark mode) before it reads the page, so no CSS
+  can reach it; WebKit bug 311569 is the mirror image (white flash). *Fix:* `apple-touch-startup-image` pictures, one per
+  iPhone screen size (11), because iOS only uses an exact fit. Plus `<meta name="color-scheme" content="light">`, so
+  the area around the page isn't dark either; ⚠️ that this is what cured the corners needs the phone to confirm.
+  *Cost:* a new iPhone size needs a new line in `scripts/icons/make.js` or it gets the black moment back. The tags
+  live in both HTML pages (iOS reads whichever was added); `test-site-pages.mts` checks they match and every size is right.
 - **Known limit:** if a script never downloads, the splash stays up; there's no screen behind it to show.
 
 **Front page: layout and copy** (2026-12-20, front-page plan Task 1)
