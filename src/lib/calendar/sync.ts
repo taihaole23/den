@@ -14,6 +14,7 @@
 // Which dates: this week's Monday through two weeks on (phoneRead.ts → importWindow). Rows
 // outside that range get deleted, because the phone list no longer has them. Nothing shows
 // them anyway: the roommate page only looks at this week and tomorrow.
+// Events from pasted calendar links (calendar_key "link:…") are left alone.
 
 import { Platform } from 'react-native';
 
@@ -21,7 +22,7 @@ import { readCache, writeCache } from '../deviceCache';
 import { supabase } from '../supabase';
 import { hasCalendarPermission, readPhoneEvents } from './device';
 import { loadEvents } from './events';
-import { planSync, type SourceSetting } from './merge';
+import { phoneKeysToRead, phoneRows, planSync, type SourceSetting } from './merge';
 import { importWindow } from './phoneRead';
 import type { CalendarMode } from './types';
 
@@ -102,7 +103,7 @@ async function runImport(userId: string): Promise<ImportResult> {
   const [sources, stored] = await Promise.all([loadSources(userId), loadEvents(userId)]);
   if (!sources || !stored) return { ok: false, reason: 'offline' };
 
-  const keys = sources.filter((s) => s.mode !== 'off').map((s) => s.calendar_key);
+  const keys = phoneKeysToRead(sources);
   let phone;
   try {
     const { from, to } = importWindow(new Date());
@@ -112,7 +113,8 @@ async function runImport(userId: string): Promise<ImportResult> {
     return { ok: false, reason: 'noPermission' };
   }
 
-  const plan = planSync(phone, sources, stored);
+  // Only the phone's own rows: events from pasted links are never on the phone, so leave them be.
+  const plan = planSync(phone, sources, phoneRows(stored));
 
   // Deletes first, so they free up room under the 500 limit before anything is added.
   for (const ids of chunks(plan.remove, 100)) {
@@ -127,6 +129,7 @@ async function runImport(userId: string): Promise<ImportResult> {
     if (answers.some((a) => a.error)) return { ok: false, reason: 'offline' };
   }
 
+  // Room is counted from ALL my rows (linked ones too), like the database's own limit.
   // Over the limit? Keep the soonest events. (Only a very full calendar gets here.)
   const room = Math.max(0, MAX_EVENTS - (stored.length - plan.remove.length));
   const inserts = [...plan.insert].sort((a, b) => a.starts_at.localeCompare(b.starts_at)).slice(0, room);

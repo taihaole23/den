@@ -1392,6 +1392,8 @@ you, and makes a short to-do list: **add** these, **change** these, **delete** t
 - **Privacy:** if a calendar is shared as "busy only", its titles are wiped from the database, not just hidden.
   Turning a calendar off deletes its events from den.
 - **Skipped:** all-day events, and calendars you haven't switched on.
+- **Links are kept apart (getting ready for calendars added by pasting a link):** their events are never on
+  your phone, so a phone import now ignores them. Before, it would have deleted them as "gone from the phone".
 - **Test it:** `node scripts/test-calendar-merge.mts` → every line says PASS.
 
 ### Calendar schedules (part 3: where it's saved)

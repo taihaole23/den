@@ -34,6 +34,23 @@ export type SyncPlan = {
   remove: string[]; // row ids to delete
 };
 
+// Calendars come from two places: the phone, or a pasted link. A pasted link's calendar_key
+// starts with "link:"; phone calendars use Android's own number ("7"). An import must only
+// compare its own kind, or a phone import would delete every linked event ("not on the phone").
+export function isLinkKey(key: string): boolean {
+  return key.startsWith('link:');
+}
+
+export function phoneRows(stored: CalendarEventRow[]): CalendarEventRow[] {
+  return stored.filter((row) => !isLinkKey(row.calendar_key));
+}
+
+// The calendars to ask the phone for. Links stay out: Android turns every key into a number,
+// so a "link:…" key would make the whole read fail.
+export function phoneKeysToRead(sources: SourceSetting[]): string[] {
+  return sources.filter((s) => s.mode !== 'off' && !isLinkKey(s.calendar_key)).map((s) => s.calendar_key);
+}
+
 // A phone event → the row it should be, or null if it isn't shared.
 export function toRow(e: PhoneEvent, mode: CalendarMode): NewRow | null {
   if (mode === 'off' || e.allDay) return null;

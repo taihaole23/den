@@ -4,7 +4,7 @@
 // Run it:  node scripts/test-calendar-merge.mts
 //   → every line should say PASS.
 
-import { planSync, toRow } from '../src/lib/calendar/merge.ts';
+import { isLinkKey, phoneKeysToRead, phoneRows, planSync, toRow } from '../src/lib/calendar/merge.ts';
 import type { PhoneEvent, SourceSetting } from '../src/lib/calendar/merge.ts';
 import type { CalendarEventRow } from '../src/lib/calendar/types.ts';
 
@@ -183,6 +183,20 @@ check(
     update: [],
     remove: ['row-c'],
   },
+);
+
+// ─── Phone calendars and pasted links are kept apart ───
+const phoneRow = stored('a', { id: 'row-1' });
+const linkRow = stored('link:abc:event', { id: 'row-2', calendar_key: 'link:abc' });
+const both = [phoneRow, linkRow];
+check('isLinkKey: a pasted link', isLinkKey('link:abc'), true);
+check('isLinkKey: a phone calendar', isLinkKey('7'), false);
+check('phoneRows: leaves linked rows out', phoneRows(both), [phoneRow]);
+check('event gone from the phone → only the phone row is removed, never the linked one', planSync([], titles, phoneRows(both)).remove, ['row-1']);
+check(
+  'phoneKeysToRead: shared phone calendars only (Android crashes on a "link:" key)',
+  phoneKeysToRead([source('titles', '7'), source('off', '8'), source('titles', 'link:abc')]),
+  ['7'],
 );
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed.');

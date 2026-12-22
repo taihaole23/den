@@ -729,6 +729,17 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
     `useAnimatedKeyboard()`. ⚠️ Reanimated 4 marks that hook *deprecated* in favour of
     `react-native-keyboard-controller` (a native module, so only with a new build). It still works; swap it
     if it ever breaks or goes away. Untested on a phone yet.
+- **Calendar by link, step 1 (2026-12-22): phone imports ignore linked events.** Calendars added by pasting a
+  link will be saved with a `calendar_key` starting `link:` (phone calendars use Android's number, like `7`).
+  - Problem 1: `planSync` deletes every stored row it can't find on the phone, which would be every linked event.
+    Fix: `runImport` hands it `phoneRows(stored)` only.
+  - Problem 2: `expo-calendar` turns each calendar id into a number (`toLong()`), so one `link:` key makes the
+    whole read throw, and den. would report "no permission". Fix: `phoneKeysToRead(sources)` leaves links out.
+  - The "room under 500" sum still counts all rows, because the database's limit does.
+  - **Checked on the real server (2026-12-22):** a Supabase function can look up a site's addresses before opening
+    it (`Deno.resolveDns`, A and AAAA) and can read where a redirect points (`redirect: 'manual'`). The link
+    safety checks need both. Tested with a throwaway function, since deleted.
+  - Tests: 5 new checks in `test-calendar-merge.mts`. JavaScript only, so it reaches phones as an update, no build.
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -2193,6 +2204,14 @@ lives on Profile, with a preview" above)
   (`ownerAccount`). A solo event usually lists nobody, or only you.
 - **Cost if wrong:** if a calendar app lists you under a different email, a solo event would show as Team.
   Fix: also ignore the event's `organizerEmail`.
+
+**Phone calendars and pasted links are told apart by the key**, decided 2026-12-22
+- **Context:** iPhone people only have the website, which can't read a phone's calendar, so they'll paste a
+  calendar link instead. Both kinds share the same two tables.
+- **Choice:** linked calendars get a key starting `link:`. Each import only compares its own kind.
+- **Why:** no change to the existing tables, and both kinds reuse the same merge rules.
+- **Order matters:** phones must have this update before anyone can add a link, because an older app would
+  delete the linked events.
 
 ## 8. Decisions in progress (undecided)
 
