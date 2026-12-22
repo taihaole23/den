@@ -88,6 +88,15 @@ button, a { font: inherit; color: inherit; border: 0; background: none; cursor: 
 .pill.white:hover { box-shadow: 0 2px 6px rgba(17, 17, 20, .05), 0 10px 24px rgba(17, 17, 20, .09); }
 .pill svg { flex: none; }
 
+/* The front page's three buttons. "Open in your browser" is black and first, except on an iPhone,
+   where "Add to iPhone" is. place.js writes data-place on <html>; without JavaScript there's no
+   data-place, and Add to iPhone hides because its popup couldn't open.
+   When the Android app file exists, add html[data-place="android"] .pill.android / .pill.browser here. */
+html:not([data-place]) .pill.iphone { display: none; }
+html[data-place^="iphone"] .pill.iphone { order: -2; background: var(--ink); color: #fff; box-shadow: none; }
+html[data-place^="iphone"] .pill.android { order: -1; }
+html[data-place^="iphone"] .pill.browser { background: var(--card); color: var(--ink); box-shadow: var(--soft); }
+
 footer.site { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--muted); font-size: 14px; font-weight: 600; }
 footer.site .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
 footer.site .wrap > span:first-child { margin-right: auto; }

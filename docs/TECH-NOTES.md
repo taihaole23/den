@@ -1430,6 +1430,28 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Icon:** the white tile, same as `icon.png`, no rounded corners (iOS cuts them itself).
 - **Known limit:** if a script never downloads, the splash stays up; there's no screen behind it to show.
 
+**iPhone home-screen web app: front page buttons and popup** (2026-12-21, iPhone plan Task 2)
+- **User-agent sniffing** ★ (`src/lib/place.ts`, `site/public/place.js`): normally you test for a *feature*, not a
+  browser name, but no feature says "this browser has Add to Home Screen where our steps say it is". The home-screen
+  app is detected properly, with `navigator.standalone` or `display-mode: standalone`. *Limits:* iPads say they're
+  Macs, so they count as computers; a new iPhone browser that copies Safari's description would get Safari's steps.
+- **Two copies of the rules, one test:** the front page has no build step, so it can't import TypeScript.
+  `scripts/test-place.mts` runs one list of visitors through both (the plain script inside `node:vm`), so they can't drift.
+  The popup's words work the same way (`src/lib/addToIphoneCopy.ts`, checked by `test-site-pages.mts`).
+- **`place.js` is a blocking script in `<head>`** on purpose: it writes `data-place` on `<html>` before the first
+  paint and CSS picks the black button, so no button changes colour after it's drawn. Without JavaScript,
+  Add to iPhone hides (its popup couldn't open) and Open in your browser stays black.
+- **`<dialog>` with `showModal()`** ★: the browser gives the focus trap, Escape, and focus going back to the button for
+  free. Closing waits 220 ms so it can slide away first. While open, the page is locked and padded by the
+  scrollbar's width, so nothing shifts sideways.
+- **Swipe to close uses touch events, not pointer events:** only a non-passive `touchmove` can stop the browser's own
+  scroll part-way, and the sheet still has to scroll on short screens.
+- **The QR is drawn into the HTML** (no library sent to visitors). The test rebuilds it with `qrcode` and compares
+  every square. It opens `/#iphone`; the `#iphone` is removed on close, so a reload doesn't reopen the popup.
+- **Pictures are HTML and CSS, not screenshots:** sharp on any screen, tiny, easy to change when Apple moves a button.
+  Picture 3 (the Add dialog) is not yet matched to a real screenshot.
+- **Later:** when the Android app file exists, one rule in `site.css` makes its button black on Android.
+
 **Front page: layout and copy** (2026-12-20, front-page plan Task 1)
 - **Replaces the placeholder** with the approved draft (v4).
   Still plain HTML + CSS + (next task) one small script, no framework. Shared styles moved to `site/public/site.css` so the

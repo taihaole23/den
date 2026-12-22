@@ -1256,16 +1256,29 @@ open like an app:
   `node scripts/icons/make.js --splash-svg` prints the splash drawing to paste in.
 - *Test it:* `node scripts/test-site-pages.mts`.
 
+### den. on an iPhone's home screen (part 2: "Add to iPhone" on the front page)
+- **Three buttons:** Open in your browser, Add to iPhone, Download for Android. The black one comes first and
+  fits the visitor: Add to iPhone on an iPhone, Open in your browser everywhere else.
+- **`site/public/place.js`** reads the browser's description of itself and decides: computer, iPhone Safari,
+  the home-screen app, another iPhone browser, or Android. The app has the same rules in `src/lib/place.ts`.
+- **On an iPhone** the button slides up "put den. on your iPhone.": three steps with a picture that plays them
+  in a loop. Tap a step to jump to it. Close it with Got it, the dimmed area, or a swipe down. In Chrome or
+  Instagram it first says to open den. in Safari, because the steps only match Safari.
+- **Anywhere else** it shows a QR code. Scanning it opens `den.ericzhong.ca/#iphone`, which pops up the steps by itself.
+- **The words** are in `src/lib/addToIphoneCopy.ts` and typed again in `site/public/index.html`. Change both;
+  the test complains if they differ.
+- *Try changing:* `STEP_MS` in `site/public/front.js` (2700 = each picture stays 2.7 seconds).
+- *Test it:* `node scripts/test-place.mts` and `node scripts/test-site-pages.mts`.
+
 ### The front page (den.ericzhong.ca)
 - **What you see, top to bottom:** the sticky top bar (logo, Statuses / The list / Map / Privacy, black
   **Open den.**) · the giant "your suite, in sync." whose full stop is a round **status dot** (it starts
   purple because Jordan's asleep) · a pretend suite's **who's home.** board with four roommates and two
   little cards floating beside it (desktop only) · a big card with the **six statuses** as buttons · the
   **shared list** · the **map** ("Around, only if you say so.") · three **pokes**, one of them silent ·
-  "get your suite in sync." with another Open den. button · the footer (Privacy, Delete your account,
+  "get your suite in sync." with the three big buttons again · the footer (Privacy, Delete your account,
   Contact).
-- **Download for Android** sits beside both big Open den. buttons (white, so the black one stays the
-  main choice, with a black Android robot head). Google asks for a credit line wherever the robot appears,
+- **Download for Android** is one of the three big buttons (white, with a black Android robot head). Google asks for a credit line wherever the robot appears,
   so the footer ends with one in small print. The app file isn't out yet, so tapping it just fades in "The Android app is almost ready.
   Use den. in your browser for now." (if scripts are blocked, that line simply always shows). When the
   real file exists, the button becomes a link to it.

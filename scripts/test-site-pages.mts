@@ -9,6 +9,10 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 
+import QRCode from 'qrcode';
+
+import { addToIphoneCopy } from '../src/lib/addToIphoneCopy.ts';
+
 const ROOT = 'site/public';
 const SITE = 'https://den.ericzhong.ca/';
 const CONTACT = 'support@ericzhong.ca';
@@ -63,7 +67,7 @@ function checkPage(name: string) {
 
 // ─── Front page ───
 const front = checkPage('index.html');
-check('front: at least 2 "Open den." links to /app', count(front, /href="\/app"/g) >= 2, true);
+check('front: 3 links into the app (top bar and both button groups)', count(front, /href="\/app"/g), 3);
 check('front: 2 "Download for Android" buttons', count(front, /Download for Android/g), 2);
 check('front: each Android button has its own note', ['soon1', 'soon2'].every((id) => front.includes(`aria-describedby="${id}"`) && front.includes(`id="${id}"`)), true);
 check('front: no draft notes left', /draft/i.test(front), false);
@@ -74,6 +78,39 @@ check('front: exactly 1 silent poke', count(front, /class="bubble quiet/g), 1);
 check('front: 6 status chips', count(front, /<button class="chip /g), 6);
 check('front: footer links to /privacy', front.includes('href="/privacy"'), true);
 check('front: footer links to /delete-account', front.includes('href="/delete-account"'), true);
+
+// ─── Front page: the three buttons and the "add to iPhone" popup ───
+check('front: 2 "Add to iPhone" buttons', count(front, /<button class="pill white big iphone"[^>]*>[\s\S]*?Add to iPhone\s*<\/button>/g), 2);
+check('front: 2 "Open in your browser" buttons, black without JavaScript', count(front, /<a class="pill black big browser" href="\/app">Open in your browser<\/a>/g), 2);
+// Blocking (no defer/async/module) and before the styles, so the buttons never swap colour after drawing.
+const placeTag = front.indexOf('<script src="/place.js"></script>');
+check('front: place.js runs before anything draws', placeTag > 0 && placeTag < front.indexOf('</head>'), true);
+
+// The popup's words live in src/lib/addToIphoneCopy.ts (the app's own popup uses them too).
+const popup = front.match(/<dialog[^>]*id="iphoneSteps"[\s\S]*?<\/dialog>/)?.[0] ?? '';
+const popupLines = [
+  addToIphoneCopy.title,
+  addToIphoneCopy.sub,
+  ...addToIphoneCopy.steps.flatMap((s) => [s.title, s.line]),
+  addToIphoneCopy.done,
+];
+for (const line of popupLines) check(`popup: says "${line}"`, popup.includes(`>${line}<`), true);
+check('popup: 3 steps, 3 pictures', `${count(popup, /class="step[ "]/g)} ${count(popup, /class="scene[ "]/g)}`, '3 3');
+check('popup: a line for other iPhone browsers', popup.includes('>Open den.ericzhong.ca in Safari first, then follow these.<'), true);
+
+// The QR for computers and Android: read the drawing back into squares and compare with a fresh one.
+const qrPopup = front.match(/<dialog[^>]*id="iphoneQr"[\s\S]*?<\/dialog>/)?.[0] ?? '';
+check('QR popup: title', qrPopup.includes('>grab your iPhone.<'), true);
+check('QR popup: line', qrPopup.includes('>Point the camera at this. The steps will be waiting on your phone.<'), true);
+const fresh = QRCode.create(`${SITE}#iphone`, { errorCorrectionLevel: 'M' }).modules;
+const drawn = new Set<string>();
+for (const [, x, y, w] of qrPopup.matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g)) {
+  for (let i = 0; i < Number(w); i++) drawn.add(`${Number(x) + i},${y}`);
+}
+const wanted = new Set<string>();
+for (let y = 0; y < fresh.size; y++) for (let x = 0; x < fresh.size; x++) if (fresh.get(y, x)) wanted.add(`${x},${y}`);
+check(`QR popup: opens ${SITE}#iphone`, drawn.size === wanted.size && [...wanted].every((m) => drawn.has(m)), true);
+check('QR popup: drawn at the right size', qrPopup.includes(`viewBox="0 0 ${fresh.size} ${fresh.size}"`), true);
 
 // ─── den. on the iPhone home screen ───
 // iOS reads these when someone taps Add to Home Screen, on the front page or inside the app.

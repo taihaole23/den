@@ -28,6 +28,8 @@
   <link rel="preload" href="/fonts/Figtree_800ExtraBold.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/vendor/lenis.css">
+  <!-- Which device is this? Must run before anything draws, so the right button is black from the start. -->
+  <script src="/place.js"></script>
   <!-- Both run after the page is read (defer / module), in this order: Lenis first, then our script. -->
   <script src="/vendor/lenis.min.js" defer></script>
   <script type="module" src="/front.js"></script>
@@ -52,14 +54,14 @@
       transition: background-color .3s var(--ease);
     }
     .lede { font-size: 21px; color: var(--muted); font-weight: 500; max-width: 40ch; margin: 28px auto 0; line-height: 1.45; text-wrap: balance; }
-    /* Two buttons side by side; they stack when the window is too narrow for both. */
+    /* Three buttons in a row; they wrap when the window is too narrow. Which is black: site.css. */
     .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 34px; }
     .soon { flex-basis: 100%; font-size: 14px; color: var(--muted); font-weight: 600; margin-top: 2px; }
     /* The Android download isn't out yet: with the script running, the note stays hidden until
        someone taps the button (space is kept, so nothing jumps). Without it, the note just shows. */
     .js .soon { opacity: 0; transform: translateY(-4px); transition: opacity .25s var(--ease), transform .25s var(--ease); }
     .js .soon.show { opacity: 1; transform: none; }
-    /* Stacked on phones: same width, so they read as a pair. */
+    /* Stacked on phones: same width, so they read as a set. */
     @media (max-width: 600px) { .ctas .pill.big { width: 100%; max-width: 340px; } }
 
     /* The live suite */
@@ -214,6 +216,89 @@
       .board .top { flex-direction: column; align-items: flex-start; gap: 4px; }
       .count { order: -1; }
     }
+
+    /* ─── "Add to iPhone" popup ───
+       Slides up from the bottom on phones. The QR version is a card in the middle of the window. */
+    html.locked { overflow: hidden; }
+    .sheet {
+      position: fixed; inset: auto 0 0; margin: 0 auto; width: 100%; max-width: 440px; max-height: 100dvh;
+      overflow-y: auto; overscroll-behavior: contain; border: 0; color: var(--ink); background: var(--card);
+      border-radius: 32px 32px 0 0; padding: 12px 22px calc(22px + env(safe-area-inset-bottom));
+    }
+    .sheet::backdrop { background: rgba(17, 17, 20, .4); }
+    .sheet[open] { animation: sheet-in .3s cubic-bezier(.33, 1, .68, 1) backwards; }
+    .sheet[open]::backdrop { animation: dim-in .28s ease-out backwards; }
+    /* Leaving (front.js adds the class, then really closes it): slides on from wherever a swipe left it. */
+    .sheet.leaving { transform: translateY(100%); transition: transform .22s cubic-bezier(.33, 0, .67, 1); }
+    .sheet.leaving::backdrop { opacity: 0; transition: opacity .22s; }
+    @keyframes sheet-in { from { transform: translateY(100%); } }
+    @keyframes dim-in { from { opacity: 0; } }
+    .sheet h2 { font-weight: 800; font-size: 28px; letter-spacing: -.8px; line-height: 1.1; outline: none; }
+    .sub { color: var(--muted); font-size: 16px; font-weight: 500; line-height: 1.4; margin-top: 6px; }
+    .grab { width: 40px; height: 5px; border-radius: 5px; background: var(--line); margin: 0 auto 18px; }
+    .in-other, html[data-place="iphone-other"] .in-safari { display: none; }
+    html[data-place="iphone-other"] .in-other { display: block; }
+
+    /* The looping picture: three small drawings of the iPhone's own screens, so Apple's font and colours. */
+    .stage { height: 196px; border-radius: 24px; background: var(--bg); margin-top: 18px; position: relative; overflow: hidden; font-family: -apple-system, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif; font-size: 15px; }
+    .scene { position: absolute; inset: 0; opacity: 0; transition: opacity .25s; }
+    .scene.on { opacity: 1; }
+    .ios { position: absolute; background: #fff; border-radius: 18px; box-shadow: 0 6px 24px rgba(17, 17, 20, .1); }
+    .ios p { display: flex; align-items: center; justify-content: space-between; padding: 0 18px; color: var(--muted); }
+    .ios p + p { border-top: 1px solid var(--fill); }
+    .ios .hit { color: var(--ink); font-weight: 600; }
+    .ios i { height: 8px; border-radius: 8px; background: var(--fill); }
+    .menu { right: 22px; top: 16px; width: 200px; }
+    .menu p { height: 34px; } .menu .hit { height: 44px; }
+    .address { left: 22px; right: 80px; bottom: 14px; height: 46px; border-radius: 30px; display: grid; place-items: center; font-size: 14px; }
+    .more { right: 22px; bottom: 14px; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; }
+    .list { left: 26px; right: 26px; top: -14px; }
+    .list p { height: 56px; }
+    .add { left: 26px; right: 26px; top: 20px; }
+    .add p { height: 46px; } .add p:nth-child(2) { height: 64px; justify-content: flex-start; gap: 12px; color: var(--ink); }
+    .add b { color: #0A7AFF; font-weight: 600; } .add p:last-child { color: var(--ink); }
+    .add img { border-radius: 11px; border: 1px solid var(--fill); }
+    .switch { width: 46px; height: 27px; border-radius: 20px; background: #34C759; position: relative; }
+    .switch::after { content: ""; position: absolute; right: 2px; top: 2px; width: 23px; height: 23px; border-radius: 50%; background: #fff; }
+    /* The fingertip. Step 1 has two: ••• first, then Share. */
+    .tap { position: absolute; width: 40px; height: 40px; border-radius: 50%; background: rgba(17, 17, 20, .16); border: 2px solid rgba(17, 17, 20, .35); }
+    .scene .tap { right: 34px; top: 23px; }
+    .scene:nth-child(2) .tap { top: 106px; }
+    .scene .tap.first { right: 25px; top: auto; bottom: 17px; }
+    .scene .tap.second { right: 30px; top: 18px; }
+    @media (prefers-reduced-motion: no-preference) {
+      .tap { opacity: 0; }
+      .on .tap { animation: tap 2.6s var(--ease); }
+      .on .tap.first { animation: tap 1.5s var(--ease); }
+      .on .tap.second { animation: tap 1.5s 1s var(--ease) backwards; }
+    }
+    @keyframes tap {
+      0%, 18% { opacity: 0; transform: scale(1.5); }
+      38% { opacity: 1; transform: none; }
+      50% { transform: scale(.8); }
+      66%, 100% { opacity: 0; transform: scale(1.15); }
+    }
+
+    .iphone-steps { list-style: none; margin-top: 10px; }
+    .step { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 66px; padding: 10px 8px; border-radius: 18px; text-align: left; color: var(--muted); transition: color .25s; }
+    .step:focus-visible { border-radius: 18px; outline-offset: -2px; }
+    .step.on { color: var(--ink); }
+    .step .n { width: 32px; height: 32px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--fill); font-weight: 800; font-size: 15px; transition: background-color .25s, color .25s; }
+    .step.on .n { background: var(--ink); color: #fff; }
+    .step b { display: block; font-weight: 700; font-size: 17px; }
+    .step small { display: block; font-weight: 500; font-size: 14px; line-height: 1.35; color: var(--muted); margin-top: 1px; }
+    .sheet .done.big { width: 100%; min-height: 56px; margin-top: 12px; font-size: 17px; }
+
+    .sheet.card { inset: 0; margin: auto; width: calc(100% - 32px); max-width: 560px; height: fit-content; border-radius: 30px; padding: 32px; }
+    .sheet.card[open] { display: flex; align-items: center; gap: 32px; animation-name: card-in; }
+    .sheet.card.leaving { opacity: 0; transform: translateY(8px); transition: transform .22s, opacity .22s; }
+    @keyframes card-in { from { opacity: 0; transform: translateY(14px); } }
+    .qr { width: 188px; height: 188px; flex: none; }
+    .card .done { margin-top: 20px; }
+    @media (max-width: 560px) { .sheet.card[open] { flex-direction: column; text-align: center; gap: 24px; } }
+    @media (prefers-reduced-motion: reduce) {
+      .sheet::backdrop, .sheet[open]::backdrop, .sheet.leaving::backdrop { animation: none; transition: none; }
+    }
   </style>
 </head>
 <body>
@@ -231,7 +316,11 @@
     <h1>your suite,<br>in sync<span class="stop s-sleep" id="stop" aria-hidden="true"></span><span class="sr">.</span></h1>
     <p class="lede">One glance tells you who's home, who's asleep and who's down to hang. Made for dorm roommates.</p>
     <div class="ctas">
-      <a class="pill black big" href="/app">Open den. in your browser</a>
+      <a class="pill black big browser" href="/app">Open in your browser</a>
+      <button class="pill white big iphone" type="button" aria-haspopup="dialog">
+        <svg width="20" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="1.5" width="14" height="21" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>
+        Add to iPhone
+      </button>
       <button class="pill white big android" type="button" aria-describedby="soon1">
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.6 10.4 5.9 7.5M16.4 10.4l1.7-2.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M2.8 18.5a9.2 9.2 0 0 1 18.4 0z" fill="currentColor"/><circle cx="8.3" cy="14.6" r="1.15" fill="#fff"/><circle cx="15.7" cy="14.6" r="1.15" fill="#fff"/></svg>
         Download for Android
@@ -331,7 +420,11 @@
     <h3>get your suite<br>in sync.</h3>
     <p class="lede">Start a suite, send your roommates the code, and you're set.</p>
     <div class="ctas">
-      <a class="pill black big" href="/app">Open den. in your browser</a>
+      <a class="pill black big browser" href="/app">Open in your browser</a>
+      <button class="pill white big iphone" type="button" aria-haspopup="dialog">
+        <svg width="20" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="1.5" width="14" height="21" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>
+        Add to iPhone
+      </button>
       <button class="pill white big android" type="button" aria-describedby="soon2">
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.6 10.4 5.9 7.5M16.4 10.4l1.7-2.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M2.8 18.5a9.2 9.2 0 0 1 18.4 0z" fill="currentColor"/><circle cx="8.3" cy="14.6" r="1.15" fill="#fff"/><circle cx="15.7" cy="14.6" r="1.15" fill="#fff"/></svg>
         Download for Android
@@ -349,6 +442,47 @@
   <!-- Google's brand rules: the robot is CC BY 3.0 and needs this credit; "Android" needs the trademark line. -->
   <p class="credit">The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. Android is a trademark of Google LLC.</p>
 </div></footer>
+
+<!-- "Add to iPhone": the steps on an iPhone, a QR code everywhere else (front.js picks). The words are the
+     same as the app's popup (src/lib/addToIphoneCopy.ts); test-site-pages.mts checks they match. -->
+<dialog class="sheet" id="iphoneSteps" aria-labelledby="iphoneStepsTitle">
+  <div class="grab" aria-hidden="true"></div>
+  <h2 id="iphoneStepsTitle" tabindex="-1" autofocus>put den. on your iPhone.</h2>
+  <p class="sub in-safari">No App Store needed. Just a few taps.</p>
+  <p class="sub in-other">Open den.ericzhong.ca in Safari first, then follow these.</p>
+  <div class="stage" aria-hidden="true">
+    <div class="scene on">
+      <div class="ios menu"><p class="hit">Share <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m-4 4 4-4 4 4M8 10H6v11h12V10h-2"/></svg></p><p><i style="width:58%"></i></p><p><i style="width:42%"></i></p></div>
+      <div class="ios address">den.ericzhong.ca</div>
+      <div class="ios more"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></div>
+      <span class="tap first"></span><span class="tap second"></span>
+    </div>
+    <div class="scene">
+      <div class="ios list"><p>Add to Quick Note</p><p>Find on Page</p><p class="hit">Add to Home Screen <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 8v8M8 12h8"/></svg></p></div>
+      <span class="tap"></span>
+    </div>
+    <div class="scene">
+      <div class="ios add"><p><span>Cancel</span><b>Add</b></p><p><img src="/apple-touch-icon.png" width="44" height="44" alt="">den.</p><p>Open as Web App <span class="switch"></span></p></div>
+      <span class="tap"></span>
+    </div>
+  </div>
+  <ol class="iphone-steps">
+    <li><button class="step on" type="button" aria-current="step"><span class="n" aria-hidden="true">1</span><span><b>Tap •••, then Share</b><small>No •••? Share is in the toolbar.</small></span></button></li>
+    <li><button class="step" type="button"><span class="n" aria-hidden="true">2</span><span><b>Tap Add to Home Screen</b><small>Scroll down a little to find it.</small></span></button></li>
+    <li><button class="step" type="button"><span class="n" aria-hidden="true">3</span><span><b>Tap Add</b><small>Leave “Open as Web App” on.</small></span></button></li>
+  </ol>
+  <button class="pill black big done" type="button">Got it</button>
+</dialog>
+
+<dialog class="sheet card" id="iphoneQr" aria-labelledby="iphoneQrTitle">
+  <!-- Opens https://den.ericzhong.ca/#iphone, which shows the steps by itself on an iPhone. -->
+  <svg class="qr" viewBox="0 0 29 29" shape-rendering="crispEdges" role="img" aria-label="QR code for den.ericzhong.ca"><path fill="#111114" d="M0 0h7v1h-7zM8 0h3v1h-3zM12 0h4v1h-4zM18 0h3v1h-3zM22 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM12 1h2v1h-2zM16 1h1v1h-1zM20 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM9 2h2v1h-2zM16 2h1v1h-1zM18 2h1v1h-1zM20 2h1v1h-1zM22 2h1v1h-1zM24 2h3v1h-3zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h1v1h-1zM10 3h1v1h-1zM12 3h1v1h-1zM14 3h2v1h-2zM17 3h1v1h-1zM19 3h1v1h-1zM22 3h1v1h-1zM24 3h3v1h-3zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM9 4h2v1h-2zM14 4h1v1h-1zM16 4h2v1h-2zM19 4h2v1h-2zM22 4h1v1h-1zM24 4h3v1h-3zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM12 5h2v1h-2zM15 5h2v1h-2zM19 5h2v1h-2zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h7v1h-7zM8 7h1v1h-1zM15 7h5v1h-5zM0 8h1v1h-1zM2 8h2v1h-2zM5 8h3v1h-3zM12 8h2v1h-2zM15 8h1v1h-1zM17 8h1v1h-1zM19 8h1v1h-1zM22 8h1v1h-1zM25 8h1v1h-1zM27 8h2v1h-2zM2 9h1v1h-1zM4 9h2v1h-2zM7 9h2v1h-2zM10 9h2v1h-2zM13 9h3v1h-3zM17 9h8v1h-8zM28 9h1v1h-1zM0 10h4v1h-4zM5 10h3v1h-3zM10 10h4v1h-4zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h2v1h-2zM23 10h2v1h-2zM26 10h2v1h-2zM1 11h1v1h-1zM5 11h1v1h-1zM8 11h1v1h-1zM10 11h2v1h-2zM16 11h1v1h-1zM18 11h1v1h-1zM20 11h5v1h-5zM28 11h1v1h-1zM0 12h3v1h-3zM6 12h1v1h-1zM9 12h1v1h-1zM11 12h2v1h-2zM14 12h2v1h-2zM17 12h3v1h-3zM25 12h2v1h-2zM1 13h1v1h-1zM5 13h1v1h-1zM7 13h1v1h-1zM9 13h3v1h-3zM14 13h1v1h-1zM16 13h2v1h-2zM19 13h1v1h-1zM21 13h3v1h-3zM26 13h3v1h-3zM1 14h3v1h-3zM6 14h1v1h-1zM8 14h1v1h-1zM10 14h1v1h-1zM13 14h1v1h-1zM15 14h3v1h-3zM19 14h2v1h-2zM22 14h1v1h-1zM24 14h1v1h-1zM26 14h3v1h-3zM0 15h5v1h-5zM7 15h1v1h-1zM9 15h1v1h-1zM14 15h1v1h-1zM16 15h1v1h-1zM19 15h5v1h-5zM27 15h1v1h-1zM2 16h1v1h-1zM5 16h3v1h-3zM10 16h1v1h-1zM12 16h1v1h-1zM14 16h2v1h-2zM18 16h4v1h-4zM23 16h3v1h-3zM27 16h1v1h-1zM1 17h1v1h-1zM4 17h1v1h-1zM14 17h1v1h-1zM16 17h2v1h-2zM20 17h1v1h-1zM23 17h1v1h-1zM25 17h3v1h-3zM0 18h1v1h-1zM2 18h2v1h-2zM6 18h1v1h-1zM9 18h1v1h-1zM12 18h5v1h-5zM18 18h1v1h-1zM21 18h4v1h-4zM26 18h1v1h-1zM2 19h1v1h-1zM7 19h2v1h-2zM13 19h2v1h-2zM16 19h3v1h-3zM20 19h2v1h-2zM26 19h1v1h-1zM1 20h1v1h-1zM3 20h4v1h-4zM10 20h2v1h-2zM13 20h2v1h-2zM16 20h3v1h-3zM20 20h7v1h-7zM8 21h2v1h-2zM11 21h2v1h-2zM16 21h1v1h-1zM20 21h1v1h-1zM24 21h5v1h-5zM0 22h7v1h-7zM8 22h3v1h-3zM12 22h1v1h-1zM14 22h1v1h-1zM17 22h1v1h-1zM19 22h2v1h-2zM22 22h1v1h-1zM24 22h2v1h-2zM27 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM12 23h4v1h-4zM20 23h1v1h-1zM24 23h2v1h-2zM28 23h1v1h-1zM0 24h1v1h-1zM2 24h3v1h-3zM6 24h1v1h-1zM9 24h1v1h-1zM11 24h2v1h-2zM17 24h1v1h-1zM20 24h5v1h-5zM26 24h2v1h-2zM0 25h1v1h-1zM2 25h3v1h-3zM6 25h1v1h-1zM8 25h4v1h-4zM15 25h2v1h-2zM21 25h1v1h-1zM23 25h3v1h-3zM28 25h1v1h-1zM0 26h1v1h-1zM2 26h3v1h-3zM6 26h1v1h-1zM8 26h2v1h-2zM13 26h2v1h-2zM19 26h2v1h-2zM23 26h1v1h-1zM26 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM9 27h1v1h-1zM12 27h1v1h-1zM14 27h1v1h-1zM16 27h1v1h-1zM18 27h4v1h-4zM24 27h2v1h-2zM27 27h1v1h-1zM0 28h7v1h-7zM8 28h2v1h-2zM13 28h1v1h-1zM15 28h1v1h-1zM18 28h5v1h-5zM27 28h1v1h-1z"/></svg>
+  <div>
+    <h2 id="iphoneQrTitle" tabindex="-1" autofocus>grab your iPhone.</h2>
+    <p class="sub">Point the camera at this. The steps will be waiting on your phone.</p>
+    <button class="pill black done" type="button">Got it</button>
+  </div>
+</dialog>
 
 </body>
 </html>

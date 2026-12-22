@@ -255,6 +255,112 @@ for (const btn of document.querySelectorAll('.android')) {
   });
 }
 
+// ─── Add to iPhone: the steps on an iPhone, a QR code everywhere else ────────
+const STEP_MS = 2700; // how long each picture stays before the next
+const LEAVE_MS = 220; // matches .sheet.leaving in index.html
+const CLOSE_SWIPE_PX = 90; // a shorter swipe down slides back up
+const onIphone = document.documentElement.dataset.place?.startsWith('iphone') ?? false;
+const stepsSheet = document.getElementById('iphoneSteps');
+const qrSheet = document.getElementById('iphoneQr');
+const scenes = [...stepsSheet.querySelectorAll('.scene')];
+const steps = [...stepsSheet.querySelectorAll('.step')];
+let stepTimer = null;
+
+function showStep(i) {
+  scenes.forEach((scene, n) => scene.classList.toggle('on', n === i));
+  steps.forEach((button, n) => {
+    button.classList.toggle('on', n === i);
+    if (n === i) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
+  });
+  // With reduced motion the picture stays on the step you picked.
+  clearTimeout(stepTimer);
+  if (!reduce) stepTimer = setTimeout(() => showStep((i + 1) % steps.length), STEP_MS);
+}
+steps.forEach((button, i) => button.addEventListener('click', () => showStep(i)));
+
+function openSheet(sheet) {
+  if (sheet.open) return;
+  // Hold the page still behind it. The padding stands in for the scrollbar, so nothing shifts.
+  const root = document.documentElement;
+  root.style.paddingRight = `${innerWidth - root.clientWidth}px`;
+  root.classList.add('locked');
+  lenis?.stop();
+  sheet.showModal();
+  if (sheet === stepsSheet) showStep(0);
+}
+
+function closeSheet(sheet) {
+  if (!sheet.open || sheet.classList.contains('leaving')) return;
+  sheet.classList.add('leaving');
+  sheet.style.transform = '';
+  sheet.style.transition = '';
+  setTimeout(() => sheet.close(), reduce ? 0 : LEAVE_MS);
+}
+
+for (const sheet of [stepsSheet, qrSheet]) {
+  sheet.querySelector('.done').addEventListener('click', () => closeSheet(sheet));
+  // Escape: slide away like the other ways out, instead of vanishing.
+  sheet.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    closeSheet(sheet);
+  });
+  // The dimmed area counts as the dialog itself, so check the tap landed outside its box.
+  sheet.addEventListener('click', (e) => {
+    const box = sheet.getBoundingClientRect();
+    const inside = e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+    if (e.target === sheet && !inside) closeSheet(sheet);
+  });
+  // Runs however it closed, so the page can never stay locked.
+  sheet.addEventListener('close', () => {
+    clearTimeout(stepTimer);
+    sheet.classList.remove('leaving');
+    document.documentElement.classList.remove('locked');
+    document.documentElement.style.paddingRight = '';
+    lenis?.start();
+    // Forget #iphone, so a reload doesn't open the popup again.
+    if (location.hash === '#iphone') history.replaceState(null, '', location.pathname + location.search);
+  });
+}
+
+// Swipe down to close. Only from the top of the sheet, so it still scrolls on short screens.
+let swipeFrom = null;
+let swiped = 0;
+stepsSheet.addEventListener('touchstart', (e) => {
+  swipeFrom = e.touches.length === 1 && stepsSheet.scrollTop <= 0 ? e.touches[0].clientY : null;
+  swiped = 0;
+}, { passive: true });
+stepsSheet.addEventListener('touchmove', (e) => {
+  if (swipeFrom === null || stepsSheet.classList.contains('leaving')) return;
+  const down = e.touches[0].clientY - swipeFrom;
+  if (down <= 0 && swiped === 0) {
+    swipeFrom = null; // going up first: that's a scroll
+    return;
+  }
+  if (e.cancelable) e.preventDefault();
+  swiped = Math.max(0, down);
+  stepsSheet.style.transition = 'none';
+  stepsSheet.style.transform = `translateY(${swiped}px)`;
+}, { passive: false });
+const endSwipe = (e) => {
+  if (swipeFrom === null) return;
+  swipeFrom = null;
+  if (e.type === 'touchend' && swiped > CLOSE_SWIPE_PX) {
+    closeSheet(stepsSheet);
+  } else if (swiped > 0) {
+    stepsSheet.style.transition = 'transform .2s cubic-bezier(.33, 1, .68, 1)';
+    stepsSheet.style.transform = '';
+  }
+};
+stepsSheet.addEventListener('touchend', endSwipe);
+stepsSheet.addEventListener('touchcancel', endSwipe);
+
+for (const btn of document.querySelectorAll('.pill.iphone')) {
+  btn.addEventListener('click', () => openSheet(onIphone ? stepsSheet : qrSheet));
+}
+// The QR code's address: an iPhone goes straight to the steps.
+if (onIphone && location.hash === '#iphone') openSheet(stepsSheet);
+
 // ─── The shared list: tap to tick off ────────────────────────────────────────
 for (const item of document.querySelectorAll('#listPanel .item')) {
   item.addEventListener('click', () => {
