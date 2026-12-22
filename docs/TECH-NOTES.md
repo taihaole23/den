@@ -73,6 +73,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 ### Dev tools
 | Tool | Version | What it does |
 |---|---|---|
+| `ical.js` | 2.2.1 (exact) | Reads calendar files (`.ics`) and works out repeat rules (added 2026-12-22, MPL-2.0, no dependencies). Used by the `calendar-link` server function, which gets it from `npm:ical.js@2.2.1`; it's a dev dependency here only so the tests can run. Not in the app, so the Android fingerprint didn't change. Keep both versions the same. |
 | `eslint` + `eslint-config-expo` | ^9 / ~58.0.4 | Finds code problems. Run with `npm run lint`. No Prettier (the files aren't Prettier-formatted). |
 | `@types/react`, `@types/react-dom`, `@types/qrcode` | | Type information for TypeScript. |
 | EAS Build (`eas.json`) | | Expo's cloud builds. Profile `development` makes an installable `.apk` with the dev client. |
@@ -104,7 +105,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | **Supabase database (REST)** | Read and write tables: `from('statuses').upsert(...)`, `.select()`, `.update()` | `src/lib/profile.ts`, `status.ts`, `members.ts`, `list.ts`, `suite.ts`, `locations.ts` | API, through the supabase-js SDK |
 | **Supabase RPC** (database functions) | `create_suite`, `join_suite`, `remove_member`, `reset_suite_code`, `set_suite_home` | `src/lib/suite.ts` (`supabase.rpc(...)`) | API, through the SDK |
 | **Supabase Auth** | Email code sign-in (`signInWithOtp`, `verifyOtp`), changing your email (`updateUser({ email })` + `verifyOtp` type `email_change`), session refresh, sign-out | `src/lib/auth.ts`, `src/state/Session.tsx`, `src/lib/supabase.ts` | API, through the SDK |
-| **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers. `send-pings` (B3b): sends the due status pings through Expo. `poke` (2026-12-18): one roommate pokes another | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts`; `send-pings` is called by Supabase Cron only (`supabase/functions/send-pings/`); `src/lib/poke.ts` → `supabase/functions/poke/`. Both push functions share `supabase/functions/_shared/expo.ts` | Our own server code (Deno) |
+| **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers. `send-pings` (B3b): sends the due status pings through Expo. `poke` (2026-12-18): one roommate pokes another. `calendar-link` (2026-12-22): opens a pasted calendar link and answers with its events | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts`; `send-pings` is called by Supabase Cron only (`supabase/functions/send-pings/`); `src/lib/poke.ts` → `supabase/functions/poke/`. Both push functions share `supabase/functions/_shared/expo.ts` | Our own server code (Deno) |
 | **Supabase Cron + pg_net + Vault** (B3b) | Cron (`pg_cron`) runs `private.kick_send_pings()` every 5 s (0022; was 30 s); it calls `send-pings` over the web with `pg_net` only when a ping is due. Vault keeps `project_url` and `send_pings_secret` encrypted in the database | `supabase/migrations/0020_send_pings_cron.sql` | Database extensions |
 | **Expo Push Service** (B3b) | Takes our pings and hands them to Firebase: `POST https://exp.host/--/api/v2/push/send`, one request per ping since B7 (≤ 100 per request) | `supabase/functions/_shared/expo.ts` (moved from `send-pings/` 2026-12-18, now shared with `poke`; and `scripts/push-test.ps1` by hand) | API (plain `fetch`) |
 | **Supabase Realtime** | Live updates over one WebSocket: Postgres Changes on a private channel | `src/lib/realtime.ts`, `src/state/LiveUpdates.tsx` | API (WebSocket), through the SDK |
@@ -750,6 +751,36 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
     function checks the link first and only says `bad_link`, so a link never lands in a log.
   - **Tests:** `rls_check.sql` 523–553 (31; Erin's account deletion moved from 523 to 550). Practised on PGlite
     first, with the undo: old calendar rows, rules and permissions were identical before and after.
+- **Calendar by link, step 3 (2026-12-22): the server function `calendar-link`** (`supabase/functions/calendar-link/`,
+  JWT verification on, like `poke`). The app doesn't call it yet (step 4).
+  - **Requests:** `check` / `add` (with a link) and `read` (my saved, shared links). Unknown fields, a window over 16
+    days, or one starting more than 8 days from now → 400. The person always comes from the sign-in token.
+  - **Answers** are status 200 with `{ ok: false, reason }` when the link is the problem. `read` answers per calendar:
+    `ok`, `stopped` (gone, or not a calendar any more) or `retry`. It never saves events; the app will.
+  - **Opening safely (`safeOpen.ts`):** the risk is called **SSRF**: tricking a server into opening something only it
+    can reach. So: `https` on the normal port, every address of the site must be public, checked again at each
+    redirect (3 at most). 10 s in total, 5 MB counted while reading. All refusals say `retry`, so the answer doesn't
+    reveal which private addresses exist.
+  - **Known gap:** a site could change its address between our check and the opening (**DNS rebinding**). Deno's `fetch`
+    can't be told which address to use. It would only ever get calendar events back, never a page.
+  - **Dead links, checked on the real sites:** Google answers 404, Apple 400, Outlook redirects to
+    `errorFE.aspx?httpCode=404`. All three become `gone`.
+  - **Reading (`readCalendar.ts`):** `ical.js` parses and steps through repeat rules; UNTIL, EXDATE, moved repeats and
+    zones are ours. Gotchas found:
+    - One hostile rule can loop forever *inside* one `next()`, also in a time zone's rules. `countedIterator` counts
+      the inner loops (50,000 per file).
+    - A daily class from 2010 would use thousands of steps, so `jumpAhead` starts near today, whole rounds later.
+    - `ical.js` compares UNTIL as if all zones were the same, which can lose the last repeat. We check it ourselves.
+    - It searches the whole file for the zone of every time (10 s for 30,000 events). `rememberZones` does it once.
+    - Its rules for "week 12 of the year" find nothing, so we answer `retry` instead of "no events".
+  - **Logs:** counts and codes only. `fetch` puts the link in its error messages and `ical.js` puts calendar lines in
+    its own, so no message is ever logged.
+  - **Limit to know:** Supabase allows about 2 s of computing per request. Ten huge calendars at once could hit it; the
+    app would then keep the saved events and say it couldn't check.
+  - **Not handled:** a change with `RANGE=THISANDFUTURE` moves only that one repeat (Google and Apple split the series
+    instead of using it).
+  - **Tests:** `node supabase/tests/calendar_link_check.mjs` (128), with sample files in `supabase/tests/calendars/`.
+    `index.ts` was also run in Deno on the PC, with a pretend Supabase and Google's public holiday calendar.
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -915,6 +946,9 @@ treat it as public) and their own normal account. They have no secret key.
     left behind. Its Storage service switches on `storage.allow_delete_query` when it deletes for the app, so the
     test does too. Without that, "Casey deletes Bob's photo" passed for the wrong reason: Supabase's block
     stopped her, not our rule, and both use error 42501.
+- **`supabase/tests/calendar_link_check.mjs`** (2026-12-22): run `node supabase/tests/calendar_link_check.mjs`. No
+  internet or database needed: it gives the `calendar-link` code a pretend internet (private addresses, redirects,
+  slow and huge sites) and made-up calendar files, some built to keep a server busy forever.
 - **`supabase/tests/realtime_check.mjs`**: run `node --env-file=.env.local supabase/tests/realtime_check.mjs`.
   It acts as a signed-out stranger, joins a public and a private channel, and tries to echo a message to
   itself. "Refused / no echo" = PASS.
@@ -2233,6 +2267,19 @@ lives on Profile, with a preview" above)
 - **Why:** the app reads `calendar_sources` directly, so one wrong permission there would show the link. A table with no
   permissions at all is hard to open by accident.
 - **Cost:** den. can't show you a link you already pasted. To change one, remove the calendar and add it again.
+
+**A linked event's key uses the date written in the file**, decided 2026-12-22
+- **Context:** an import finds "the same event" by its key. Android's key uses the day in the phone's own time zone.
+- **Choice:** `link:<calendar>:<hash of the event's id>`, and `@<original day>#<n>` for repeats, with the day exactly as
+  the calendar file writes it.
+- **Why:** the same link gets read on a phone in one time zone and a laptop in another. A converted day could differ,
+  and the import would delete the event and add it again without your edits.
+- **Plus:** a repeat moved to another day keeps its key, so it keeps your rename (on Android it doesn't).
+
+**If a calendar file looks wrong, change nothing**, decided 2026-12-22
+- **Context:** events missing from an import get deleted. A download cut in half looks like many deleted events.
+- **Choice:** no `END:VCALENDAR`, a line that makes no sense, or too much work → `retry` for that calendar.
+- **Cost:** one broken line in a calendar stops that whole calendar from updating. Better than losing edits.
 
 ## 8. Decisions in progress (undecided)
 

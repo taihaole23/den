@@ -1420,6 +1420,21 @@ For iPhone roommates, who will paste a calendar link on the website. This part i
 - **Removing:** deleting the calendar or your account deletes the link with it.
 - **Test it:** run `0028`, then `rls_check.sql` (523–553 PASS).
 
+### Calendar by link (part 2: the server opens the link)
+A web page isn't allowed to open files on other sites, so a small program on Supabase does it: the
+`calendar-link` server function. You still can't add a link in den. (that's part 3).
+- **Where:** `supabase/functions/calendar-link/`. `safeOpen.ts` opens the link, `readCalendar.ts` turns the file
+  into events, `request.ts` decides what the app may ask, `index.ts` checks who's signed in.
+- **Three things it can do:** *check* a link (name, colour, how many events), *add* it (saved as "Not shared"), and
+  *read* your saved links (their events, or what went wrong with each one).
+- **It's careful:** only normal public websites, never something private inside the server's own network. It gives up
+  after 10 seconds, 5 MB, or a repeat rule made to run forever. Links never show up in answers or logs.
+- **It never guesses:** if a file is cut off or broken, it says "try again" instead of "fewer events", because den.
+  deletes events that are missing from the answer.
+- **Your edits stick:** each event gets a key made from its own id (plus its original day, for repeats). The key is
+  the same on every device, so a rename in den. survives the next import.
+- **Test it:** `node supabase/tests/calendar_link_check.mjs` → every line says PASS.
+
 ### Calendar schedules (part 4: the roommate page reads them)
 The roommate page's **Tomorrow** list and **Free this week** grid now come from the database. The fake
 schedules are gone from `src/data/mock.ts`.
