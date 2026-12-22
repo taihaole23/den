@@ -105,6 +105,10 @@ for (const [name, html] of [[TEMPLATE, template], [`${ROOT}/index.html`, front]]
 }
 check('apple-touch-icon.png exists', existsSync(`${ROOT}/apple-touch-icon.png`), true);
 check('template: keeps what Expo fills in', ['%LANG_ISO_CODE%', '%WEB_TITLE%', 'id="root"'].every((t) => template.includes(t)), true);
+// iOS colours the strip behind the clock from this: fixed, full width, over 10px tall, solid.
+const clockTint = template.match(/#clock-tint \{([^}]*)\}/)?.[1] ?? '';
+check('template: clock strip colour is there to copy', template.includes('<div id="clock-tint"') &&
+  ['position: fixed', 'top: 0', 'left: 0', 'right: 0', 'height: 12px', 'background: #F2F3F5'].every((rule) => clockTint.includes(rule)), true);
 check('template: has the splash', template.includes('id="splash"'), true);
 
 // While den. starts from the home screen, iOS shows a picture that exactly fits that iPhone, or its

@@ -1255,6 +1255,8 @@ open like an app:
   itself, black if the phone is in dark mode. A picture that exactly fits the iPhone covers that. It's the same
   grey and logo as the splash, in the same spot, so you can't see the hand-over. iOS saves these **when the icon
   is added**, so after changing them, remove den. from the home screen and add it again.
+- **The strip behind the clock** gets its colour from `#clock-tint`, a hidden grey bar at the very top of
+  `public/index.html`. iOS copies the colour of whatever solid bar is fixed there; with none, it's black in dark mode.
 - **Always light:** a `color-scheme: light` tag tells the browser not to use dark mode's black anywhere.
 - **Phone builds are untouched:** Android uses `WebSplash.tsx`, which does nothing.
 - *Change the icon or logo:* `scripts/icons/make.js` makes the website's icons too, and

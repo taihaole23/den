@@ -78,6 +78,20 @@
         }
       }
 
+      /* From the home screen, iOS colours the strip behind the clock by copying a solid, fixed element at
+         the page's top edge (over 10px tall, full width). It ignores theme-color and the page's own
+         background, and with nothing to copy it goes black in dark mode. So this one always stays.
+         It's behind the app, where nobody sees it. */
+      #clock-tint {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 12px;
+        background: #F2F3F5;
+        pointer-events: none;
+      }
+
       /* The splash: "den." on grey until the first screen is drawn. src/components/WebSplash.web.tsx
          adds .gone, then removes it. Taps always go through it. */
       #splash {
@@ -117,6 +131,8 @@
 
   <body>
     <noscript> You need to enable JavaScript to run this app. </noscript>
+    <!-- Before #root, so the app draws on top of it. -->
+    <div id="clock-tint" aria-hidden="true"></div>
     <!-- The root element for your Expo app. -->
     <div id="root"></div>
     <!-- Drawn by: node scripts/icons/make.js --splash-svg -->
