@@ -1452,6 +1452,20 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   Picture 3 (the Add dialog) is not yet matched to a real screenshot.
 - **Later:** when the Android app file exists, one rule in `site.css` makes its button black on Android.
 
+**iPhone home-screen web app: tip card and popup inside den.** (2026-12-21, iPhone plan Task 3)
+- **The popup is a component, not a route** ★: every other sheet has its own address (`/status`), but Add to Home Screen
+  looks at the page's address, so this one must not change it. *Cost:* a route or `<dialog>` handles focus and Escape for
+  you; here the component does it (focus to the title, Escape closes, focus back to Show me, `aria-modal`).
+- **Drawn in the tabs' overlay,** above the island, so its dimmed background covers the tab bar. The card sits there too, but on Home only.
+- **"On Home" comes from `useSegments()`,** and keeps its last answer while a sheet with its own address is open,
+  so the card doesn't blink out behind Change status.
+- **`src/lib/iphoneTip.ts` is a tiny store** (`useSyncExternalStore`, like `pendingInvite.ts`): the layout and Home read the
+  same answer. The copy in memory means × works even if the browser blocks storage; it just comes back next visit.
+- **The fingertip uses Reanimated's CSS animations** (`animationName` with keyframes), so the browser runs the same
+  keyframes as the front page. With reduced motion it holds still and the loop stops.
+- **`WebSplash` ignores the card:** the splash fades at the first readable words, and the card can be drawn before Home is.
+- **Sideways iPhones** are wide enough for the desktop board, so the card hides there; a popup already open stays open.
+
 **Front page: layout and copy** (2026-12-20, front-page plan Task 1)
 - **Replaces the placeholder** with the approved draft (v4).
   Still plain HTML + CSS + (next task) one small script, no framework. Shared styles moved to `site/public/site.css` so the

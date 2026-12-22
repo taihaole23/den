@@ -6,19 +6,22 @@
 // The toast for "your status didn't save" lives here, above the island, because by the
 // time a save fails the status sheet has closed and you could be on any tab.
 //
+// iPhone Safari also gets a tip card above the island, on Home only (SafariTip): "Nicer full screen".
+//
 // Desktop board (web, 768px+ wide; src/lib/boardLayout.ts): the same tabs, with no island.
 // Who's home sits in a column on the left (GlanceColumn), and the tabs show in a panel on the
 // right with a List / Map / Settings switcher (BoardPanel). It's the same navigator at every
 // width, in the same place in the tree, so resizing across 768px keeps you on the same page.
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import { Redirect } from 'expo-router';
+import { Redirect, useSegments } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
 
 import { BoardPanel } from '../../components/board/BoardPanel';
 import { GlanceColumn } from '../../components/board/GlanceColumn';
 import { IslandTabBar, useIslandClearance } from '../../components/IslandTabBar';
+import { SafariTip } from '../../components/iphone/SafariTip';
 import { PingTapOpener } from '../../components/PingTapOpener';
 import { Toast } from '../../components/Toast';
 import { dropPingTap } from '../../lib/push';
@@ -28,11 +31,23 @@ import { useMyStatus } from '../../state/MyStatus';
 import { useStartRoute } from '../../state/startRoute';
 import { colors, space } from '../../theme';
 
+// Is Home the page showing in the tabs? Not its roommate pages, which open inside the Home tab.
+// Sheets like Change status sit on top of the tabs and have their own address, so while one is
+// open the answer stays what it was.
+function useOnHome() {
+  const segments: string[] = useSegments();
+  const [onHome, setOnHome] = useState(false);
+  const now = segments[0] === '(tabs)' ? segments[1] === '(home)' && segments.length === 2 : onHome;
+  if (now !== onHome) setOnHome(now);
+  return now;
+}
+
 export default function TabsLayout() {
   const start = useStartRoute();
   const { statusToast, hideStatusToast } = useMyStatus();
   const islandClearance = useIslandClearance();
   const isBoard = useIsBoard();
+  const onHome = useOnHome();
   const sentAway = !start.loading && start.href !== '/';
   // Signed out or not set up: forget any tapped ping, so it never opens a page after you sign in.
   useEffect(() => {
@@ -70,6 +85,8 @@ export default function TabsLayout() {
 
   const overlay = (
     <>
+      {/* iPhone Safari only: "Nicer full screen". Before the toast, so a toast draws on top of it. */}
+      {Platform.OS === 'web' && <SafariTip onHome={onHome && !isBoard} bottom={islandClearance + space.sm} />}
       {/* Sits just above the island (on the board: at the bottom of the panel), on whichever tab you're on. */}
       <Toast toast={statusToast} bottom={islandClearance + space.sm} onDismiss={hideStatusToast} />
       {/* Tapped a ping? Opens that roommate's page (src/lib/push.ts remembers the tap). */}

@@ -45,6 +45,7 @@ import { PressableScale } from '../../../components/PressableScale';
 import { PullToRefresh } from '../../../components/PullToRefresh';
 import { lastPanelTab } from '../../../lib/boardPanelTab';
 import { useRoommateEvents } from '../../../lib/calendar/events';
+import { TIP_HEIGHT, useIphoneTip } from '../../../lib/iphoneTip';
 import { getDayLine, getHeadcount, homeCopy } from '../../../lib/suiteCopy';
 import { useIsBoard } from '../../../lib/useIsBoard';
 import { useMyStatus } from '../../../state/MyStatus';
@@ -83,6 +84,7 @@ function HomeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const islandClearance = useIslandClearance();
+  const { visible: tipShowing } = useIphoneTip(); // iPhone Safari's card above the island
   const { me, myView, myCheckIn, extendMyStatus } = useMyStatus(); // shared, so it updates the moment "Update status" is tapped
   const { suite, refreshMembers } = useSuite();
   const { userId } = useSession();
@@ -130,8 +132,8 @@ function HomeScreen() {
           styles.content,
           {
             paddingTop: insets.top + space.xxl,
-            // Room at the bottom so the last row scrolls clear of the island tab bar.
-            paddingBottom: islandClearance + space.xxl,
+            // Room at the bottom so the last row scrolls clear of the island tab bar (and the tip card).
+            paddingBottom: islandClearance + space.xxl + (tipShowing ? TIP_HEIGHT + space.sm : 0),
           },
         ]}
       >

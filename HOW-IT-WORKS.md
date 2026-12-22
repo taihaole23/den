@@ -1270,6 +1270,17 @@ open like an app:
 - *Try changing:* `STEP_MS` in `site/public/front.js` (2700 = each picture stays 2.7 seconds).
 - *Test it:* `node scripts/test-place.mts` and `node scripts/test-site-pages.mts`.
 
+### den. on an iPhone's home screen (part 3: the tip card inside den.)
+- **Who sees it:** only people using den. in iPhone Safari. A small card sits above the island on Home:
+  "Nicer full screen. Add it to iPhone." Not in the home-screen app, other iPhone browsers, Android or computers.
+- **Show me** slides up the same "put den. on your iPhone." popup as the front page
+  (`src/components/iphone/AddToIphoneSheet.tsx`). Closing the popup keeps the card, in case they need the steps again.
+- **×** closes the card for good on that phone (`src/lib/iphoneTip.ts` remembers it, even after signing out).
+- **Room for it:** Home gets extra space at the bottom while the card shows, so the last thing on the page
+  still scrolls clear of it.
+- **Two popups, same look:** if you change the pictures or timing in one, change `site/public/index.html` too.
+- *Try changing:* `delay(700)` in `src/components/iphone/SafariTip.tsx` (how long the card waits before sliding in).
+
 ### The front page (den.ericzhong.ca)
 - **What you see, top to bottom:** the sticky top bar (logo, Statuses / The list / Map / Privacy, black
   **Open den.**) · the giant "your suite, in sync." whose full stop is a round **status dot** (it starts

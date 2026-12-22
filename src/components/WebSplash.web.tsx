@@ -3,8 +3,8 @@
 // It goes once the first screen has really been drawn. "We know where you belong"
 // (useStartRoute) isn't enough by itself: each screen's code is a separate download, so there can
 // still be a blank moment after that. While we're checking or downloading, the page has no words on
-// it, so the first words you could read inside #root mean a screen is up. Two things don't count:
-// the island's labels (it's drawn before Home is), and tabs built out of sight.
+// it, so the first words you could read inside #root mean a screen is up. Three things don't count:
+// the island's labels and the iPhone tip card (both drawn before Home is), and tabs built out of sight.
 
 import { useEffect } from 'react';
 
@@ -14,7 +14,7 @@ function screenIsUp(root: HTMLElement) {
   const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     const el = texts.currentNode.parentElement;
-    if (!el || !texts.currentNode.nodeValue?.trim() || el.closest('[role="tab"]')) continue;
+    if (!el || !texts.currentNode.nodeValue?.trim() || el.closest('[role="tab"], #iphone-tip')) continue;
     // No boxes = display: none, which hides a whole tab.
     if (el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible') return true;
   }
