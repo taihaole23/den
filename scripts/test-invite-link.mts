@@ -5,7 +5,7 @@
 //
 // (Node 22.18+ runs TypeScript files directly, which is why this ends in .mts.)
 
-import { inviteLink, parseInviteCode } from '../src/lib/inviteLink.ts';
+import { findInviteCode, inviteLink, parseInviteCode } from '../src/lib/inviteLink.ts';
 
 let failed = 0;
 function check(label: string, actual: unknown, expected: unknown) {
@@ -35,6 +35,23 @@ check('link with a code too long', parseInviteCode('https://den.ericzhong.ca/joi
 check('symbols in the code', parseInviteCode('K7Q-2M'), null);
 check('just a word', parseInviteCode('hello'), null);
 check('empty', parseInviteCode(''), null);
+
+// ─── Finding a code in whatever was pasted ───
+check('paste: just the code', findInviteCode('K7Q2MX'), 'K7Q2MX');
+check('paste: code with spaces, lowercase', findInviteCode(' k7q2mx '), 'K7Q2MX');
+check('paste: just the link', findInviteCode('https://den.ericzhong.ca/join/K7Q2MX'), 'K7Q2MX');
+check(
+  'paste: the whole shared message',
+  findInviteCode('Join Suite 4B on den. Code K7Q2MX, or tap: https://den.ericzhong.ca/join/K7Q2MX'),
+  'K7Q2MX',
+);
+check('paste: words after the link', findInviteCode('here: https://den.ericzhong.ca/join/k7q2mx. see you!'), 'K7Q2MX');
+check('paste: shouted link in a message', findInviteCode('tap HTTPS://DEN.ERICZHONG.CA/JOIN/K7Q2MX'), 'K7Q2MX');
+check('paste: someone else\'s website', findInviteCode('https://evil.example/join/K7Q2MX'), null);
+check('paste: lookalike website', findInviteCode('tap https://den.ericzhong.ca.evil.com/join/K7Q2MX'), null);
+check('paste: link with a code too long', findInviteCode('tap https://den.ericzhong.ca/join/K7Q2MXX'), null);
+check('paste: a normal sentence', findInviteCode('see you at dinner'), null);
+check('paste: nothing', findInviteCode(''), null);
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed.');
 process.exit(failed ? 1 : 0);

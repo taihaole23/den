@@ -4,6 +4,8 @@
 //   inviteLink('K7Q2MX')  → 'https://den.ericzhong.ca/join/K7Q2MX'
 //                            (the QR on the Invite screen + the "Share invite link" message)
 //   parseInviteCode(text) → 'K7Q2MX', or null if it isn't a den. code
+//   findInviteCode(text)  → the same, but also finds a den. link inside a longer message
+//                            (the Paste button: people often copy the whole message)
 //
 // One https address works everywhere: on an Android phone with den. installed it opens the
 // app (Android App Links), anywhere else it opens the web version at the same address.
@@ -22,6 +24,12 @@ export const INVITE_BASE = 'https://den.ericzhong.ca';
 const CODE = /^[A-Z0-9]{6}$/;
 const LINK_PREFIXES = [`${INVITE_BASE}/join/`, 'den://join/'];
 
+// The same links anywhere in a text. The code must end there: 7 letters in a row isn't a code.
+const LINK_IN_TEXT = new RegExp(
+  `(?:${LINK_PREFIXES.map((p) => p.replaceAll('.', '\\.')).join('|')})([A-Z0-9]{6})(?![A-Z0-9])`,
+  'i',
+);
+
 export function inviteLink(code: string): string {
   return `${INVITE_BASE}/join/${code}`;
 }
@@ -33,4 +41,8 @@ export function parseInviteCode(text: string): string | null {
   if (prefix) rest = rest.slice(prefix.length).replace(/\/$/, ''); // allow one trailing "/"
   const code = rest.toUpperCase();
   return CODE.test(code) ? code : null;
+}
+
+export function findInviteCode(text: string): string | null {
+  return parseInviteCode(text) ?? LINK_IN_TEXT.exec(text)?.[1].toUpperCase() ?? null;
 }

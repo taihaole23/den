@@ -128,6 +128,28 @@ export const joinCopy = {
   tryAgain: 'Try again',
 };
 
+// The same link, tapped in iPhone Safari by someone who isn't signed in
+// (src/components/join/InviteOnIphone.tsx). No suite name: that needs sign-in.
+export const inviteOnIphoneCopy = {
+  title: joinCopy.title,
+  line: 'Your roommates saved you a spot. Add den. to your iPhone, then use this code to get in.',
+  codeLabel: 'Your suite code',
+  copy: { idle: 'Copy code', copied: 'Copied', failed: "Couldn't copy" },
+  add: 'Add to iPhone',
+  stay: 'Join in Safari instead',
+  already: 'Already have den.? Open it and type the code.',
+};
+
+// ─── The line under the code box on "find your suite." (src/app/onboarding/suite.tsx) ───
+export const codeHintCopy = {
+  idle: "Tapped an invite link? You'll skip this step.",
+  // The iPhone home-screen app: links open in Safari there, so nobody skips this step.
+  idleIphoneApp: 'Copied the code? Just tap Paste.',
+  paste: 'Paste',
+  nothingToPaste: 'No den. code in there. Copy it again?',
+  pasteRefused: "Couldn't paste. Type it in instead.",
+};
+
 // ─── The QR scanner (src/app/scan.tsx) ────────────────────────────────────────
 // Joining problems use suiteErrorCopy above, so the scanner and typing a code say the same thing.
 export const scanCopy = {

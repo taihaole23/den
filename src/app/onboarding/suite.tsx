@@ -5,7 +5,8 @@
 //   ┌ Got an invite code? ──────────────┐
 //   │ [        K 7 Q 2 M X         ]    │
 //   │ [   Join suite   ]  ( ⌗ )         │   ← Join turns black once all 6 are in;
-//   │                                   │     ⌗ opens the QR scanner (src/app/scan.tsx), phones only
+//   │                                   │     ⌗ opens the QR scanner (src/app/scan.tsx), phones only;
+//   │                                   │     the website has ( Paste ) there instead
 //   │ Tapped an invite link? …          │
 //   └───────────────────────────────────┘
 //   ─────────────── or ───────────────
@@ -16,9 +17,12 @@
 //   wrong code       → the box shakes and goes red, "doesn't ring a bell"
 //   full / offline…  → a friendly line under the buttons (words in src/lib/suiteCopy.ts)
 //   already in one   → "Taking you there…", then Home
+//
+// Paste (website) finds the code in whatever was copied, even the whole shared message, and puts
+// it in the box. It doesn't join by itself.
 
 import { useEffect, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -30,7 +34,11 @@ import { OnboardingHeader } from '../../components/onboarding/OnboardingHeader';
 import { ReadyButton } from '../../components/onboarding/ReadyButton';
 import { PressableScale } from '../../components/PressableScale';
 import { SwapText } from '../../components/SwapText';
-import { removedCopy, suiteErrorCopy } from '../../lib/suiteCopy';
+import { findInviteCode } from '../../lib/inviteLink';
+import { getPlace } from '../../lib/place';
+import { codeHintCopy, removedCopy, suiteErrorCopy } from '../../lib/suiteCopy';
+import { pasteOnWeb } from '../../lib/webClipboard';
+import { IS_WEB } from '../../lib/webMotion';
 import { useSuite } from '../../state/Suite';
 import { colors, fonts, motion, radius, shadow, space, statusColors, touchTarget, type } from '../../theme';
 
@@ -42,7 +50,6 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The small line under the buttons changes to explain what just happened.
 // `problem` turns it red; `badCode` also turns the code box red.
-const IDLE_HINT = "Tapped an invite link? You'll skip this step.";
 type Hint = { text: string; problem: boolean; badCode?: boolean };
 
 export default function FindSuiteScreen() {
@@ -50,7 +57,11 @@ export default function FindSuiteScreen() {
   const router = useRouter();
   const { joinSuite, removedFrom } = useSuite();
   const [code, setCode] = useState('');
-  const [hint, setHint] = useState<Hint>({ text: IDLE_HINT, problem: false });
+  const [idleHint] = useState<Hint>(() => ({
+    text: getPlace() === 'iphone-app' ? codeHintCopy.idleIphoneApp : codeHintCopy.idle,
+    problem: false,
+  }));
+  const [hint, setHint] = useState(idleHint);
   const [misses, setMisses] = useState(0); // goes up on each wrong code, which shakes the box
   const [joining, setJoining] = useState(false);
   const full = code.length === CODE_LENGTH;
@@ -59,7 +70,17 @@ export default function FindSuiteScreen() {
 
   const changeCode = (next: string) => {
     setCode(next);
-    if (hint.problem) setHint({ text: IDLE_HINT, problem: false }); // typing again calms it down
+    if (hint.problem) setHint(idleHint); // typing again calms it down
+  };
+
+  // Reading what's copied has to start inside the tap, so nothing comes before it (webClipboard.ts).
+  const paste = async () => {
+    const text = await pasteOnWeb();
+    if (text === null) return setHint({ text: codeHintCopy.pasteRefused, problem: true });
+    const found = findInviteCode(text);
+    if (!found) return setHint({ text: codeHintCopy.nothingToPaste, problem: true });
+    setCode(found);
+    setHint(idleHint);
   };
 
   const join = async () => {
@@ -129,8 +150,18 @@ export default function FindSuiteScreen() {
           <View style={styles.joinButton}>
             <ReadyButton label="Join suite" enabled={full} busy={joining} onPress={join} />
           </View>
-          {/* No scanner on web: a laptop camera is no way to scan a code. */}
-          {Platform.OS === 'web' ? null : (
+          {/* No scanner on web: a laptop camera is no way to scan a code. Paste goes there instead. */}
+          {IS_WEB ? (
+            <PressableScale
+              style={styles.pasteButton}
+              onPress={paste}
+              disabled={joining}
+              accessibilityRole="button"
+              accessibilityLabel="Paste the code"
+            >
+              <Text style={styles.pasteText}>{codeHintCopy.paste}</Text>
+            </PressableScale>
+          ) : (
             <PressableScale
               style={styles.scanButton}
               onPress={() => router.push('/scan')}
@@ -252,6 +283,20 @@ const styles = StyleSheet.create({
     borderColor: colors.hairline,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  pasteButton: {
+    height: 56, // same height as Join
+    paddingHorizontal: space.xl,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pasteText: {
+    fontFamily: fonts.bold,
+    fontSize: 16,
+    color: colors.text,
   },
   hint: {
     fontFamily: fonts.medium,

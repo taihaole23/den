@@ -1466,6 +1466,22 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **`WebSplash` ignores the card:** the splash fades at the first readable words, and the card can be drawn before Home is.
 - **Sideways iPhones** are wide enough for the desktop board, so the card hides there; a popup already open stays open.
 
+**iPhone home-screen web app: invite page and Paste** (2026-12-21, iPhone plan Task 4)
+- **Context:** iOS keeps a home-screen web app's storage apart from Safari's, so `device.pendingInvite` saved in Safari never
+  reaches the app. The code travels on the clipboard instead, and is shown big in case that fails.
+- **One extra state, not a new route:** `/join/[code]` shows `{ kind: 'invite' }` when signed out + `iphone-safari` + a valid
+  code. Everyone else keeps the old flow. No suite name on it: `peek_suite` needs sign-in, and that stays.
+- **`src/lib/webClipboard.ts` instead of `expo-clipboard`** ★: on web, expo's copy reports success even when the browser
+  refused (its `execCommand` fallback ignores the answer), so the popup could claim a copy that never happened.
+  Its paste also falls back to a second read, which could ask permission twice. *Known gap:* the older Copy button on the
+  Invite screen still uses expo-clipboard.
+- **User activation** ★: Safari only allows clipboard calls started by a tap, so they come first in the handler with nothing
+  awaited before them. The popup opens straight away and its second line changes once the copy has worked.
+- **`findInviteCode()`** looks for a den. link anywhere in the text, because people copy whole messages. Paste only fills the
+  box: a wrong code counts towards the 10-an-hour limit, so joining stays a separate tap.
+- **The hint line differs in the home-screen app:** "You'll skip this step" isn't true there, since links open in Safari.
+- **To confirm on a real iPhone:** the clipboard permission bubble, and Google sign-in inside the home-screen app.
+
 **Front page: layout and copy** (2026-12-20, front-page plan Task 1)
 - **Replaces the placeholder** with the approved draft (v4).
   Still plain HTML + CSS + (next task) one small script, no framework. Shared styles moved to `site/public/site.css` so the

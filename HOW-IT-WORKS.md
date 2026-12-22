@@ -1154,6 +1154,7 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - **Where links land.** `src/app/join/[code].tsx` is the page for `/join/K7Q2MX`. The `[code]` in the file
   name means "any code": Expo Router hands it to the screen. Phone or web, it's the same screen.
 - **What you see** depends on who you are:
+  - *Signed out in iPhone Safari* → the invite page first (see "den. on an iPhone's home screen", part 4).
   - *Signed out* → the code is remembered, and you go to Welcome. After sign-in + profile you come back here.
   - *No profile yet* → remembered too, then Profile.
   - *No suite* → a quick peek, then the **"Join Suite 4B?"** card (`src/components/join/JoinCard.tsx`):
@@ -1175,8 +1176,8 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
   land on Welcome, and after signing in you're back on the card.
 
 ### Invite links (part 4: the QR scanner)
-- **Where:** "find your suite." → the ⌗ button next to Join suite → `src/app/scan.tsx`. Phones only: on web
-  the button isn't there, and Join suite takes the whole row.
+- **Where:** "find your suite." → the ⌗ button next to Join suite → `src/app/scan.tsx`. Phones only: the
+  website has a **Paste** button there instead.
 - **What you see:** the camera, darkened around a rounded window with four corner marks, "point it at the
   code." on top and **Type the code instead** at the bottom.
 - **The moment it sees a den. QR:** the picture freezes, a spinner, then the corners turn green, a tick pops
@@ -1280,6 +1281,18 @@ open like an app:
   still scrolls clear of it.
 - **Two popups, same look:** if you change the pictures or timing in one, change `site/public/index.html` too.
 - *Try changing:* `delay(700)` in `src/components/iphone/SafariTip.tsx` (how long the card waits before sliding in).
+
+### den. on an iPhone's home screen (part 4: the invite page and Paste)
+- **Why:** the home-screen app can't see anything saved in Safari, so the invite code has to be carried across by hand.
+- **The invite page** (`src/components/join/InviteOnIphone.tsx`): tap an invite link in iPhone Safari while signed out and
+  you get "you're invited." with the code in big letters. Everyone else goes the way they did before.
+- **Add to iPhone** copies the code, then shows the steps. The popup only says "K7Q2MX is copied" if it really was.
+  **Join in Safari instead** remembers the code and goes to Welcome.
+- **Paste** on "find your suite." (website only, where phones have the QR scanner) finds the code even in the whole shared
+  message (`findInviteCode()` in `src/lib/inviteLink.ts`). It fills the box; you still tap Join suite.
+- **Words:** `inviteOnIphoneCopy` and `codeHintCopy` in `src/lib/suiteCopy.ts`.
+- *Try changing:* `SHOW_MS` in `InviteOnIphone.tsx` (1800 = "Copied" stays 1.8 seconds).
+- *Test it:* `node scripts/test-invite-link.mts`.
 
 ### The front page (den.ericzhong.ca)
 - **What you see, top to bottom:** the sticky top bar (logo, Statuses / The list / Map / Privacy, black

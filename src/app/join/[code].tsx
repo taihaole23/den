@@ -1,6 +1,8 @@
 // The invite-link screen: https://den.ericzhong.ca/join/K7Q2MX (phone or web, tapped link or
 // typed address: Expo Router lands them all here). What you see depends on who you are:
 //
+//   signed out, iPhone Safari → "you're invited.": the code, and how to put den. on the iPhone
+//                        (src/components/join/InviteOnIphone.tsx). "Join in Safari instead" → next line.
 //   signed out         → the code is remembered on this device (src/lib/pendingInvite.ts), then
 //                        Welcome. After sign-in + profile, the start route brings you back here.
 //   no profile yet     → remembered too, then Profile (same way back).
@@ -23,10 +25,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, House, Unlink } from 'lucide-react-native';
 
+import { InviteOnIphone } from '../../components/join/InviteOnIphone';
 import { JoinCard, JoinNote } from '../../components/join/JoinCard';
 import * as Haptics from '../../lib/haptics';
 import { parseInviteCode } from '../../lib/inviteLink';
 import { clearPendingInvite, savePendingInvite, usePendingInvite } from '../../lib/pendingInvite';
+import { getPlace } from '../../lib/place';
 import { peekSuite } from '../../lib/suite';
 import type { PeekMember, PeekResult } from '../../lib/suite';
 import { joinCopy } from '../../lib/suiteCopy';
@@ -44,6 +48,7 @@ const enter = (delay: number) => FadeInDown.duration(motion.slow).delay(delay);
 type Problem = keyof typeof joinCopy.problems;
 type Shown =
   | { kind: 'blank' } // on our way somewhere else
+  | { kind: 'invite'; code: string } // signed out in iPhone Safari
   | { kind: 'looking' }
   | { kind: 'card'; suite: { name: string; members: PeekMember[] } }
   | { kind: 'already'; suiteName: string | null }
@@ -65,10 +70,14 @@ export default function JoinScreen() {
   const [after, setAfter] = useState<Shown | null>(null); // what a Join tap turned up, if anything
   const [busy, setBusy] = useState(false);
   const [joinProblem, setJoinProblem] = useState<string | null>(null);
+  // iPhone Safari gets the invite page first, until they choose "Join in Safari instead".
+  const [offerIphone, setOfferIphone] = useState(() => getPlace() === 'iphone-safari');
+  const inviteCode = !userId && offerIphone ? code : null;
 
   // ─── What to show ───
   let shown: Shown;
   if (after) shown = after;
+  else if (inviteCode) shown = { kind: 'invite', code: inviteCode };
   else if (!userId || (profileChecked && !savedProfile)) shown = { kind: 'blank' }; // the effect below moves on
   else if (!profileChecked || !suiteChecked) shown = { kind: 'looking' };
   else if (savedSuite)
@@ -84,12 +93,12 @@ export default function JoinScreen() {
   // ─── Not signed in / no profile: remember the code, go set up first ───
   const sentAway = useRef(false);
   useEffect(() => {
-    if (sentAway.current) return;
+    if (sentAway.current || inviteCode) return;
     const to = !userId ? '/onboarding' : profileChecked && !savedProfile ? '/onboarding/profile' : null;
     if (!to) return;
     sentAway.current = true;
     (code ? savePendingInvite(code) : Promise.resolve()).then(() => router.replace(to));
-  }, [userId, profileChecked, savedProfile, code, router]);
+  }, [userId, profileChecked, savedProfile, code, inviteCode, router]);
 
   // ─── No suite: peek at the one the code is for ───
   // A wrong code counts as one of your 10 wrong guesses an hour, so peek only ONCE per code
@@ -162,6 +171,7 @@ export default function JoinScreen() {
           : joinCopy.title;
 
   if (shown.kind === 'blank') return <View style={styles.screen} />;
+  if (shown.kind === 'invite') return <InviteOnIphone code={shown.code} onStay={() => setOfferIphone(false)} />;
 
   return (
     <ScrollView

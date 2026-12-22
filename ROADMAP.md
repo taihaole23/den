@@ -63,6 +63,8 @@ Tick things off as you go (`- [x]`).
 - [ ] Reverse avatar flight when going back from a roommate's page
 - [ ] "Until I change" placement and the 24h "still home?" nudge
 - [ ] Map labels in Figtree instead of Noto Sans (needs self-hosted map fonts)
+- [ ] "Add to iPhone" popup, picture 3: match it to a real screenshot of the iPhone's last step (the one with the Add
+      button). Drawn in two places: `site/public/index.html` and `src/components/iphone/AddToIphoneSheet.tsx`
 - [ ] Startup CHANNEL_ERROR 1001 (recovers on its own; revisit if it ever doesn't)
 
 ## 🧩 Features for later
