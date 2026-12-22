@@ -1294,16 +1294,13 @@ open like an app:
 - *Try changing:* `SHOW_MS` in `InviteOnIphone.tsx` (1800 = "Copied" stays 1.8 seconds).
 - *Test it:* `node scripts/test-invite-link.mts`.
 
-### den. on an iPhone's home screen (part 5: an icon that brings the invite with it)
-Being tried out: only a real iPhone can say whether the first point works. If not, the code and Paste still do the job.
-- **The idea:** normally every den. icon opens at `/app`, because `den.webmanifest` says so. The invite page
-  (`src/components/join/InviteOnIphone.tsx`) takes that note out while it's showing, so the iPhone may save the
-  invite's own address instead. Then the icon opens on your invite and there's nothing to paste.
-- **The catch:** an icon like that opens on the invite every time, not just once. So `src/lib/usedInvite.ts`
-  remembers "this code is done" after you join, tap Not now, or the code turns out to be no good.
-- **Opening the icon again:** already in a suite → straight to Home. Code already done → the normal start screen.
-- **Only the home-screen app does this.** Android, computers and Safari show the same join pages as before.
-- **Small fix for everyone:** "You're already in Suite 4B" can no longer flash up just after tapping Join.
+### den. on an iPhone's home screen (the whole thing in five bullets)
+- **No iOS app:** iPhone roommates add the website to their home screen. It gets its own icon, a splash and full screen.
+- **Being shown how:** the front page's Add to iPhone button, the tip card on Home and the invite page all open the same three steps.
+- **Safari and the home-screen app are strangers:** they don't share sign-in or anything saved, so you sign in again in the new app.
+- **Invites:** the invite page copies the code, and Paste on "find your suite." brings it in. (We tried making the icon open on the
+  invite itself, but it still opened on the normal start screen.)
+- **Joining looks calmer everywhere:** "You're already in Suite 4B" can no longer flash up just after tapping Join.
 
 ### The front page (den.ericzhong.ca)
 - **What you see, top to bottom:** the sticky top bar (logo, Statuses / The list / Map / Privacy, black

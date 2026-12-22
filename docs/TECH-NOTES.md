@@ -1482,19 +1482,17 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **The hint line differs in the home-screen app:** "You'll skip this step" isn't true there, since links open in Safari.
 - **To confirm on a real iPhone:** the clipboard permission bubble, and Google sign-in inside the home-screen app.
 
-**iPhone home-screen web app: icon that opens on the invite** (2026-12-21, iPhone plan Task 5, on trial)
-- **Context:** the home-screen app can't see Safari's storage. If the icon itself opened on `/app/join/CODE`, nobody would paste.
-  The manifest's `start_url` (`/app`) overrides the page's address, so the invite page removes `link[rel=manifest]` while it is
-  mounted and puts it back on leaving. The `apple-*` tags stay, so the icon, name and full screen don't depend on the manifest.
-- **Undocumented** ★: whether iOS then keeps the page's address, or has already read the manifest, is only known from a real
-  iPhone. If it doesn't work, the removal comes out; the clipboard flow doesn't depend on it.
-- **`device.usedInvite`** (`src/lib/usedInvite.ts`): such an icon opens the invite every time, so the last finished code is saved
-  after Join, Not now / Type a code instead, or `badCode`. The hook reports what was saved when den. *opened*, so saving never
-  moves the screen being read. Home-screen app only: in a browser, a tapped link is always on purpose.
-- **Also saves wrong guesses:** a code known to be no good isn't peeked at again on every open (10 wrong codes an hour).
-- **Fixed on the way:** `joinSuite` updates the suite before the minimum spinner time is up, so a quick reply could briefly show
-  the "already in" note. The join card now stays up while busy, on every platform.
-- **Tested** in Chrome with an iPhone user agent, `navigator.standalone` faked and a fake server; not proof of what iOS does.
+**iPhone home-screen web app: icon that opens on the invite, tried and removed** (2026-12-22, iPhone plan Task 5)
+- **The idea:** the home-screen app can't see Safari's storage, so an icon that opened on `/app/join/CODE` would save everyone
+  pasting. The manifest's `start_url` (`/app`) overrides the page's address, so the invite page removed `link[rel=manifest]`
+  while it was showing.
+- **Result on a real iPhone:** after signing in, "find your suite." came up instead of the join card, so the invite hadn't come along.
+  ⚠️ Why isn't confirmed; iOS may read the manifest when the page loads, before our code can remove it.
+- **Decision:** taken out, with the "code already used" memory it needed. Copy + Paste stays: it worked on the same phone.
+- **Untried:** having the Worker send invite pages without the manifest in the first place. It would also need that memory back
+  (such an icon opens on the invite every time), for the sake of one paste.
+- **Kept from the attempt:** `joinSuite` updates the suite before the minimum spinner time is up, so a quick reply could briefly
+  show the "already in" note. The join card now stays up while busy, on every platform.
 
 **Front page: layout and copy** (2026-12-20, front-page plan Task 1)
 - **Replaces the placeholder** with the approved draft (v4).

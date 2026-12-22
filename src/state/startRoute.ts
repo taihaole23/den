@@ -8,7 +8,6 @@
 //   all set                → Home               /
 //     …but an invite link is still remembered (signed in to an account that's already in
 //      a suite)            → "You're in Suite 3A" /join/K7Q2MX, once: that screen forgets it
-//                            (the iPhone home-screen app skips that page and goes on to Home)
 //
 // Used by the tabs (src/app/(tabs)/_layout.tsx), which redirect before drawing
 // anything, and by the sign-in code screen, to know where to go next.

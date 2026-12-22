@@ -14,11 +14,6 @@
 //   the link's no good → a friendly line + "Type a code instead" (→ "find your suite.").
 //     (wrong or reset code, suite full, too many wrong codes, offline, or not a code at all)
 //
-// The iPhone home-screen app is different: its icon may have been added from the invite page, and
-// then it opens HERE every time, not just once. So there:
-//   in any suite       → Home at once: no "already in" pause, no "You're in Suite 3A."
-//   code already dealt with (joined, Not now, no good: src/lib/usedInvite.ts) → the normal start.
-//
 // The remembered code is forgotten on Join, Not now, Type a code instead, when you turn out to
 // be in a suite already, and when the code is definitely wrong. Offline keeps it, to try later.
 // Words: joinCopy in src/lib/suiteCopy.ts.
@@ -39,7 +34,6 @@ import { getPlace } from '../../lib/place';
 import { peekSuite } from '../../lib/suite';
 import type { PeekMember, PeekResult } from '../../lib/suite';
 import { joinCopy } from '../../lib/suiteCopy';
-import { saveUsedInvite, useUsedInvite } from '../../lib/usedInvite';
 import { useMyProfile } from '../../state/MyStatus';
 import { useSession } from '../../state/Session';
 import { useSuite } from '../../state/Suite';
@@ -80,16 +74,9 @@ export default function JoinScreen() {
   const [offerIphone, setOfferIphone] = useState(() => getPlace() === 'iphone-safari');
   const inviteCode = !userId && offerIphone ? code : null;
 
-  // iPhone home-screen app (see the top): is there nothing to do here but open den. normally?
-  const [inApp] = useState(() => getPlace() === 'iphone-app');
-  const usedInvite = useUsedInvite();
-  const usedUp = !!code && usedInvite === code;
-  const skipToStart = inApp && !busy && !after && (usedUp || !!savedSuite);
-
   // ─── What to show ───
   let shown: Shown;
   if (after) shown = after;
-  else if (usedInvite === undefined || skipToStart) shown = { kind: 'blank' }; // a split second at most
   else if (inviteCode) shown = { kind: 'invite', code: inviteCode };
   else if (!userId || (profileChecked && !savedProfile)) shown = { kind: 'blank' }; // the effect below moves on
   else if (!profileChecked || !suiteChecked) shown = { kind: 'looking' };
@@ -106,25 +93,17 @@ export default function JoinScreen() {
   // ─── Not signed in / no profile: remember the code, go set up first ───
   const sentAway = useRef(false);
   useEffect(() => {
-    if (sentAway.current || inviteCode || usedInvite === undefined || skipToStart) return;
+    if (sentAway.current || inviteCode) return;
     const to = !userId ? '/onboarding' : profileChecked && !savedProfile ? '/onboarding/profile' : null;
     if (!to) return;
     sentAway.current = true;
     (code ? savePendingInvite(code) : Promise.resolve()).then(() => router.replace(to));
-  }, [userId, profileChecked, savedProfile, code, inviteCode, usedInvite, skipToStart, router]);
-
-  // ─── Home-screen app, nothing to do here: the normal start ("/" sends you on if you're not set up) ───
-  useEffect(() => {
-    if (!skipToStart) return;
-    clearPendingInvite(); // first, or the start route would send us straight back here
-    router.replace('/');
-  }, [skipToStart, router]);
+  }, [userId, profileChecked, savedProfile, code, inviteCode, router]);
 
   // ─── No suite: peek at the one the code is for ───
   // A wrong code counts as one of your 10 wrong guesses an hour, so peek only ONCE per code
   // (the ref also stops React's development double-run from guessing twice).
-  const needsPeek =
-    usedInvite !== undefined && !usedUp && !!userId && profileChecked && suiteChecked && !!savedProfile && !savedSuite && !!code;
+  const needsPeek = !!userId && profileChecked && suiteChecked && !!savedProfile && !savedSuite && !!code;
   const peekedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!needsPeek || !code || peekedFor.current === `${code}#${retry}`) return;
@@ -140,10 +119,6 @@ export default function JoinScreen() {
   useEffect(() => {
     if (settled && pending) clearPendingInvite();
   }, [settled, pending]);
-  const badCode = shown.kind === 'problem' && shown.reason === 'badCode';
-  useEffect(() => {
-    if (badCode && code) saveUsedInvite(code);
-  }, [badCode, code]);
 
   // ─── Already in this suite: a moment to read it, then Home ───
   const goingHome = shown.kind === 'already';
@@ -163,7 +138,7 @@ export default function JoinScreen() {
     if (result.ok) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setAfter({ kind: 'blank' }); // so "you're already in it" never flashes on the way out
-      await Promise.all([clearPendingInvite(), saveUsedInvite(code)]);
+      await clearPendingInvite();
       router.replace('/'); // replace, so "back" from Home doesn't come back here
       return;
     }
@@ -176,7 +151,6 @@ export default function JoinScreen() {
 
   const findYourSuite = () => {
     clearPendingInvite();
-    if (code) saveUsedInvite(code);
     router.replace('/onboarding/suite');
   };
 
