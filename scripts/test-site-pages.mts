@@ -75,6 +75,38 @@ check('front: 6 status chips', count(front, /<button class="chip /g), 6);
 check('front: footer links to /privacy', front.includes('href="/privacy"'), true);
 check('front: footer links to /delete-account', front.includes('href="/delete-account"'), true);
 
+// ─── den. on the iPhone home screen ───
+// iOS reads these when someone taps Add to Home Screen, on the front page or inside the app.
+const MANIFEST = `${ROOT}/den.webmanifest`;
+check('manifest: exists', existsSync(MANIFEST), true);
+const manifest = existsSync(MANIFEST) ? JSON.parse(readFileSync(MANIFEST, 'utf8')) : {};
+for (const [key, want] of Object.entries({
+  name: 'den.',
+  short_name: 'den.',
+  id: '/app',
+  start_url: '/app',
+  scope: '/',
+  display: 'standalone',
+  background_color: '#F2F3F5',
+  theme_color: '#F2F3F5',
+})) {
+  check(`manifest: ${key}`, manifest[key], want);
+}
+const icons: { src: string; sizes: string }[] = manifest.icons ?? [];
+check('manifest: 192 and 512 icons', icons.map((i) => i.sizes).join(' '), '192x192 512x512');
+check('manifest: both icon files exist', icons.length === 2 && icons.every((i) => existsSync(ROOT + i.src)), true);
+
+const TEMPLATE = 'public/index.html'; // the web app's own page; Expo fills in the rest when it builds
+const template = existsSync(TEMPLATE) ? readFileSync(TEMPLATE, 'utf8') : '';
+for (const [name, html] of [[TEMPLATE, template], [`${ROOT}/index.html`, front]]) {
+  check(`${name}: links the manifest`, html.includes('rel="manifest" href="/den.webmanifest"'), true);
+  check(`${name}: links the iPhone icon`, html.includes('rel="apple-touch-icon" href="/apple-touch-icon.png"'), true);
+  check(`${name}: iPhone icon is called den.`, html.includes('name="apple-mobile-web-app-title" content="den."'), true);
+}
+check('apple-touch-icon.png exists', existsSync(`${ROOT}/apple-touch-icon.png`), true);
+check('template: keeps what Expo fills in', ['%LANG_ISO_CODE%', '%WEB_TITLE%', 'id="root"'].every((t) => template.includes(t)), true);
+check('template: has the splash', template.includes('id="splash"'), true);
+
 const css = readFileSync(`${ROOT}/site.css`, 'utf8');
 check('site.css: no files from other websites', /url\((["']?)(https?:)?\/\//.test(css), false);
 

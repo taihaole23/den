@@ -1,0 +1,103 @@
+<!doctype html>
+<!--
+  The web app's page (den.ericzhong.ca/app). Expo puts the title and scripts in when it builds,
+  then src/app draws inside #root. Phone builds don't use this file.
+  Not here: the front page, which is site/public/index.html.
+-->
+<html lang="%LANG_ISO_CODE%">
+  <head>
+    <meta charset="utf-8" />
+    <!-- viewport-fit=cover: draw to the screen's edges, and tell the app where the notch and swipe line are. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>%WEB_TITLE%</title>
+    <meta name="theme-color" content="#F2F3F5" />
+
+    <!-- Add to Home Screen on an iPhone: icon, name, full screen, dark clock on den.'s grey. -->
+    <link rel="manifest" href="/den.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="den." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+    <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
+    <style id="expo-reset">
+      /* These styles make the body full-height */
+      html,
+      body {
+        height: 100%;
+      }
+      /* These styles disable body scrolling if you are using <ScrollView> */
+      body {
+        overflow: hidden;
+      }
+      /* These styles make the root element full-height */
+      #root {
+        display: flex;
+        height: 100%;
+        flex: 1;
+      }
+    </style>
+
+    <style id="den-app-feel">
+      /* No white behind the app, no page bounce, no double-tap zoom. */
+      html,
+      body {
+        background: #F2F3F5;
+        overscroll-behavior: none;
+        touch-action: manipulation;
+      }
+      /* Only when opened from the home screen: a long press doesn't select text or open a menu.
+         Text boxes keep both, so typing and pasting work as usual. */
+      @media (display-mode: standalone) {
+        body {
+          -webkit-user-select: none;
+          user-select: none;
+          -webkit-touch-callout: none;
+        }
+        input,
+        textarea {
+          -webkit-user-select: text;
+          user-select: text;
+          -webkit-touch-callout: default;
+        }
+      }
+
+      /* The splash: "den." on grey until the first screen is drawn. src/components/WebSplash.web.tsx
+         adds .gone, then removes it. Taps always go through it. */
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: grid;
+        place-items: center;
+        background: #F2F3F5;
+        pointer-events: none;
+        transition: opacity 220ms ease-out;
+      }
+      #splash.gone {
+        opacity: 0;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #splash svg {
+          animation: splash-land 300ms cubic-bezier(0.33, 1, 0.68, 1) both;
+        }
+      }
+      @keyframes splash-land {
+        from {
+          opacity: 0;
+          transform: scale(0.9);
+        }
+      }
+    </style>
+    <!-- No JavaScript: nothing would ever take the splash away, and it would cover the message below. -->
+    <noscript><style>#splash { display: none; }</style></noscript>
+  </head>
+
+  <body>
+    <noscript> You need to enable JavaScript to run this app. </noscript>
+    <!-- The root element for your Expo app. -->
+    <div id="root"></div>
+    <!-- Drawn by: node scripts/icons/make.js --splash-svg -->
+    <div id="splash" aria-hidden="true"><svg width="120" height="48" viewBox="0 0 120 48" aria-hidden="true"><path transform="translate(3.6372646184340933 42.75123885034688) scale(0.05450941526263627)" d="M251 12Q181 12 130.50-19.50Q80-51 52.50-110Q25-169 25-250Q25-332 52.50-390.50Q80-449 130.50-480.50Q181-512 251-512Q298-512 333.50-493.50Q369-475 393-441L393-700L549-700L549 0L400 0L396-63Q373-27 336-7.50Q299 12 251 12M292-132Q320-132 341.50-145Q363-158 376.50-182.50Q390-207 393-237L393-263Q390-293 376.50-317Q363-341 341-354.50Q319-368 291-368Q261-368 237.50-353Q214-338 200.50-311.50Q187-285 187-250Q187-215 201-188.50Q215-162 238.50-147Q262-132 292-132 M861 12Q783 12 723-21.50Q663-55 629-114Q595-173 595-250Q595-328 629.50-387Q664-446 724-479Q784-512 863-512Q934-512 991-478Q1048-444 1081.50-377Q1115-310 1115-210L757-210Q762-167 792.50-141.50Q823-116 865-116Q902-116 927.50-132.50Q953-149 963-174L1101-127Q1081-80 1044.50-49Q1008-18 961-3Q914 12 861 12M761-314L952-314Q948-344 933-361.50Q918-379 898-386.50Q878-394 858-394Q839-394 818-386.50Q797-379 781.50-361.50Q766-344 761-314 M1307 0L1151 0L1151-500L1298-500L1304-436Q1329-472 1365-492Q1401-512 1446-512Q1506-512 1547-487.50Q1588-463 1608.50-413Q1629-363 1629-285L1629 0L1473 0L1473-256Q1473-296 1464-319.50Q1455-343 1438.50-354Q1422-365 1398-366Q1353-367 1330-341.50Q1307-316 1307-264" fill="#111114"/><circle cx="105.91509745622729" cy="33.666336306574166" r="9.084902543772712" fill="#3DBE6A"/></svg></div>
+  </body>
+</html>

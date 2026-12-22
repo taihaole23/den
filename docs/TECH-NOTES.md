@@ -1411,6 +1411,25 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   a pasted invite shows a bare link. Fix later in the Worker (give link-preview bots a small page
   with the tags) or in the app's web HTML.
 
+**iPhone home-screen web app: the app feel** (2026-12-21, iPhone plan Task 1)
+- **Context:** no iOS app (needs a paid Apple developer account), so iPhone roommates use the website from
+  their home screen. Without setup it opened as a plain page: a white flash, page bounce, long-press menus.
+- **Web app manifest** ★ (`site/public/den.webmanifest`): JSON that tells the phone the app's name, icons, start
+  address and `display: standalone` (no browser bars). `scope: "/"` keeps `/join/...` and `/app/...` both
+  inside the app; `start_url: "/app"` means adding the front page still opens the app. One copy at the site's
+  root, linked by both pages. The dev server (`expo start --web`) doesn't serve it; `npm run site:dev` does.
+- **`public/index.html`, not `src/app/+html.tsx`:** Expo only reads `+html.tsx` for static output. den. uses the
+  default `single`, where `public/index.html` replaces the built-in template (checked in the CLI's `webTemplate.js`).
+- **`viewport-fit=cover`** lets the page draw to the screen's edges and makes the safe-area sizes real, so the
+  island sits clear of the swipe line.
+- **Splash goes when words appear, not when `useStartRoute` stops loading.** *Why:* signed out, the route is known
+  at once, but `asyncRoutes` still has to download Welcome's code, so the splash would fade to an empty page. A
+  `MutationObserver` waits for the first readable text inside `#root`, ignoring the island's labels (drawn before
+  Home is) and hidden tabs. The splash has `pointer-events: none`, and is hidden
+  when JavaScript is off, so it can't cover the "enable JavaScript" message.
+- **Icon:** the white tile, same as `icon.png`, no rounded corners (iOS cuts them itself).
+- **Known limit:** if a script never downloads, the splash stays up; there's no screen behind it to show.
+
 **Front page: layout and copy** (2026-12-20, front-page plan Task 1)
 - **Replaces the placeholder** with the approved draft (v4).
   Still plain HTML + CSS + (next task) one small script, no framework. Shared styles moved to `site/public/site.css` so the

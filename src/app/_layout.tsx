@@ -24,6 +24,7 @@ import {
 } from '@expo-google-fonts/figtree';
 
 import { FakeOfflineBadge } from '../components/FakeOfflineBadge';
+import { WebSplash } from '../components/WebSplash';
 import { LiveUpdates } from '../state/LiveUpdates';
 import { MyLocationProvider } from '../state/MyLocation';
 import { MyStatusProvider } from '../state/MyStatus';
@@ -84,6 +85,8 @@ export default function RootLayout() {
                   <NotificationPrefsProvider>
                   {/* Draws nothing: keeps all of the above in step with roommates' changes (Realtime). */}
                   <LiveUpdates />
+                  {/* Draws nothing: on the website, fades the "den." splash once a screen is up. */}
+                  <WebSplash />
                   {/* Draws nothing: copies my phone calendar in when den. opens (calendar/sync.ts). */}
                   <CalendarAutoImport />
                   <Stack

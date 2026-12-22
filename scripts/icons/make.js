@@ -1,13 +1,16 @@
 // den. icon + splash generator
 // ===========================
 // WHAT IT MAKES (into assets/):
-//   icon.png                     1024  full-bleed black square, white "d" + green dot
-//   android-icon-background.png   512  plain black (adaptive icon back layer)
+//   icon.png                     1024  full-bleed white square, black "d" + green dot
+//   android-icon-background.png   512  plain white (adaptive icon back layer)
 //   android-icon-foreground.png  1024  "d." on transparent, shrunk to 2/3 for Android's safe zone
 //   android-icon-monochrome.png   432  all-white "d." (Android 13+ themed icons)
 //   notification-icon.png          96  all-white "d." on transparent (status bar)
 //   favicon.png                    48  small rounded black tile (web)
 //   splash-icon.png              1024  black "den." + green dot on transparent
+// And into site/public/ (the website; the same picture as icon.png, iPhones round the corners):
+//   apple-touch-icon.png          180  the icon on an iPhone's home screen
+//   icon-192.png, icon-512.png         the sizes den.webmanifest lists
 // Plus a check sheet, scripts/icons/preview.png (git-ignored, never copied into assets/).
 //
 // TOOLS IT NEEDS (not in package.json on purpose; install them just for the run):
@@ -19,6 +22,7 @@
 //   npm install --no-save opentype.js @resvg/resvg-js
 //   node scripts/icons/make.js                  rebuilds assets/ and preview.png
 //   node scripts/icons/make.js --preview-only   redraws preview.png only, assets/ untouched
+//   node scripts/icons/make.js --splash-svg     only prints the splash drawing for public/index.html
 // preview.png row 2 compares MARK_SCALE 1 / 0.93 / 0.86 at real home-screen size (144px circles).
 // "--no-save" leaves package.json and package-lock.json alone; the next plain `npm install`
 // removes the two tools again.
@@ -33,6 +37,7 @@ const { Resvg } = require('@resvg/resvg-js');
 const ROOT = path.join(__dirname, '..', '..');
 const FONT = path.join(ROOT, 'node_modules/@expo-google-fonts/figtree/800ExtraBold/Figtree_800ExtraBold.ttf');
 const OUT = path.join(ROOT, 'assets');
+const SITE_OUT = path.join(ROOT, 'site', 'public');
 const PREVIEW = path.join(__dirname, 'preview.png');
 
 const font = opentype.parse(fs.readFileSync(FONT));
@@ -116,18 +121,29 @@ function render(markup, width) {
   return new Resvg(markup, { fitTo: { mode: 'width', value: width } }).render().asPng();
 }
 
+// The website's splash is this drawing pasted into public/index.html, so it needs no font file.
+if (process.argv.includes('--splash-svg')) {
+  console.log(`<svg width="120" height="48" viewBox="0 0 120 48" aria-hidden="true">${wordmark(110, 60, 24)}</svg>`);
+  process.exit(0);
+}
+
 // `node scripts/icons/make.js --preview-only` redraws preview.png and leaves assets/ alone.
 const PREVIEW_ONLY = process.argv.includes('--preview-only');
 
-function write(name, size, markup) {
+function write(name, size, markup, dir = OUT) {
   if (PREVIEW_ONLY) return;
-  fs.writeFileSync(path.join(OUT, name), render(markup, size));
-  console.log('wrote assets/' + name, size + 'px');
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, render(markup, size));
+  console.log('wrote', path.relative(ROOT, file), size + 'px');
 }
 
 const notifSvg = svg(96, dMark(96 * (20 / 24), 48, 48, WHITE, WHITE, NOTIF_MARK));
 
-write('icon.png', 1024, svg(1024, dMark(1024 * MARK_W, 512, 512, ICON_LETTER, GREEN), `fill="${ICON_BG}"`));
+const iconSvg = svg(1024, dMark(1024 * MARK_W, 512, 512, ICON_LETTER, GREEN), `fill="${ICON_BG}"`);
+write('icon.png', 1024, iconSvg);
+write('apple-touch-icon.png', 180, iconSvg, SITE_OUT);
+write('icon-192.png', 192, iconSvg, SITE_OUT);
+write('icon-512.png', 512, iconSvg, SITE_OUT);
 write('android-icon-background.png', 512, svg(512, '', `fill="${ICON_BG}"`));
 write('android-icon-foreground.png', 1024, svg(1024, dMark(1024 * MARK_W * ADAPTIVE, 512, 512, ICON_LETTER, GREEN)));
 write('android-icon-monochrome.png', 432, svg(432, dMark(432 * MARK_W * ADAPTIVE, 216, 216, WHITE, WHITE)));

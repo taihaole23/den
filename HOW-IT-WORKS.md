@@ -1238,6 +1238,24 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
 - *Test it:* `node scripts/test-site-worker.mts` (every link rule) and `node scripts/test-app-config.mts`
   (the prefix never reaches phone builds). Setup steps for the live site: `docs/web-deploy.md`.
 
+### den. on an iPhone's home screen (part 1: the app feel)
+There's no iOS app, so iPhone roommates add the website to their home screen. These pieces make it
+open like an app:
+- **`site/public/den.webmanifest`** is a small note to the phone: "I'm called den., open me at `/app`,
+  full screen, on this grey". `apple-touch-icon.png` beside it is the icon. Both the front page and the
+  app point at them, so it works whichever page someone adds.
+- **`public/index.html`** is the web app's page. Expo fills in the title and scripts when it builds.
+  It holds the touch rules: no page bounce, no double-tap zoom, and (only when opened from the home
+  screen) no text selection or long-press menu. Text boxes still work normally.
+  Don't mix it up with `site/public/index.html`, which is the front page.
+- **The splash:** "den." on grey, drawn straight in that page so it shows before any code has loaded.
+  `src/components/WebSplash.web.tsx` fades it out (220 ms) when the first words of a real screen (not just the island)
+  appear. Taps go through it, so it can never block a screen.
+- **Phone builds are untouched:** Android uses `WebSplash.tsx`, which does nothing.
+- *Change the icon or logo:* `scripts/icons/make.js` makes the website's icons too, and
+  `node scripts/icons/make.js --splash-svg` prints the splash drawing to paste in.
+- *Test it:* `node scripts/test-site-pages.mts`.
+
 ### The front page (den.ericzhong.ca)
 - **What you see, top to bottom:** the sticky top bar (logo, Statuses / The list / Map / Privacy, black
   **Open den.**) · the giant "your suite, in sync." whose full stop is a round **status dot** (it starts
