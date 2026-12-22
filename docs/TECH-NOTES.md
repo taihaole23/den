@@ -1479,6 +1479,8 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   awaited before them. The popup opens straight away and its second line changes once the copy has worked.
 - **`findInviteCode()`** looks for a den. link anywhere in the text, because people copy whole messages. Paste only fills the
   box: a wrong code counts towards the 10-an-hour limit, so joining stays a separate tap.
+- **Two link addresses count** (2026-12-22): `/join/CODE` and `/app/join/CODE`. The Worker redirects the first to the second,
+  so the second is what someone gets by copying the page's address. Paste used to refuse it. The QR scanner shares the fix.
 - **The hint line differs in the home-screen app:** "You'll skip this step" isn't true there, since links open in Safari.
 - **To confirm on a real iPhone:** the clipboard permission bubble, and Google sign-in inside the home-screen app.
 

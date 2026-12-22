@@ -1289,7 +1289,8 @@ open like an app:
 - **Add to iPhone** copies the code, then shows the steps. The popup only says "K7Q2MX is copied" if it really was.
   **Join in Safari instead** remembers the code and goes to Welcome.
 - **Paste** on "find your suite." (website only, where phones have the QR scanner) finds the code even in the whole shared
-  message (`findInviteCode()` in `src/lib/inviteLink.ts`). It fills the box; you still tap Join suite.
+  message, or in the address copied from the browser (`findInviteCode()` in `src/lib/inviteLink.ts`). It fills the box; you
+  still tap Join suite.
 - **Words:** `inviteOnIphoneCopy` and `codeHintCopy` in `src/lib/suiteCopy.ts`.
 - *Try changing:* `SHOW_MS` in `InviteOnIphone.tsx` (1800 = "Copied" stays 1.8 seconds).
 - *Test it:* `node scripts/test-invite-link.mts`.

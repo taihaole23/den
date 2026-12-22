@@ -23,6 +23,7 @@ check('bare code with spaces around it', parseInviteCode(' K7Q2MX '), 'K7Q2MX');
 check('old den:// link (QRs made before https links)', parseInviteCode('den://join/K7Q2MX'), 'K7Q2MX');
 check('padded https link', parseInviteCode('  https://den.ericzhong.ca/join/k7q2mx \n'), 'K7Q2MX');
 check('https link with a trailing slash', parseInviteCode('https://den.ericzhong.ca/join/K7Q2MX/'), 'K7Q2MX');
+check('address as the browser shows it (/app/join)', parseInviteCode('https://den.ericzhong.ca/app/join/K7Q2MX'), 'K7Q2MX');
 check('bare lowercase code', parseInviteCode('k7q2mx'), 'K7Q2MX');
 
 check('someone else\'s website', parseInviteCode('https://evil.com/join/K7Q2MX'), null);
@@ -45,6 +46,8 @@ check(
   findInviteCode('Join Suite 4B on den. Code K7Q2MX, or tap: https://den.ericzhong.ca/join/K7Q2MX'),
   'K7Q2MX',
 );
+check('paste: the address from the browser, in a message', findInviteCode('join us https://den.ericzhong.ca/app/join/K7Q2MX ok?'), 'K7Q2MX');
+check('paste: lookalike website with /app', findInviteCode('tap https://den.ericzhong.ca.evil.com/app/join/K7Q2MX'), null);
 check('paste: words after the link', findInviteCode('here: https://den.ericzhong.ca/join/k7q2mx. see you!'), 'K7Q2MX');
 check('paste: shouted link in a message', findInviteCode('tap HTTPS://DEN.ERICZHONG.CA/JOIN/K7Q2MX'), 'K7Q2MX');
 check('paste: someone else\'s website', findInviteCode('https://evil.example/join/K7Q2MX'), null);

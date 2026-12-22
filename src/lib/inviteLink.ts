@@ -12,6 +12,7 @@
 //
 // parseInviteCode accepts:
 //   https://den.ericzhong.ca/join/K7Q2MX   (today's links and QRs)
+//   https://den.ericzhong.ca/app/join/K7Q2MX   (the same page's address once a browser opens it)
 //   den://join/K7Q2MX                      (QRs made before the https links)
 //   K7Q2MX                                 (a bare code)
 // Spaces around it and lowercase are fine. Anything else (another website, a code that's
@@ -22,7 +23,7 @@
 export const INVITE_BASE = 'https://den.ericzhong.ca';
 
 const CODE = /^[A-Z0-9]{6}$/;
-const LINK_PREFIXES = [`${INVITE_BASE}/join/`, 'den://join/'];
+const LINK_PREFIXES = [`${INVITE_BASE}/join/`, `${INVITE_BASE}/app/join/`, 'den://join/'];
 
 // The same links anywhere in a text. The code must end there: 7 letters in a row isn't a code.
 const LINK_IN_TEXT = new RegExp(
