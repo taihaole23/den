@@ -1482,7 +1482,7 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Two link addresses count** (2026-12-22): `/join/CODE` and `/app/join/CODE`. The Worker redirects the first to the second,
   so the second is what someone gets by copying the page's address. Paste used to refuse it. The QR scanner shares the fix.
 - **The hint line differs in the home-screen app:** "You'll skip this step" isn't true there, since links open in Safari.
-- **To confirm on a real iPhone:** the clipboard permission bubble, and Google sign-in inside the home-screen app.
+- **Confirmed on a real iPhone** (2026-12-22): Paste, email sign-in and Google sign-in all work inside the home-screen app.
 
 **iPhone home-screen web app: icon that opens on the invite, tried and removed** (2026-12-22, iPhone plan Task 5)
 - **The idea:** the home-screen app can't see Safari's storage, so an icon that opened on `/app/join/CODE` would save everyone
@@ -1542,7 +1542,8 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   errors, no requests leaving the site.
 
 **Download for Android button (placeholder)** (2026-12-20)
-- **What:** a white "Download for Android" pill next to both "Open den. in your browser" buttons. It's a `<button>`,
+- **What:** a white "Download for Android" pill next to both "Open in your browser" buttons (called
+  "Open den. in your browser" until the iPhone work added a third button, "Add to iPhone"). It's a `<button>`,
   not a link, until a real app file exists; a tap fades in an "almost ready" note (`front.js`, the `.android` loop).
 - **Why a placeholder now:** the owner wants den. public soon. Google Play's rule for new personal developer accounts
   (a closed test with 12+ testers opted in for 14 days in a row before going public) makes the Play listing weeks
