@@ -1407,7 +1407,18 @@ them yet; the phone import (part 5) will.
 - **Limits:** 500 events each; only you can add, change or delete yours, and only while you're in a suite
   (deleting works any time). Leaving a suite hides your events from your old suitemates. Deleting your account
   deletes all of it.
-- **Test it:** run `0027`, then `rls_check.sql` (485–525 PASS).
+- **Test it:** run `0027`, then `rls_check.sql` (485–522 and 550–552 PASS; also needs `0028`).
+
+### Calendar by link (part 1: where links are saved)
+For iPhone roommates, who will paste a calendar link on the website. This part is only the storage
+(`supabase/migrations/0028_calendar_links.sql`); you can't add a link in den. yet.
+- **`calendar_links`:** one row per pasted link. The calendar's name, colour and sharing stay in
+  `calendar_sources`, same as a phone calendar.
+- **Locked:** a link can open your whole calendar, so it's treated like a password. The app can't read it back,
+  not even for you. Only den.'s server can, through two small functions.
+- **Limits:** 10 links each, no repeats, and only while you're in a suite. New ones start as "Not shared".
+- **Removing:** deleting the calendar or your account deletes the link with it.
+- **Test it:** run `0028`, then `rls_check.sql` (523–553 PASS).
 
 ### Calendar schedules (part 4: the roommate page reads them)
 The roommate page's **Tomorrow** list and **Free this week** grid now come from the database. The fake

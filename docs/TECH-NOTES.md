@@ -740,6 +740,16 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
     it (`Deno.resolveDns`, A and AAAA) and can read where a redirect points (`redirect: 'manual'`). The link
     safety checks need both. Tested with a throwaway function, since deleted.
   - Tests: 5 new checks in `test-calendar-merge.mts`. JavaScript only, so it reaches phones as an update, no build.
+- **Calendar by link, step 2 (2026-12-22): where links are saved** (`supabase/migrations/0028_calendar_links.sql`;
+  run on the real database 2026-12-22, all checks PASS). Nothing uses it until the server function (step 3).
+  - `calendar_links` has row security on, no rules and no permissions, so the app can't reach it at all. The server
+    gets in only through two `security definer` functions: `add_calendar_link` and `calendar_links_to_read`.
+  - `add_calendar_link` saves the calendar (Not shared) and its link together, and answers `ok`, `no_suite`,
+    `duplicate` or `full`. It locks the person's profile row, so two adds at once can't both become link 10.
+  - **Gotcha:** when a table's check refuses a row, Postgres puts the whole row in the error (and so in the logs). The
+    function checks the link first and only says `bad_link`, so a link never lands in a log.
+  - **Tests:** `rls_check.sql` 523–553 (31; Erin's account deletion moved from 523 to 550). Practised on PGlite
+    first, with the undo: old calendar rows, rules and permissions were identical before and after.
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -772,6 +782,7 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
 | `notification_prefs` | person who changed a setting | `pings_on`, `ping_home` … `ping_hang`, `sleep_time`, `quiet_on`, `quiet_from` / `quiet_until` (`time`, from ≠ until), `quiet_nights` (`smallint[]`, 0 = Sunday), `time_zone` (IANA name Postgres knows) (0021; only my own row: read, insert, update; no row = defaults) |
 | `calendar_sources` | (person, phone calendar) | `calendar_key` (the phone's id, ≤ 200), `name` (≤ 80), `color` (`#RRGGBB`), `mode` (`off`/`titles`/`busy`/`team`) (0027; owner-only, even for reading) |
 | `calendar_events` | shared calendar event | `user_id`, `calendar_key`, `source_key` (phone's event id; unique per person), `starts_at` < `ends_at`, `title` (≤ 80, null = "Busy" only), `kind` (`busy`/`free`/`team`), `title_override`, `kind_override`, `removed` (tombstone) (0027; suitemates read non-removed rows; 500 per person) |
+| `calendar_links` | pasted calendar link | `user_id` + `calendar_key` (starts `link:`; also the foreign key to `calendar_sources`, cascade), `url` (1–2000), `created_at` (0028; no grants for anyone, only 2 server functions; 10 per person, no repeats) |
 | `ping_mutes` | (muter, muted) pair | `user_id` (who muted), `muted_id`, `created_at` (0021; only the muter can read / add / delete; only suitemates; cleared when either leaves) |
 | `private.join_attempts` | wrong code guess | `user_id`, `attempted_at` (unreachable from the app) |
 | `private.avatar_emojis` | allowed avatar emoji | `emoji` (primary key; 1,109 rows; unreachable from the app) |
@@ -808,6 +819,7 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0025 | Ping faces + Poke: `private.is_quiet_now(person)` (Sleep time + Sleeping that hasn't run out, or quiet hours; one rule for pings and pokes), `claim_due_pings` re-made (uses it, also returns the sender's `avatar_path`), `public.poke_targets(sender, target)` (`service_role` only). |
 | 0026 | Invite links: `public.peek_suite(code)` (signed-in only), the suite's name + members' first names, colours and emoji before joining; wrong codes share `join_suite`'s 10-an-hour limit. |
 | 0027 | Calendar import: `calendar_sources` (owner-only) + `calendar_events` (suitemates read non-removed rows), trigger `calendar_events_limit_size` (500 per person). |
+| 0028 | Calendar by link: `calendar_links` (no grants, no policies) + `add_calendar_link` / `calendar_links_to_read`, `service_role` only. |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -886,6 +898,7 @@ treat it as public) and their own normal account. They have no secret key.
 | Location precision and history | Rounded to ~10 m **by the server**. One row per person, no history, pause = wipe. |
 | Your email address | Changing it needs a code sent to the new address (so you can't move your account to an address you don't own, or a typo). An address another account uses is refused (`email_exists`). |
 | Deleting accounts | Only the `delete-account` Edge Function can, with the secret key it gets from Supabase. It deletes **only the caller** (id from the verified token, never from the request). Straight SQL on `auth.users` is refused (208–210). |
+| Pasted calendar links | Treated like passwords: no one can read them back, not even their owner. Only the server's two functions reach them, and links are kept out of error messages (0028, tests 523–553). |
 | Secrets | Only the URL + publishable key are in the app (`.env.local`, git-ignored). The secret key never leaves the dashboard. `.gitignore` covers every `.env*`. |
 | Device copies | Tagged with the account id, and wiped on sign-out. |
 | Who muted you | `ping_mutes` rules only ever look at `user_id = me` (the muter). The muted person can't read, delete, change or recreate the row, and recreating it says "not allowed", never "already exists" (tests 355–367; checked on real Postgres that RLS answers before the unique key). Not shared with Realtime. Cleared when either person leaves. |
@@ -893,7 +906,7 @@ treat it as public) and their own normal account. They have no secret key.
 | My notification settings | Only my own row, read and write. Junk refused by check rules (made-up time zones, night 7, from = until) (0021, tests 340–354). |
 
 ### The test scripts
-- **`supabase/tests/rls_check.sql`** (483 numbered tests): paste it into the SQL Editor. It plays fake users
+- **`supabase/tests/rls_check.sql`** (tests numbered up to 553): paste it into the SQL Editor. It plays fake users
   (Alice, Bob, Carol, Casey, Dana; Erin, Finn and Gus since B4) by setting `role` and `request.jwt.claims`, tries every attack, and prints
   PASS/FAIL. It all runs inside a function that **rolls itself back**, so nothing is saved. New features add
   tests *first*, so you see them FAIL, then PASS after the migration.
@@ -2212,6 +2225,14 @@ lives on Profile, with a preview" above)
 - **Why:** no change to the existing tables, and both kinds reuse the same merge rules.
 - **Order matters:** phones must have this update before anyone can add a link, because an older app would
   delete the linked events.
+
+**A pasted calendar link gets its own locked table**, decided 2026-12-22
+- **Context:** the link can open someone's whole calendar, and it has to be saved so den. can check for changes.
+- **Options:** a `url` column on `calendar_sources`, or a separate table.
+- **Choice:** a separate table the app has no permissions on.
+- **Why:** the app reads `calendar_sources` directly, so one wrong permission there would show the link. A table with no
+  permissions at all is hard to open by accident.
+- **Cost:** den. can't show you a link you already pasted. To change one, remove the calendar and add it again.
 
 ## 8. Decisions in progress (undecided)
 

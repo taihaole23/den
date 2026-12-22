@@ -64,11 +64,15 @@
 -- a wrong code gives nothing back and counts as a wrong guess, the right code shows only the suite's
 -- name and each member's first name, colour and emoji, people already in a suite can peek too, and
 -- peeks and joins share ONE 10-wrong-per-hour limit. Before 0026 most of them FAIL. After: all PASS.
--- Tests 485–525 are calendar import (0027_calendar.sql): you add or change only your own calendar rows,
+-- Tests 485–522 and 550–552 are calendar import (0027_calendar.sql): you add or change only your own calendar rows,
 -- and only while in a suite; suitemates see your events but not ones you removed, and never your calendar
 -- list; other suites and signed-out people see nothing; at most 500 events each; leaving hides them,
 -- coming back shows them; deleting the account deletes them. Run 0027 BEFORE this script (it needs the
 -- new tables, or it stops with an error).
+-- Tests 523–549 and 553 are calendar links (0028_calendar_links.sql): nobody can read, add, change or
+-- delete a saved link, not even its owner; only the server can add one or ask which to open (shared
+-- calendars only); no repeats, 10 at most, only while in a suite; deleting the calendar or the account
+-- deletes the link. Run 0028 BEFORE this script (it needs the new table, or it stops with an error).
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -98,7 +102,7 @@
 --   Erin   owner of Suite D (made in test 318): the one changing status in the settings tests
 --   Finn   in Suite D: tries every notification setting
 --   Gus    in Suite D: never touches his settings (no row = defaults)
---   sender the send-pings Edge Function (role service_role, nobody signed in)
+--   sender our Edge Functions, like send-pings (role service_role, nobody signed in)
 --
 -- "Acting as" someone = two settings, just for this transaction:
 --   role                 → authenticated (signed in) or anon (signed out)
@@ -884,9 +888,41 @@ begin
         (520, 'erin',  'her own are all still there',             'count:500', $q$select count(*) from public.calendar_events where user_id = {erin}$q$),
         (521, 'admin', 'Gus moves back into Suite D (setup)',     'ok',      $q$insert into public.suite_members (suite_id, user_id, role) values ({suite_d}, {gus}, 'member')$q$),
         (522, 'gus',   '...and sees them again (none are removed now)', 'count:500', $q$select count(*) from public.calendar_events where user_id = {erin}$q$),
-        (523, 'admin', 'Erin''s account is deleted (setup)',      'ok',      $q$delete from auth.users where id = {erin}$q$),
-        (524, 'admin', '...her events went with it',              'count:0', $q$select count(*) from public.calendar_events where user_id = {erin}$q$),
-        (525, 'admin', '...and her calendar list',                'count:0', $q$select count(*) from public.calendar_sources where user_id = {erin}$q$)
+
+        -- AD. Calendar links (0028_calendar_links.sql). A link is treated like a password: only the
+        --     server gets at it, and only through its two functions. Erin is in Suite D with Gus.
+        --     Erin's account is deleted last (550–553), which checks calendar import (0027) too.
+        (523, 'sender', 'adds a calendar link for Erin',            'count:1', $q$select count(*) from public.add_calendar_link({erin}, 'link:test-1', 'Classes', '#4A90F0', 'https://example.com/test-1.ics') r where r = 'ok'$q$),
+        (524, 'erin',   'sees the new calendar in her list, not shared yet', 'count:1', $q$select count(*) from public.calendar_sources where calendar_key = 'link:test-1' and mode = 'off'$q$),
+        (525, 'sender', 'asks which links to open: none, it isn''t shared', 'count:0', $q$select count(*) from public.calendar_links_to_read({erin})$q$),
+        (526, 'erin',   'shares it with titles',                    'ok',      $q$update public.calendar_sources set mode = 'titles' where calendar_key = 'link:test-1'$q$),
+        (527, 'sender', '...now it gets that one link',             'count:1', $q$select count(*) from public.calendar_links_to_read({erin}) l where l.calendar_key = 'link:test-1' and l.url = 'https://example.com/test-1.ics'$q$),
+        (528, 'sender', 'adds the same link again',                 'count:1', $q$select count(*) from public.add_calendar_link({erin}, 'link:test-2', 'Classes', '#4A90F0', 'https://example.com/test-1.ics') r where r = 'duplicate'$q$),
+        (529, 'sender', 'reads the links table directly',           'refused', $q$select count(*) from public.calendar_links$q$),
+        (530, 'erin',   'reads her own link back',                  'refused', $q$select count(*) from public.calendar_links$q$),
+        (531, 'erin',   'adds a link straight into the table',      'refused', $q$insert into public.calendar_links (user_id, calendar_key, url) values ({erin}, 'link:test-1', 'https://example.com/x.ics')$q$),
+        (532, 'erin',   'changes her link',                         'refused', $q$update public.calendar_links set url = 'https://example.com/x.ics' where user_id = {erin}$q$),
+        (533, 'erin',   'deletes only the link',                    'refused', $q$delete from public.calendar_links where user_id = {erin}$q$),
+        (534, 'erin',   'calls the server''s "add a link" herself', 'refused', $q$select count(*) from public.add_calendar_link({erin}, 'link:test-3', 'Classes', '#4A90F0', 'https://example.com/x.ics') r where r = 'ok'$q$),
+        (535, 'erin',   'calls the server''s "links to open" herself', 'refused', $q$select count(*) from public.calendar_links_to_read({erin})$q$),
+        (536, 'gus',    'suitemate reads Erin''s link',             'refused', $q$select count(*) from public.calendar_links where user_id = {erin}$q$),
+        (537, 'gus',    'adds a link as Erin',                      'refused', $q$insert into public.calendar_links (user_id, calendar_key, url) values ({erin}, 'link:test-1', 'https://example.com/x.ics')$q$),
+        (538, 'gus',    'swaps Erin''s link for his',               'refused', $q$update public.calendar_links set url = 'https://example.com/x.ics' where user_id = {erin}$q$),
+        (539, 'gus',    'deletes Erin''s link',                     'refused', $q$delete from public.calendar_links where user_id = {erin}$q$),
+        (540, 'gus',    'calls "add a link" for Erin',              'refused', $q$select count(*) from public.add_calendar_link({erin}, 'link:test-3', 'Classes', '#4A90F0', 'https://example.com/x.ics') r where r = 'ok'$q$),
+        (541, 'gus',    'calls "links to open" for Erin',           'refused', $q$select count(*) from public.calendar_links_to_read({erin})$q$),
+        (542, 'anon',   'read every link',                          'refused', $q$select count(*) from public.calendar_links$q$),
+        (543, 'anon',   'call "links to open" for Erin',            'refused', $q$select count(*) from public.calendar_links_to_read({erin})$q$),
+        (544, 'admin',  'Bob leaves Suite F (setup)',               'ok',      $q$delete from public.suite_members where user_id = {bob}$q$),
+        (545, 'sender', 'adds a link for Bob, who''s in no suite',  'count:1', $q$select count(*) from public.add_calendar_link({bob}, 'link:test-b', 'Classes', '#4A90F0', 'https://example.com/test-b.ics') r where r = 'no_suite'$q$),
+        (546, 'erin',   'deletes the linked calendar',              'ok',      $q$delete from public.calendar_sources where calendar_key = 'link:test-1'$q$),
+        (547, 'admin',  '...and its link is gone',                  'count:0', $q$select count(*) from public.calendar_links where user_id = {erin}$q$),
+        (548, 'sender', 'adds 10 links (the most allowed)',         'count:10', $q$select count(*) from generate_series(1, 10) g where public.add_calendar_link({erin}, 'link:test-' || g, 'Classes', '#4A90F0', 'https://example.com/many-' || g || '.ics') = 'ok'$q$),
+        (549, 'sender', 'adds an 11th',                             'count:1', $q$select count(*) from public.add_calendar_link({erin}, 'link:test-11', 'Classes', '#4A90F0', 'https://example.com/many-11.ics') r where r = 'full'$q$),
+        (550, 'admin',  'Erin''s account is deleted (setup)',       'ok',      $q$delete from auth.users where id = {erin}$q$),
+        (551, 'admin',  '...her events went with it',               'count:0', $q$select count(*) from public.calendar_events where user_id = {erin}$q$),
+        (552, 'admin',  '...and her calendar list',                 'count:0', $q$select count(*) from public.calendar_sources where user_id = {erin}$q$),
+        (553, 'admin',  '...and her links',                         'count:0', $q$select count(*) from public.calendar_links where user_id = {erin}$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
@@ -1006,6 +1042,7 @@ begin
                                                    or muted_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from public.calendar_events where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from public.calendar_sources where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
+       + (select count(*) from public.calendar_links where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from storage.objects where bucket_id = 'avatars'
              and (storage.foldername(name))[1] in (alice::text, bob::text, carol::text, casey::text, dana::text))
     into leftovers;
