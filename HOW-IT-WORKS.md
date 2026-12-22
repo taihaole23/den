@@ -1444,10 +1444,23 @@ pick what it shares, and den. keeps it up to date.
   difference. It does this when den. opens (at most every 10 minutes), after a sharing change, and on **Import updates**.
 - **A link that can't be read changes nothing.** Its row says "Link stopped working" or "Couldn't check just now", its
   events stay, and your other calendars still update. Switching it to "Busy" still hides its event names.
+- **Sharing less counts at once.** "Not shared" deletes the events and "Busy" wipes their names as soon as you pick it,
+  before any link is opened (`hideNow` in `sync.ts`).
 - **Remove calendar** (at the bottom of a linked calendar's sheet, tapped twice) deletes the link and its events.
 - **Phone and link calendars stay apart:** the website lists Android phone calendars but can't change them. The Android
   app can change and remove linked ones, but not add them.
 - **Test it:** `node scripts/test-calendar-merge.mts` → every line says PASS.
+
+### Calendar by link (part 4: finding your link)
+Under **Paste calendar link** there's a list, "where's your calendar?": Apple, Google, Outlook, School or something else.
+Each opens a sheet with a few short steps.
+- **Where:** `src/components/calendar/LinkHelpSheet.tsx`. The steps themselves are `linkHelp` in
+  `src/lib/calendarLinkCopy.ts`. Words between `*stars*` come out bold.
+- **Stuck while pasting?** The paste sheet has **Where's my link?**, which opens the same list.
+- **Google and Outlook need a computer.** So on a phone their button says "Got it" instead of "Paste calendar link".
+- **If a company renames its buttons,** change the words in `linkHelp`. The help pages they came from are listed above it.
+- **The privacy page** says den. saves the link and opens it from its server.
+- **Try it yourself:** add a line to a calendar's `notes` and see it show up at the bottom of its sheet.
 
 ### Calendar schedules (part 4: the roommate page reads them)
 The roommate page's **Tomorrow** list and **Free this week** grid now come from the database. The fake

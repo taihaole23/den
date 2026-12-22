@@ -5,7 +5,7 @@
 //   [ https://…                    ]   →    calendar name
 //   That's a web page, not a…  (red)        [ ● Classes                    ]
 //   [          Check it            ]        [         Add calendar         ]
-//                                                 Use a different link
+//          Where's my link?                       Use a different link
 //
 // `link` comes from the page: it reads what's copied during the tap (iPhones only allow it then)
 // and hands it over when it's ready, maybe after the sheet has opened. It never replaces something typed.
@@ -35,12 +35,13 @@ type Props = {
   ref?: Ref<SheetHandle>;
   link: string; // what was copied, '' if nothing (yet)
   onAdded: (source: SourceSetting) => void;
+  onHelp: () => void; // "Where's my link?"
   onClosed: () => void;
 };
 
 type Found = { name: string; color: string; count: number };
 
-export function AddLinkSheet({ ref, link, onAdded, onClosed }: Props) {
+export function AddLinkSheet({ ref, link, onAdded, onHelp, onClosed }: Props) {
   const insets = useSafeAreaInsets();
   const isBoard = useIsBoard();
   const box = useRef<ComponentRef<typeof TextInput>>(null);
@@ -126,7 +127,10 @@ export function AddLinkSheet({ ref, link, onAdded, onClosed }: Props) {
               />
               <Problem reason={problem} />
             </View>
-            <MainButton label={busy ? copy.checking : copy.check} busy={busy} onPress={() => void check()} />
+            <View style={styles.buttons}>
+              <MainButton label={busy ? copy.checking : copy.check} busy={busy} onPress={() => void check()} />
+              <TextButton label={copy.helpOpen} busy={busy} onPress={onHelp} />
+            </View>
           </View>
         ) : (
           <Animated.View entering={FadeIn.duration(motion.normal)} style={styles.step}>
@@ -158,15 +162,7 @@ export function AddLinkSheet({ ref, link, onAdded, onClosed }: Props) {
             </View>
             <View style={styles.buttons}>
               <MainButton label={busy ? copy.adding : copy.add} busy={busy} onPress={() => void add()} />
-              <PressableScale
-                onPress={startOver}
-                disabled={busy}
-                style={styles.textButton}
-                accessibilityRole="button"
-                accessibilityLabel={copy.useAnother}
-              >
-                <Text style={styles.textButtonLabel}>{copy.useAnother}</Text>
-              </PressableScale>
+              <TextButton label={copy.useAnother} busy={busy} onPress={startOver} />
             </View>
           </Animated.View>
         )}
@@ -197,6 +193,20 @@ function MainButton({ label, busy, onPress }: { label: string; busy: boolean; on
       accessibilityState={{ busy }}
     >
       <Text style={type.button}>{label}</Text>
+    </PressableScale>
+  );
+}
+
+function TextButton({ label, busy, onPress }: { label: string; busy: boolean; onPress: () => void }) {
+  return (
+    <PressableScale
+      onPress={onPress}
+      disabled={busy}
+      style={styles.textButton}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      <Text style={styles.textButtonLabel}>{label}</Text>
     </PressableScale>
   );
 }

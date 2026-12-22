@@ -2307,6 +2307,19 @@ lives on Profile, with a preview" above)
 - **Why:** an import already makes everything else match the real calendar, so the result is the same, and nothing is
   lost when a link can't be read.
 
+**Sharing less doesn't wait for the import**, decided 2026-12-22
+- **Context:** the import used to be what hid a calendar, but it opens every shared link first (up to 10 seconds). Lock
+  the phone in that time, and roommates could still see what you'd just hidden.
+- **Choice:** saving "Not shared" deletes that calendar's events right away, and "Busy" wipes their names. The import
+  still runs after, as a backup.
+- **Why:** hiding something is a privacy promise, so it can't depend on someone else's website being fast.
+
+**Help for finding a calendar link is text steps in den., not links to help pages**, decided 2026-12-22
+- **Context:** Apple's, Google's and Microsoft's help pages cover far more than the one link den. needs.
+- **Choice:** 3 or 4 short steps each, using the companies' own button names, in one file (`calendarLinkCopy.ts`).
+- **Why not screenshots:** they'd go out of date faster than words, and make the website heavier.
+- **Cost:** when a company renames a button, the steps are wrong until someone changes them.
+
 ## 8. Decisions in progress (undecided)
 
 **How den. reaches real users**

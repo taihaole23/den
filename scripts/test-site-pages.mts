@@ -168,5 +168,12 @@ check('privacy.html: links to /delete-account',
 check('privacy.html: has a "last updated" date',
   existsSync(`${ROOT}/privacy.html`) && /last updated/i.test(readFileSync(`${ROOT}/privacy.html`, 'utf8')), true);
 
+// Calendars added by pasting a link: den.'s server opens and keeps the link, so the page has to say so.
+const privacy = existsSync(`${ROOT}/privacy.html`) ? readFileSync(`${ROOT}/privacy.html`, 'utf8') : '';
+check('privacy.html: has a "Calendar links" row', privacy.includes('<dt>Calendar links</dt>'), true);
+check("privacy.html: says den.'s server opens the link", /den\.'s server opens it/.test(privacy), true);
+check('privacy.html: no longer says calendars are only read on your phone',
+  /only reads your calendar on your phone|only the calendars you share leave your phone/.test(privacy), false);
+
 console.log(failed === 0 ? '\nAll checks passed.' : `\n${failed} check(s) FAILED.`);
 process.exit(failed === 0 ? 0 : 1);

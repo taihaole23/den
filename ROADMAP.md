@@ -85,7 +85,9 @@ Tick things off as you go (`- [x]`).
       earns money. Keep `/privacy`'s "up to 7 days" line true for whichever is picked
 - [x] Privacy policy + delete-account pages (2026-12-20): `/privacy`, `/delete-account`; Play developer name still to confirm
 - [ ] Google Play data safety form (fill it from `/privacy`). Include **Calendar events**: collected, shared
-      with suitemates only (not third parties), optional (only if you connect), deletable (Not shared / delete account)
+      with suitemates only (not third parties), optional (only if you connect), deletable (Not shared / delete account).
+      Since 2026-12-22 calendars can also come from a pasted link: den.'s server saves and opens it
+      (`/privacy` → Calendar links)
 - [ ] Add the **Play App Signing** key's SHA-1 as a second Android OAuth client in Google Cloud (Play re-signs
       the app, so Google sign-in from a Play install fails with DEVELOPER_ERROR until this is done)
 - [ ] Add the **Play App Signing** key's SHA-256 to `site/public/.well-known/assetlinks.json` (second entry

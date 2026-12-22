@@ -6,7 +6,8 @@
 //       not connected  → "Bring your week in." + black "Connect calendar" (asks Android for
 //                        calendar access, then lists the phone's calendars, all Not shared)
 //       said no        → "den. can't see your calendar." + "Open settings"
-//       website, no link added yet → "Bring your week in." + black "Paste calendar link"
+//       website, no link added yet → "Bring your week in." + black "Paste calendar link", then
+//                        "where's your calendar?": how to find the link (LinkHelpSheet)
 //   - calendars: one row per calendar with how it's shared. Tap → ModeSheet (Not shared /
 //     titles / "Busy" / team, each with an example of what roommates see). Picking one saves it
 //     (calendar_sources) and imports straight away, so the change shows at once.
@@ -37,6 +38,7 @@ import type { LucideIcon } from 'lucide-react-native';
 
 import { AddLinkSheet } from '../components/calendar/AddLinkSheet';
 import { CalendarSourceRow } from '../components/calendar/CalendarSourceRow';
+import { LinkHelpRows, LinkHelpSheet } from '../components/calendar/LinkHelpSheet';
 import { ModeSheet } from '../components/calendar/ModeSheet';
 import { SheetDialog } from '../components/calendar/SheetDialog';
 import { HoldToConfirmRow } from '../components/HoldToConfirmRow';
@@ -61,7 +63,7 @@ import {
 } from '../lib/calendar/sync';
 import type { CalendarEventRow, CalendarMode } from '../lib/calendar/types';
 import { calendarCopy as copy, importToast } from '../lib/calendarCopy';
-import { calendarLinkCopy as linkCopy, linkStateLine } from '../lib/calendarLinkCopy';
+import { calendarLinkCopy as linkCopy, linkStateLine, type HelpKey } from '../lib/calendarLinkCopy';
 import * as Haptics from '../lib/haptics';
 import { pasteOnWeb } from '../lib/webClipboard';
 import { IS_WEB } from '../lib/webMotion';
@@ -96,6 +98,8 @@ function CalendarPage({ userId }: { userId: string }) {
   const modeSheet = useRef<SheetHandle>(null);
   const [adding, setAdding] = useState<{ link: string } | null>(null); // the "Paste your link." sheet
   const addSheet = useRef<SheetHandle>(null);
+  const [helping, setHelping] = useState<{ start: HelpKey | null } | null>(null); // "where's your calendar?"
+  const helpSheet = useRef<SheetHandle>(null);
 
   const reloadEvents = useCallback(async () => {
     const rows = await loadEvents(userId);
@@ -143,11 +147,11 @@ function CalendarPage({ userId }: { userId: string }) {
 
   // Android's back button closes an open sheet first. (Added after the page's own listener,
   // so it's asked first.)
-  const sheetOpen = modeFor !== null || adding !== null;
+  const sheetOpen = modeFor !== null || adding !== null || helping !== null;
   useEffect(() => {
     if (!sheetOpen) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      (modeSheet.current ?? addSheet.current)?.close();
+      (modeSheet.current ?? addSheet.current ?? helpSheet.current)?.close();
       return true;
     });
     return () => sub.remove();
@@ -187,12 +191,16 @@ function CalendarPage({ userId }: { userId: string }) {
   // doesn't wait for it: a browser may be asking "Paste?" and get no answer.
   const openAddLink = () => {
     const copied = pasteOnWeb();
-    setAdding({ link: '' });
-    void copied.then((text) => {
-      // Only a link: whatever else was copied is none of den.'s business.
-      const link = text?.match(/(?:https?|webcals?):\/\/\S+/i)?.[0];
-      if (link) setAdding((open) => open && { link });
-    });
+    const open = () => {
+      setAdding({ link: '' });
+      void copied.then((text) => {
+        // Only a link: whatever else was copied is none of den.'s business.
+        const link = text?.match(/(?:https?|webcals?):\/\/\S+/i)?.[0];
+        if (link) setAdding((now) => now && { link });
+      });
+    };
+    if (helpSheet.current) helpSheet.current.close(open); // came from the help steps: one sheet at a time
+    else open();
   };
 
   // Saved as Not shared. Straight on to choosing what it shares.
@@ -275,10 +283,26 @@ function CalendarPage({ userId }: { userId: string }) {
               onClosed={() => setModeFor(null)}
             />
           </SheetDialog>
+        ) : adding ? (
+          <SheetDialog key="add" label={linkCopy.paste} sheet={addSheet}>
+            <AddLinkSheet
+              ref={addSheet}
+              link={adding.link}
+              onAdded={added}
+              onHelp={() => addSheet.current?.close(() => setHelping({ start: null }))}
+              onClosed={() => setAdding(null)}
+            />
+          </SheetDialog>
         ) : (
-          adding && (
-            <SheetDialog key="add" label={linkCopy.paste} sheet={addSheet}>
-              <AddLinkSheet ref={addSheet} link={adding.link} onAdded={added} onClosed={() => setAdding(null)} />
+          helping && (
+            <SheetDialog key="help" label={linkCopy.helpLabel} sheet={helpSheet}>
+              <LinkHelpSheet
+                ref={helpSheet}
+                start={helping.start}
+                onPaste={openAddLink}
+                onDone={() => helpSheet.current?.close()}
+                onClosed={() => setHelping(null)}
+              />
             </SheetDialog>
           )
         )
@@ -293,6 +317,12 @@ function CalendarPage({ userId }: { userId: string }) {
             line={linkCopy.cardLine}
             button={{ label: linkCopy.paste, onPress: openAddLink }}
           />
+        </Animated.View>
+      )}
+      {access === 'web' && sources && !anyLinks && (
+        <Animated.View entering={enterAt(120)}>
+          <SectionLabel>{linkCopy.helpLabel}</SectionLabel>
+          <LinkHelpRows onPick={(start) => setHelping({ start })} />
         </Animated.View>
       )}
       {access === 'ask' && (

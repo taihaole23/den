@@ -32,11 +32,12 @@
   <a class="pill black" href="/app">Open den.</a>
 </div></header>
 
-<!-- Written from the code (supabase/migrations, supabase/functions, HOW-IT-WORKS.md) on 2026-12-20.
+<!-- Written from the code (supabase/migrations, supabase/functions, HOW-IT-WORKS.md) on 2026-12-20,
+     calendar links added 2026-12-22.
      If a feature changes what's stored or who handles it, change this page in the same step. -->
 <main class="wrap"><article class="doc">
   <h1>privacy.</h1>
-  <p class="meta">Last updated 20 December 2026</p>
+  <p class="meta">Last updated 22 December 2026</p>
 
   <section class="card" aria-labelledby="short">
     <h2 id="short">the short version.</h2>
@@ -84,7 +85,12 @@
     <div>
       <dt>Calendar</dt>
       <dd>Only if you connect it, and only the calendars you choose to share: each event's start and end time, and its name unless you share that calendar as "Busy" only. Events from this week to two weeks ahead are copied; all-day events are skipped. Your renames and hidden events are kept with them. Which calendars you have, and which you keep private, only you can see.
-        <span class="aside">den. only reads your calendar on your phone. It can't add, change or delete anything in it. Stop sharing a calendar and its events are deleted from den.</span></dd>
+        <span class="aside">den. only reads your calendar: on your phone in the Android app, or through a link you paste on the website. It can't add, change or delete anything in it. Stop sharing a calendar and its events are deleted from den.</span></dd>
+    </div>
+    <div>
+      <dt>Calendar links</dt>
+      <dd>Only if you paste one. den. saves the link so it can check for changes, and den.'s server opens it when you add it and while den. is open, as long as you share that calendar. Your roommates never see the link, and den. never shows it again, not even to you. For a calendar shared as "Busy", the server sees event names while it reads the file, but they're not saved.
+        <span class="aside">Remove the calendar, or delete your account, and the link is deleted. If you made a calendar public to get its link, turn that off in your calendar app too.</span></dd>
     </div>
     <div>
       <dt>Notifications</dt>
@@ -120,6 +126,10 @@
       <dd>Only if you choose "Continue with Google": it confirms who you are.</dd>
     </div>
     <div>
+      <dt>Your calendar's website</dt>
+      <dd>Only if you paste a calendar link: den.'s server asks the site it points to (Apple, Google, Outlook or your school) for the calendar. It isn't told who you are in den.</dd>
+    </div>
+    <div>
       <dt>Expo and Firebase</dt>
       <dd>Deliver notifications to Android phones. They see the notification's text, like "Maya's home."</dd>
     </div>
@@ -137,7 +147,7 @@
   <ul>
     <li>No ads, and no selling or sharing your data with anyone for marketing.</li>
     <li>No analytics or tracking in the app or on this website. The site loads nothing from other websites, not even fonts.</li>
-    <li>No changing your calendar: den. can only read it, and only the calendars you share leave your phone.</li>
+    <li>No changing your calendar: den. can only read it. In the Android app, events from calendars you don't share never leave your phone.</li>
     <li>No reading your contacts or messages. The camera is used only to scan an invite code or take a profile photo, and your photos only when you pick one for your profile.</li>
   </ul>
 

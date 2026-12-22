@@ -13,6 +13,7 @@
 //   lastLinkStates(userId)   → how each pasted link did in the last import on this device.
 //   loadSources / addSources → my calendar settings (which phone calendars are shared, and how).
 //   setSourceMode            → change how one calendar is shared (the Calendar screen's sheet).
+//                              Sharing less takes effect here, without waiting for an import.
 //
 // Which calendars: only the ones in calendar_sources with a mode other than "off". A calendar
 // with no settings row is never read.
@@ -125,7 +126,18 @@ export async function setSourceMode(userId: string, calendarKey: string, mode: C
     .eq('user_id', userId)
     .eq('calendar_key', calendarKey)
     .select('calendar_key');
-  return !error && (data?.length ?? 0) > 0;
+  if (error || !data?.length) return false;
+  await hideNow(userId, calendarKey, mode);
+  return true;
+}
+
+// "Not shared" and "Busy" have to count at once. The import does this too, but it opens every
+// shared link first, which can take 10 seconds, and the phone may be locked by then. If this
+// fails, that import (or the next one) still does it.
+async function hideNow(userId: string, calendarKey: string, mode: CalendarMode): Promise<void> {
+  const events = supabase.from('calendar_events');
+  if (mode === 'off') await events.delete().eq('user_id', userId).eq('calendar_key', calendarKey);
+  if (mode === 'busy') await events.update({ title: null }).eq('user_id', userId).eq('calendar_key', calendarKey);
 }
 
 async function runImport(userId: string): Promise<ImportResult> {
