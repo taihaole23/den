@@ -12,13 +12,14 @@
 //   space they leave (the home picker's mark sits exactly there).
 // - First look: fit everyone (and home) on screen. Then flyTo on each tap.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Camera, Map, Marker } from '@maplibre/maplibre-react-native';
+import { Camera, GeoJSONSource, Layer, Map, Marker } from '@maplibre/maplibre-react-native';
 import type { CameraRef, LngLatBounds, StyleSpecification } from '@maplibre/maplibre-react-native';
 
 import type { LngLat } from '../../data/mockMap';
 import { START_VIEW } from '../../data/mockMap';
+import { ROUGH_ID, ROUGH_ZOOM, reach, roughCircles, roughFill, roughLine } from '../../lib/roughCircles';
 import { colors } from '../../theme';
 import denStyle from './den-map-style.json';
 import { HomePin, MapPin, PIN_SIZE } from './MapPin';
@@ -72,7 +73,7 @@ export function DenMap({
     const camera = cameraRef.current;
     if (!ready || !camera || fittedRef.current || pins.length === 0) return;
     fittedRef.current = true;
-    const spots = pins.map((p) => p.at);
+    const spots = pins.flatMap(reach);
     if (home) spots.push(home.at);
     const lngs = spots.map((s) => s[0]);
     const lats = spots.map((s) => s[1]);
@@ -97,11 +98,13 @@ export function DenMap({
     if (!ready || !flyTo) return;
     cameraRef.current?.flyTo({
       center: flyTo.at,
-      zoom: Math.max(zoomRef.current, FLY_ZOOM),
+      zoom: flyTo.rough ? ROUGH_ZOOM : Math.max(zoomRef.current, FLY_ZOOM),
       padding: paddingRef.current,
       duration: FLY_MS,
     });
   }, [flyTo, ready]);
+
+  const circles = useMemo(() => roughCircles(pins), [pins]);
 
   // The selected pin is drawn last, so it sits on top of any it overlaps.
   const ordered = [...pins].sort((a, b) => Number(a.person.id === selectedId) - Number(b.person.id === selectedId));
@@ -131,6 +134,12 @@ export function DenMap({
           ref={cameraRef}
           initialViewState={{ center: home?.at ?? pins[0]?.at ?? START_VIEW, zoom: START_ZOOM, padding }}
         />
+
+        {/* Approximate spots: a see-through circle on the ground, under every pin. */}
+        <GeoJSONSource id={ROUGH_ID} data={circles}>
+          <Layer id={`${ROUGH_ID}-fill`} type="fill" paint={roughFill} />
+          <Layer id={`${ROUGH_ID}-line`} type="line" paint={roughLine} />
+        </GeoJSONSource>
 
         {home && (
           <Marker id="home" lngLat={home.at} anchor="top" offset={[0, -PIN_SIZE / 2]}>

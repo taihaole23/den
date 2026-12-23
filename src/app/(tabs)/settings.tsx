@@ -46,6 +46,7 @@ import { resetPingsCard } from '../../lib/pingsCardSnooze';
 import { pretendPingTap } from '../../lib/push';
 import type { PingTap } from '../../lib/push';
 import { setHapticsEnabled, useHapticsEnabled } from '../../lib/haptics';
+import { locationCopy } from '../../lib/locationCopy';
 import type { Member } from '../../lib/members';
 import { notificationsCopy } from '../../lib/notificationCopy';
 import { PRIVACY_URL, TERMS_URL, openPage } from '../../lib/support';
@@ -259,7 +260,8 @@ function NotificationsSection({ onOpen }: { onOpen: () => void }) {
 
 // ─── privacy ──────────────────────────────────────────────────────────────────
 function PrivacySection({ onLocation }: { onLocation: () => void }) {
-  const { sharing } = useMyLocation();
+  const { mode, sharing, asking, problem, needsAsk } = useMyLocation();
+  const stuck = !sharing && !asking && (needsAsk || !!problem);
   return (
     <View>
       <SectionLabel>privacy</SectionLabel>
@@ -267,7 +269,7 @@ function PrivacySection({ onLocation }: { onLocation: () => void }) {
         <Row
           title="Location sharing"
           subtitle="Only your suite can see it"
-          value={sharing ? 'On' : 'Off'}
+          value={stuck ? locationCopy.needsPermission : locationCopy.modes[mode].title}
           onPress={onLocation}
         />
       </Group>

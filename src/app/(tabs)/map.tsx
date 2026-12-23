@@ -14,8 +14,9 @@
 //   4. the avatar row, floating just above the island tab bar
 // Tap an avatar or a pin → the map flies there and their card shows.
 // Tap empty map → the card goes away.
-// Your own card has the "share my location" switch. Switch it on and, once den. finds
-// you, the map flies to your pin.
+// Your own card has a button to Settings → Location sharing, where you choose Precise, Approximate
+// or Off. This tab just follows that choice. Once den. finds you, the map flies to your pin.
+// Someone sharing approximately gets a wide circle under their pin (src/lib/roughCircles.ts).
 //
 // The home spot (owner only):
 //   - no spot yet → a "no home spot yet. [Set it]" card where the person card goes
@@ -25,10 +26,11 @@
 //     "Jump to me" flies to where you are (once: it doesn't turn sharing on).
 //     "Set here" saves the spot under the mark; everyone's map moves the pin live.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect, useRouter } from 'expo-router';
 
 import { useIslandClearance } from '../../components/IslandTabBar';
 import { DenMap } from '../../components/map/DenMap';
@@ -41,6 +43,7 @@ import { SwapText } from '../../components/SwapText';
 import { Toast, useToast } from '../../components/Toast';
 import type { LngLat, MapPerson, SuiteHome } from '../../data/mockMap';
 import { findMeOnce } from '../../lib/findMeOnce';
+import { locationCopy } from '../../lib/locationCopy';
 import { agoShort, freshness, homeCopy, locationProblemLine, pinSpot, whereLine } from '../../lib/mapCopy';
 import { describeStatus } from '../../lib/statusCopy';
 import { useNow } from '../../lib/useNow';
@@ -56,12 +59,13 @@ const PICKER_ROOM = 136; // roughly how tall the picker's panel is
 
 export default function MapScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const islandClearance = useIslandClearance();
   const now = useNow().getTime();
 
   const [selectedId, setSelectedId] = useState<string | null>(null); // a person's id, 'home', or nothing
-  const [flyTo, setFlyTo] = useState<{ at: LngLat; seq: number } | null>(null);
-  const flyToSpot = (at: LngLat) => setFlyTo((prev) => ({ at, seq: (prev?.seq ?? 0) + 1 }));
+  const [flyTo, setFlyTo] = useState<{ at: LngLat; seq: number; rough?: boolean } | null>(null);
+  const flyToSpot = (at: LngLat, rough = false) => setFlyTo((prev) => ({ at, rough, seq: (prev?.seq ?? 0) + 1 }));
 
   // The home picker: open or not, saving, looking for you ("jump to me").
   const [picking, setPicking] = useState(false);
@@ -90,6 +94,7 @@ export default function MapScreen() {
       status: myStatus,
       isMe: true,
       sharing: location.sharing,
+      rough: location.rough,
       at: location.spot?.at,
       // While sharing, den. is following you right now, so you always count as "live"
       // (standing still doesn't send new fixes, but you're still exactly there).
@@ -109,11 +114,12 @@ export default function MapScreen() {
           status: view.kind === 'current' ? view.key : null, // no status, or it ran out: no colour
           sharing: !!spot?.at,
           at: spot?.at ?? undefined,
+          rough: spot?.rough,
           updatedAt: spot?.at ? spot.updatedAt : undefined,
         };
       });
     return [meOnMap, ...roommates];
-  }, [me.name, me.color, me.emoji, me.photo, myStatus, location.sharing, location.spot, members, userId, spots, now]);
+  }, [me.name, me.color, me.emoji, me.photo, myStatus, location.sharing, location.rough, location.spot, members, userId, spots, now]);
 
   // Work out each person's pin: where it goes, how fresh it is, and its little tag.
   const pins = useMemo(() => {
@@ -139,9 +145,10 @@ export default function MapScreen() {
   );
 
   const show = (id: string) => {
-    const at = id === 'home' ? home?.at : pins.find((p) => p.person.id === id)?.at;
+    const pin = pins.find((p) => p.person.id === id);
+    const at = id === 'home' ? home?.at : pin?.at;
     setSelectedId(id);
-    if (at) flyToSpot(at);
+    if (at) flyToSpot(at, pin?.person.rough);
   };
 
   // ─── The home picker ───
@@ -154,7 +161,7 @@ export default function MapScreen() {
   };
 
   const jumpToMe = async () => {
-    if (location.spot) {
+    if (location.spot && !location.rough) {
       flyToSpot(location.spot.at); // sharing already: we know where you are
       return;
     }
@@ -186,22 +193,28 @@ export default function MapScreen() {
   // can take a second or two). After that the map leaves the camera alone.
   const flyToMeWhenFound = useRef(false);
   const mySpot = location.spot?.at;
+  const myRough = location.rough;
   useEffect(() => {
     if (!mySpot || !flyToMeWhenFound.current) return;
     flyToMeWhenFound.current = false;
     setSelectedId('me');
-    setFlyTo((prev) => ({ at: mySpot, seq: (prev?.seq ?? 0) + 1 }));
-  }, [mySpot]);
+    setFlyTo((prev) => ({ at: mySpot, rough: myRough, seq: (prev?.seq ?? 0) + 1 }));
+  }, [mySpot, myRough]);
 
-  const setSharing = (next: boolean) => {
-    if (next) {
-      flyToMeWhenFound.current = true;
-      location.turnOn();
-    } else {
-      flyToMeWhenFound.current = false;
-      location.turnOff();
-    }
+  // Sharing is chosen in one place, Settings → Location sharing; your card just opens it.
+  const openLocationSettings = () => {
+    flyToMeWhenFound.current = !location.sharing;
+    router.push('/location-sharing');
   };
+
+  // You chose to share, but the browser forgot it's allowed (Safari does after every visit):
+  // ask once when you open the Map, then carry on with your choice. Say no and it stops asking.
+  const { needsAsk, resume } = location;
+  useFocusEffect(
+    useCallback(() => {
+      if (needsAsk) resume();
+    }, [needsAsk, resume]),
+  );
 
   const lineFor = (person: MapPerson) =>
     person.isMe && location.problem ? locationProblemLine(location.problem) : whereLine(person, home, now);
@@ -270,8 +283,14 @@ export default function MapScreen() {
           person={selected}
           line={lineFor(selected)}
           bottom={cardBottom}
-          sharingSwitch={
-            selected.isMe ? { value: location.sharing || location.asking, onChange: setSharing } : undefined
+          action={
+            selected.isMe
+              ? {
+                  label: location.mode === 'off' ? locationCopy.mapTurnOn : locationCopy.mapChange,
+                  main: location.mode === 'off',
+                  onPress: openLocationSettings,
+                }
+              : undefined
           }
         />
       )}

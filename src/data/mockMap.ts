@@ -19,6 +19,7 @@ export type MapPerson = {
   isMe?: boolean;
   sharing: boolean; // false = location turned off (shown grey, at the suite's home spot)
   at?: LngLat; // their latest spot (only when sharing)
+  rough?: boolean; // their spot is approximate (about 1 km): drawn with a wide circle
   updatedAt?: number; // when that spot was sent, in ms since 1970 (Date.now() style)
 };
 

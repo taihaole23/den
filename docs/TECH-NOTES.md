@@ -521,9 +521,10 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
   a "signal row" instead of delete events.
 
 ### Map
-1. Off by default. You turn sharing on from your own card on the Map tab. `expo-location` asks for permission.
+1. Off by default. You choose **Precise / Approximate / Off** once, in Settings → Location sharing
+   (`src/app/location-sharing.tsx`). The Map follows it; your own card only links there. `expo-location` asks for permission.
 2. `MyLocation.tsx` (at the app root) follows you only while den. is in front. It rounds to 4 decimals
-   (~10 m) and sends at most every 15 s, plus a "still here" every 2 min (`saveMySpot`).
+   (~10 m), or 2 (~1 km) for Approximate, and sends at most every 15 s, plus a "still here" every 2 min (`saveMySpot`).
 3. Pause = `wipeMySpot()` sets lat/lng to null (an UPDATE, not a delete). If it fails it retries every 30 s
    (`den.mapWipePending` flag).
 4. `RoommateSpots.tsx` loads suitemates' spots, then follows them live. Spots are never cached on the device.
@@ -544,8 +545,8 @@ white card that puts a hairline between its rows), `Row`.
    master switch) or **"Off in phone settings"** (this phone hasn't allowed den.'s notifications). On web
    there's no phone permission, so it just follows the switch. See "Notification settings" in section 3.
    (It used to be two greyed-out "coming soon" rows.)
-4. **privacy → Location sharing:** shows On/Off from `useMyLocation()` and opens `/location-sharing`, a
-   see-through stand-in page (`PlaceholderScreen`).
+4. **privacy → Location sharing:** reads `useMyLocation()` and opens `/location-sharing`
+   (Precise / Approximate / Off, 2026-12-23). The row shows the choice, or "Needs permission".
 5. **feel → Haptics:** `src/lib/haptics.ts` has the same three functions as `expo-haptics`
    (`impactAsync`, `notificationAsync`, `selectionAsync`) and checks a switch first. All 29 files import it
    instead of `expo-haptics`. The switch is saved in AsyncStorage as `device.haptics`, and screens read it
@@ -973,6 +974,7 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0028 | Calendar by link: `calendar_links` (no grants, no policies) + `add_calendar_link` / `calendar_links_to_read`, `service_role` only. |
 | 0029 | Plans: `plans` + `plan_people` (invited people read, nobody writes), `plan_changes` (live stamp), `create_plan` / `update_plan` / `answer_plan` / `cancel_plan` / `suite_plan_busy`, trigger `suite_members_drop_plans`. |
 | 0030 | Plan pings: `plan_pings` + 5 triggers that fill it, `claim_due_plan_pings` (`service_role` only), `notification_prefs.ping_plans`, `kick_send_pings` looks at both queues, nightly cron job `plans-cleanup`. |
+| 0031 | Approximate spots: `locations.approx`; the rounding trigger uses 2 decimals (~1 km) when it's on, 4 when it's off. |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -2004,6 +2006,19 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   and foreground service are off. Why: no background permission or Google Play declaration, and less battery.
 - **Pause = wipe.** It sets the spot to null (UPDATE), so suitemates see it live. Leaving deletes the row.
 - **Revisit if:** we build Map v2 (background + arrive/leave alerts).
+
+**Precise / Approximate / Off, chosen once in Settings** (2026-12-23, your call)
+- **Problem:** the on/off choice and the browser's permission were one thing. A browser that allows location
+  for one visit only made den. switch your choice off, so you had to flip it and be asked every time.
+- **Choice:** they're separate in `MyLocation.tsx`. `mode` is yours and stays until you change it; `permission` is
+  whatever the phone or browser says now. If it was forgotten, opening the Map asks once and carries on.
+  **Cost:** a browser that never remembers still asks once per visit. A website can't switch that off.
+- **Approximate** = rounded to 2 decimals (~1 km) by the app and again by the database (`locations.approx`, 0031).
+  Rounding to a fixed grid beats adding random wobble, which can be averaged away. Roommates see an 800 m circle
+  (`src/lib/roughCircles.ts`), drawn in real metres on the map, so the pin never looks exact.
+- **Going to Approximate wipes the precise spot first;** nothing is sent until that wipe has worked.
+- **Android's own "Approximate" permission** counts as approximate too, even if you chose Precise.
+- **Known limit:** your last spot stays visible (with its age) after den. closes. The page and privacy policy say so.
 
 **Non-sharers get no pin** (changed 2026-12-08 after testing)
 - **Options:** grey "not sharing" pins grouped at home, or only a faded avatar in the row.

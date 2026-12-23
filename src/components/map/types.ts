@@ -7,7 +7,7 @@ export type MapPinData = {
   person: MapPerson;
   at: LngLat;
   fresh: Freshness;
-  ago: string | null;
+  ago: string | null; // the tag under the pin
 };
 
 export type DenMapProps = {
@@ -16,7 +16,8 @@ export type DenMapProps = {
   selectedId: string | null;
   // Where to fly the camera. `seq` goes up on every tap, so tapping the same
   // person twice flies there again (handy after you've dragged the map away).
-  flyTo: { at: LngLat; seq: number } | null;
+  // `rough`: an approximate spot, so stay far enough out to see its whole circle.
+  flyTo: { at: LngLat; seq: number; rough?: boolean } | null;
   // Room to keep clear for the floating header, avatar row and island,
   // so the spot you fly to lands in the visible middle, not under them.
   padding: { top: number; bottom: number; left: number; right: number };

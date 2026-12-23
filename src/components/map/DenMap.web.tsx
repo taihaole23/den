@@ -12,9 +12,10 @@ import type { ComponentRef } from 'react';
 import { createPortal } from 'react-dom';
 import { StyleSheet, View } from 'react-native';
 import { AttributionControl, LngLatBounds, Map as MapLibreMap, Marker } from 'maplibre-gl';
-import type { StyleSpecification } from 'maplibre-gl';
+import type { GeoJSONSource, StyleSpecification } from 'maplibre-gl';
 
 import { START_VIEW } from '../../data/mockMap';
+import { ROUGH_ID, ROUGH_ZOOM, reach, roughCircles, roughFill, roughLine } from '../../lib/roughCircles';
 import { colors } from '../../theme';
 import denStyle from './den-map-style.json';
 import { HomePin, MapPin } from './MapPin';
@@ -46,9 +47,11 @@ export function DenMap({
   // MapLibre listeners (added once) always call the current one.
   const onMapPressRef = useRef(onMapPress);
   const onCenterChangeRef = useRef(onCenterChange);
+  const pinsRef = useRef(pins); // for the circles, which wait for the map to load
   useEffect(() => {
     onMapPressRef.current = onMapPress;
     onCenterChangeRef.current = onCenterChange;
+    pinsRef.current = pins;
   });
 
   // ─── Make the map (once) ─────────────────────────────────────────────────
@@ -72,6 +75,13 @@ export function DenMap({
     foldCredit();
     map.once('load', foldCredit);
     mapRef.current = map;
+
+    // Approximate spots: a see-through circle on the ground, under every pin.
+    map.once('load', () => {
+      map.addSource(ROUGH_ID, { type: 'geojson', data: roughCircles(pinsRef.current) });
+      map.addLayer({ id: `${ROUGH_ID}-fill`, type: 'fill', source: ROUGH_ID, paint: roughFill });
+      map.addLayer({ id: `${ROUGH_ID}-line`, type: 'line', source: ROUGH_ID, paint: roughLine });
+    });
 
     // Tapping empty map clears the selection. Taps on a pin also reach the
     // map underneath, so skip those.
@@ -136,6 +146,10 @@ export function DenMap({
     }
   }, [pins, home]);
 
+  useEffect(() => {
+    mapRef.current?.getSource<GeoJSONSource>(ROUGH_ID)?.setData(roughCircles(pins)); // not loaded yet? 'load' does it
+  }, [pins]);
+
   // The selected pin sits on top of any it overlaps.
   useEffect(() => {
     for (const [id, marker] of markersRef.current) {
@@ -161,14 +175,14 @@ export function DenMap({
     fittedRef.current = true;
     const first = home?.at ?? pins[0].at;
     const bounds = new LngLatBounds(first, first);
-    for (const p of pins) bounds.extend(p.at);
+    for (const p of pins) for (const at of reach(p)) bounds.extend(at);
     map.fitBounds(bounds, { padding: 40, maxZoom: MAX_FIT_ZOOM, duration: 0 });
   }, [pins, home]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !flyTo) return;
-    map.flyTo({ center: flyTo.at, zoom: Math.max(map.getZoom(), FLY_ZOOM), duration: FLY_MS, essential: true });
+    map.flyTo({ center: flyTo.at, zoom: flyTo.rough ? ROUGH_ZOOM : Math.max(map.getZoom(), FLY_ZOOM), duration: FLY_MS, essential: true });
   }, [flyTo]);
 
   return (

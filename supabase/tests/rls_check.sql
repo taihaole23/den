@@ -82,6 +82,8 @@
 -- can take them, each one once; asking, moving, answering and cancelling make the right ping for the right
 -- person; changing your mind makes one ping, not two; mute and the Plans switch hold back the phone, and
 -- sleeping makes it silent. Run 0030 BEFORE this script (it needs the new table, or it stops with an error).
+-- Tests 677–685 are approximate spots (0031_approx_locations.sql): an approximate spot is always stored
+-- rounded to ~1 km, whatever the app sends, and nobody else can switch it. Before 0031 they FAIL.
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -1063,7 +1065,19 @@ begin
         (673, 'admin', 'note that plan''s id (setup)', 'count:1', $q$select count(*) from public.plans p where p.host_id = {finn} and p.title = 'Snack' and set_config('den_test.plan', p.id::text, true) is not null$q$),
         (674, 'admin', 'Casey leaves the suite (setup)', 'ok', $q$delete from public.suite_members where user_id = {casey}$q$),
         (675, 'admin', '...her ping is forgotten', 'count:0', $q$select count(*) from public.plan_pings where plan_id = {plan}$q$),
-        (676, 'admin', 'a nightly job deletes plans that ended over a week ago', 'count:1', $q$select count(*) from cron.job where jobname = 'plans-cleanup' and schedule = '20 4 * * *' and active and command like '%plans%7 days%'$q$)
+        (676, 'admin', 'a nightly job deletes plans that ended over a week ago', 'count:1', $q$select count(*) from cron.job where jobname = 'plans-cleanup' and schedule = '20 4 * * *' and active and command like '%plans%7 days%'$q$),
+
+        -- AJ. Approximate spots (0031_approx_locations.sql). By now Finn is alone in Suite P, so
+        --     Casey (who left in 674) moves back in to look at his spot. Bob is in no suite.
+        (677, 'admin', 'Casey moves back in with Finn (setup)',   'ok',      $q$insert into public.suite_members (suite_id, user_id, role) select id, {casey}, 'member' from public.suites where code = 'TESTPP'$q$),
+        (678, 'finn',  'shares an exact spot, marked approximate', 'ok',     $q$insert into public.locations (user_id, lat, lng, approx) values ({finn}, 43.66123456, -79.39654321, true)$q$),
+        (679, 'casey', 'only sees it rounded to ~1 km (2 decimal places)', 'count:1', $q$select count(*) from public.locations where user_id = {finn} and approx and lat = 43.66 and lng = -79.4$q$),
+        (680, 'casey', 'switches Finn''s spot to precise',        'none',    $q$update public.locations set approx = false where user_id = {finn}$q$),
+        (681, 'bob',   'someone outside the suite reads it',      'none',    $q$select count(*) from public.locations where user_id = {finn}$q$),
+        (682, 'finn',  'an older app moves his pin without saying approximate or not', 'ok', $q$update public.locations set lat = 43.66987654, lng = -79.39123456 where user_id = {finn}$q$),
+        (683, 'casey', 'it stays rounded to ~1 km',               'count:1', $q$select count(*) from public.locations where user_id = {finn} and approx and lat = 43.67 and lng = -79.39$q$),
+        (684, 'finn',  'goes back to precise',                    'ok',      $q$update public.locations set lat = 43.66123456, lng = -79.39654321, approx = false where user_id = {finn}$q$),
+        (685, 'casey', 'sees it rounded to ~10 m again',          'count:1', $q$select count(*) from public.locations where user_id = {finn} and not approx and lat = 43.6612 and lng = -79.3965$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
@@ -1176,7 +1190,7 @@ begin
   select (select count(*) from auth.users where id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTEE','TESTFF','TESTFK','TESTPP') or id in (suite_a, suite_b, suite_d))
        + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item, bob_hidden_item))
-       + (select count(*) from public.locations where user_id in (alice, bob, carol, casey, dana))
+       + (select count(*) from public.locations where user_id in (alice, bob, carol, casey, dana, finn))
        + (select count(*) from public.push_tokens where token like 'ExponentPushToken[test-%')
        + (select count(*) from public.ping_queue where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from public.notification_prefs where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))

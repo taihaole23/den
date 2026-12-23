@@ -135,7 +135,7 @@ export default function RootLayout() {
                         contentStyle: page,
                       }}
                     />
-                    {/* Settings → Location sharing (a stand-in for now). See-through like profile. */}
+                    {/* Settings → Location sharing. See-through like profile. */}
                     <Stack.Screen
                       name="location-sharing"
                       options={{

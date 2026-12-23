@@ -119,7 +119,7 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/(tabs)/settings.tsx` | `/settings` | Settings (see "Settings" in section 12) |
 | `src/app/profile.tsx` | `/profile` | Settings → Profile ("you.") |
 | `src/app/change-email.tsx` | `/change-email` | Profile → Email → Change (new email, then a code) |
-| `src/app/location-sharing.tsx` | `/location-sharing` | Settings → Location sharing (a stand-in for now) |
+| `src/app/location-sharing.tsx` | `/location-sharing` | Settings → Location sharing: Precise / Approximate / Off |
 | `src/app/help.tsx` | `/help` | Settings → Help and feedback ("help.") |
 | `src/app/licenses.tsx` | `/licenses` | Settings → Open source ("open source.") |
 | `src/app/status.tsx` | `/status` | Change Status sheet |
@@ -927,7 +927,7 @@ It scrolls, with room at the bottom so the island never covers the last row.
   name live, because a rename changes the suite's row and the app already listens for that.
 - **notifications:** one row that opens the Notifications page. It says **On** / **Off** (your "Status pings"
   switch) or **Off in phone settings** (this phone isn't allowing den.'s notifications). See step B4 below.
-- **privacy → Location sharing:** shows On/Off (the Map's switch) and opens a stand-in page.
+- **privacy → Location sharing:** shows your choice and opens "location.", the one place to pick Precise, Approximate or Off.
 - **feel → Haptics:** on/off, saved on this phone (not your account). It's stored as `device.haptics`,
   NOT a `den.` key, so signing out (which wipes `den.` keys) leaves it alone.
 - **feel → Motion:** "Match my phone" (see section 8). On Android, tapping it opens the phone's
@@ -1697,14 +1697,18 @@ title, card and island.
 **Your own location (step 2): `src/state/MyLocation.tsx`**
 - It sits at the top of the app (`src/app/_layout.tsx`), not in the Map screen, so it keeps following
   you on any tab, the way the plan says ("while den. is open").
-- **Off by default.** Tap your own avatar ("You") and your card has a switch. Turning it on asks for
-  permission (`expo-location`'s `requestForegroundPermissionsAsync`). Said no? The switch flips back
-  and the card says why (`locationProblemLine` in `mapCopy.ts`).
+- **Off by default.** You choose Precise, Approximate or Off in Settings → Location sharing
+  (`src/app/location-sharing.tsx`). Your own card on the Map has a button that opens that page.
+- **Your choice and the permission are separate.** The phone or browser can forget the permission; your choice
+  stays. If it was forgotten, den. asks once when you open the Map, then carries on. Said no? The Map card
+  and the page say why (`locationProblemLine` in `mapCopy.ts`).
+- **Approximate** rounds to 2 decimal places (about 1 km). The database rounds again (`0031_approx_locations.sql`),
+  and the Map draws a wide circle under the pin (`src/lib/roughCircles.ts`).
 - While it's on and den. is in front, `watchPositionAsync` calls back each time you move about 10 m.
   When den. (or the browser tab) goes to the background, `AppState` notices and we stop following.
-- Spots are rounded to 4 decimal places (about 10 m) straight away, so a more exact one never travels further.
-- Turning it off forgets your spot at once. The switch itself is remembered on the device
-  (`deviceCache.ts`, tagged with your account), so it's still on next time you open den.
+- Precise spots are rounded to 4 decimal places (about 10 m) straight away, so a more exact one never travels further.
+- Turning it off forgets your spot at once. The choice itself is remembered on the device
+  (`deviceCache.ts`, tagged with your account), so it's the same next time you open den.
 - The first time it finds you after you switch on, the map flies to your pin.
 - Browsers only allow location on `https://` pages or `localhost`. So testing on your computer works;
   opening the dev server from your phone's browser (`http://192.168…`) won't let it ask.

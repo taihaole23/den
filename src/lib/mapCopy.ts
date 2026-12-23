@@ -17,6 +17,10 @@ const LIVE_FOR = 5 * MINUTE; // newer than this: pulsing ring
 const IDLE_AFTER = 24 * 60 * MINUTE; // older than this: faded pin, "gone quiet"
 const HOME_RADIUS_M = 100; // this close to the home spot counts as "at home"
 
+// An approximate spot is the middle of a square about 1 km wide, so the person can be up to
+// ~0.8 km from it. The circle on the map is this big, so they're always somewhere inside it.
+export const ROUGH_RADIUS_M = 800;
+
 export type Freshness = 'live' | 'recent' | 'idle' | 'off';
 
 export function freshness(person: MapPerson, now: number): Freshness {
@@ -68,6 +72,10 @@ export function whereLine(person: MapPerson, home: SuiteHome | null, now: number
   }
   const ago = agoLong(person.updatedAt, now);
   if (fresh === 'idle') return `gone quiet · last seen ${ago}`;
+  if (person.rough) {
+    const near = home && metresBetween(person.at, home.at) <= ROUGH_RADIUS_M;
+    return `${near ? 'near home' : 'roughly here'} · ${ago}`;
+  }
   if (!home) return `on the map · ${ago}`;
   const place = metresBetween(person.at, home.at) <= HOME_RADIUS_M ? 'at home' : 'out and about';
   return `${place} · ${ago}`;
@@ -82,7 +90,7 @@ export function pinSpot(person: MapPerson): LngLat | null {
 
 // The card line when your own location couldn't be turned on (see src/state/MyLocation.tsx).
 export function locationProblemLine(problem: LocationProblem): string {
-  if (problem === 'denied') return 'no location, no pin. flip it on whenever.';
+  if (problem === 'denied') return 'no permission, no pin. you can change your mind.';
   if (problem === 'unavailable') return "can't find you right now. is location on?";
   return Platform.OS === 'web'
     ? "location's blocked. allow it in your browser's site settings."
