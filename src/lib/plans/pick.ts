@@ -2,7 +2,7 @@
 // tested by scripts/test-plans.mts.
 //
 //   defaultStart(now)                 → 7 pm today, or the next good moment after that
-//   snapStart(day, hour, length, now) → a start on the half hour: 8:00 or later, never in the
+//   snapStart(day, hour, length, now) → a start on the half hour, any time of day, never in the
 //                                       past, ending by midnight
 //   snapLength(start, minutes)        → 30 min to 6 h in half hours, not past midnight
 //   moveTime(day, hour, length, now)  → both of the above together
@@ -20,7 +20,7 @@ import { planSlots } from './slots.ts';
 import { clock } from './time.ts';
 import type { BusySlot, Plan } from './types.ts';
 
-export const FIRST_HOUR = 8;
+export const FIRST_HOUR = 0;
 export const LAST_HOUR = 24;
 export const DEFAULT_LENGTH = 120;
 const EVENING_START = 19;
@@ -33,7 +33,7 @@ export const hourOf = (d: Date) => d.getHours() + d.getMinutes() / 60;
 export const endOf = (start: Date, length: number) => new Date(+start + length * 60_000);
 const atHour = (day: Date, hour: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, Math.round(hour * 60));
 
-// The first half hour of `day` that isn't over: 8 on another day, 16 at 3:42 pm today. 24 = none left.
+// The first half hour of `day` that isn't over: 0 on another day, 16 at 3:42 pm today. 24 = none left.
 function firstHour(day: Date, now: Date): number {
   if (!isSameDay(day, now)) return FIRST_HOUR;
   const minutes = now.getHours() * 60 + now.getMinutes() + (now.getSeconds() > 0 || now.getMilliseconds() > 0 ? 1 : 0);

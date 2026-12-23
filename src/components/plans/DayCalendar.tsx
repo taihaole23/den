@@ -263,7 +263,7 @@ export function DayCalendar({ columns, title, start, length, now, onChange }: Pr
 }
 
 function BusyBlock({ slot, day, column, width }: { slot: Slot; day: Date; column: Column; width: number }) {
-  // Cut to the hours on show: it can start before 8:00, or run into tomorrow.
+  // Cut to the hours on show: it can start the day before, or run into tomorrow.
   const from = slot.start < day ? 0 : hourOf(slot.start);
   const to = slot.end >= dayStart(day, 1) ? LAST_HOUR : hourOf(slot.end);
   const top = y(Math.max(FIRST_HOUR, from));

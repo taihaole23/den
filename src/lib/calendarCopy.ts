@@ -129,3 +129,20 @@ export function settingsRowValue(sharedCount: number | null): string | undefined
   if (sharedCount === null) return undefined; // still loading: show nothing rather than guess
   return sharedCount === 0 ? 'Off' : `${sharedCount} shared`;
 }
+
+// The Calendar tab on a computer (src/components/board/BoardCalendar.tsx).
+export const boardCalendarCopy = {
+  you: 'You',
+  showMine: 'Show your week',
+  showTheirs: (name: string) => `Show ${name}'s week`,
+  thisWeek: 'This week',
+  nextWeek: 'Next week',
+  nothing: 'Nothing on the calendar this week.',
+  nothingNext: 'Nothing on the calendar next week.',
+  onlyMyPlans: 'Just your plans for now. Connect a calendar to fill in the rest.',
+  onlyPlans: (name: string) => `Just plans for now. ${name} hasn't shared a calendar.`,
+  openPlan: 'Open plan',
+  failedTitle: "Couldn't load this week.",
+  failedLine: "den. can't reach the calendar right now.",
+  retry: 'Try again',
+};

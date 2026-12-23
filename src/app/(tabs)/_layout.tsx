@@ -10,7 +10,8 @@
 //
 // Desktop board (web, 768px+ wide; src/lib/boardLayout.ts): the same tabs, with no island.
 // Who's home sits in a column on the left (GlanceColumn), and the tabs show in a panel on the
-// right with a List / Map / Settings switcher (BoardPanel). It's the same navigator at every
+// right with a List / Calendar / Map / Settings switcher (BoardPanel). Calendar (week.tsx) is only
+// for the board: the island leaves it out. It's the same navigator at every
 // width, in the same place in the tree, so resizing across 768px keeps you on the same page.
 
 import { useEffect, useState } from 'react';
@@ -80,6 +81,8 @@ export default function TabsLayout() {
       <Tabs.Screen name="map" options={{ title: 'Map' }} />
       <Tabs.Screen name="list" options={{ title: 'List', sceneStyle: columnScene }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings', sceneStyle: columnScene }} />
+      {/* Board only. Keep it last: the island draws the first four. */}
+      <Tabs.Screen name="week" options={{ title: 'Calendar' }} />
     </Tabs>
   );
 

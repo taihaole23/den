@@ -1,5 +1,5 @@
 // Desktop board: the right-hand panel. A raised, rounded sheet holding:
-//   top:    the List / Map / Settings switcher, and the + menu on the right
+//   top:    the List / Calendar / Map / Settings switcher, and the + menu on the right
 //   below:  whatever page is open (the tabs navigator, passed in as children)
 //   bottom: toasts (passed in as `overlay`), so they sit inside the panel, not across the window
 //

@@ -115,6 +115,7 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/(tabs)/(home)/roommate/[id].tsx` | `/roommate/jordan` | A roommate's detail page |
 | `src/app/(tabs)/list.tsx` | `/list` | Shared shopping list |
 | `src/app/(tabs)/map.tsx` | `/map` | Map ("where's everyone."): you and your real suitemates, browser only for now |
+| `src/app/(tabs)/week.tsx` | `/week` | Calendar tab, on a computer only (a narrow window goes to Home) |
 | `src/app/(tabs)/settings.tsx` | `/settings` | Settings (see "Settings" in section 12) |
 | `src/app/profile.tsx` | `/profile` | Settings → Profile ("you.") |
 | `src/app/change-email.tsx` | `/change-email` | Profile → Email → Change (new email, then a code) |
@@ -1200,12 +1201,12 @@ The red-team review (`docs/push-security-review.md`) found two ways to spoil pin
   opens on the right; their row slides out a little while it's open.
   It grows with the window: 400px wide below 1180px, 460px up to 1440px, then 500px with equal air
   on both sides.
-- **Right panel** (`src/components/board/BoardPanel.tsx`): a List / Map / Settings switcher
+- **Right panel** (`src/components/board/BoardPanel.tsx`): a List / Calendar / Map / Settings switcher
   (`BoardTabSwitcher.tsx`) and the + menu. It starts on the List. Closing a roommate's page brings back
   whichever tab you were on (`src/lib/boardPanelTab.ts`).
 - **Centred column:** List, Settings and a roommate's page stop at 760px wide (`READING_WIDTH` in
   `src/lib/boardLayout.ts`) and sit in the middle of the panel. The switcher and + use the same width, so
-  they line up with the page's edges. The Map ignores it and fills the panel.
+  they line up with the page's edges. The Map and the Calendar ignore it and fill the panel.
 - **The trick:** it's the *same* tab navigator as on a phone, only with the island hidden and a column
   next to it. Resizing never rebuilds it, so you stay on the same page. Home's logic is shared too
   (`useRoommateRows`, `RoommateSection`, `usePlusMenu` in `src/components/home/`), so both layouts always agree.
@@ -1530,9 +1531,9 @@ roommates actually got. Now it lives on your **Profile**, with a preview.
   from this Sunday, so the Sunday column has events too).
 - **Where you are in the week:** today's letter sits in a black circle, days already over are washed out, and a
   small black **>───** line sits in today's column at how far through the morning / afternoon / evening it is.
-- **"See exact times ›"**: tap the grid (on anyone's roommate page, or your week on Home) and a
-  sheet slides up: **"Jordan's week."** (or **"your week."**), Sun–Sat across, hours down (8 am – 10 pm, stretched
-  for earlier or later events and for the time right now). Each event is a block at its real time in its Busy /
+- **"See exact times ›"**: tap the grid (on anyone's roommate page, or your week on Home; on a computer it opens
+  the Calendar tab instead, part 10) and a sheet slides up: **"Jordan's week."** (or **"your week."**), Sun–Sat across, all 24 hours down. It opens
+  with the time right now in the middle (or as close as it gets near midnight), and scrolls. Each event is a block at its real time in its Busy /
   Free / Team colours; overlapping ones sit side by side. The same **>───** line crosses today at this minute.
 - **Tap a block** for its full name, day and exact times in a card at the bottom (names are cut short in the narrow columns).
 - **Where:** `src/components/roommate/WeekGrid.tsx` (the grid), `src/app/week/[id].tsx` (the sheet),
@@ -1555,8 +1556,24 @@ Profile and the calendar page were both getting long, and the preview was hidden
 - **The small grid's colours** match the blocks: busy slots in the person's colour, free slots near-white.
 - **Where:** `src/app/(tabs)/(home)/index.tsx` (`MyWeekSection`), `src/app/week/[id].tsx` (Edit pill +
   `EventSheet`), `buildWeekDays(rows, now, withHidden)` in `src/lib/calendar/schedule.ts`.
-- **Known gap:** the week view shows this week only, but den. imports two weeks. Next week's events can't be
-  edited until that week starts (or use Hold to reset).
+- **Known gap:** on a phone the week view shows this week only, but den. imports two weeks. To edit next
+  week's events early, use the Calendar tab on a computer (part 10).
+
+### Calendar schedules (part 10: the Calendar tab on a computer)
+A computer has room for a whole week, so there it gets its own tab next to List instead of a pop-up.
+- **What it shows:** one person's week at a time. It opens on yours; click a face for theirs. The arrows switch
+  between this week and next week (den. doesn't import further ahead than that).
+- **All 24 hours, scrolling:** every time you come to the tab, the time right now is in the middle (or as close as it
+  gets near midnight). Opening a plan and closing it again leaves your scrolling alone.
+- **From a roommate's page:** click their week and you land here, on them (`/week?person=<id>`).
+- **It fits itself to the window:** about 14 hours show at once, and they stretch in a tall window. In a small one the columns turn into
+  the phone's version (one letter per day, one-line names).
+- **Click an event** for a small card beside it: **Edit** on your own, **Open plan** on plans you're invited to.
+  Escape, or a click on empty space, closes it.
+- **Shared with the phone:** the grid (`WeekTimeGrid`) and the editing (`useEventEditor`) in
+  `src/components/calendar/` are used by the phone's week too, so a change there changes both.
+- **Where:** `src/components/board/BoardCalendar.tsx` (the page), `useSuiteWeeks.ts` next to it (loads
+  everyone's events, so switching is instant), its words in `src/lib/calendarCopy.ts` (`boardCalendarCopy`).
 
 ---
 
@@ -1596,7 +1613,7 @@ own plan's sheet ("Change it"). It's one sheet with two steps.
   the screen, not by the step, so going back loses nothing. From a roommate's page there's also "or add Jordan to Movie
   night" if you're hosting something they aren't in.
 - **Step 2, when:** one day, one column per person. Tap a spot to put the plan there, drag it to move it, pull its bottom
-  edge for the length. Everything lands on half hours, never in the past, never past midnight.
+  edge for the length. Any time of day, on half hours, never in the past, never past midnight.
 - **Who's busy** comes from everyone's calendar plus their plans. For a plan you're not in, you only see "Busy". Striped =
   no calendar, or it couldn't be loaded: den. never calls those people free. A clash is only a heads-up.
 - **Sending waits for the server.** If it fails, the sheet stays open and says why. Moving a plan clears everyone's

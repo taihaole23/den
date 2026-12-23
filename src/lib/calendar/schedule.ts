@@ -168,6 +168,13 @@ export function buildWeekDays(rows: CalendarEventRow[], now: Date, withHidden = 
   });
 }
 
+// How far to scroll so that `at` sits in the middle of what you can see. Near either end there's
+// nothing more to scroll to, so it stops there. All in px: `view` is the part on screen,
+// `content` everything there is.
+export function scrollToMiddle(at: number, view: number, content: number): number {
+  return Math.max(0, Math.min(at - view / 2, content - view));
+}
+
 // ─── For my own Calendar screen ───────────────────────────────────────────────
 
 // "1:00–2:30": an event's start and end, like the Tomorrow list writes times.

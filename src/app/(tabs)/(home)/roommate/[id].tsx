@@ -99,6 +99,7 @@ function parseFrom(params: { fromX?: string; fromY?: string; fromSize?: string }
 }
 
 export default function RoommateScreen() {
+  const isBoard = useIsBoard();
   const params = useLocalSearchParams<{ id: string; fromX?: string; fromY?: string; fromSize?: string }>();
   const router = useRouter();
   const { members, membersFailed, removeMember } = useSuite();
@@ -145,7 +146,10 @@ export default function RoommateScreen() {
       now={now}
       // On my own page there's nobody to pick yet.
       onInvite={() => router.push({ pathname: '/plan/new', params: person.id === userId ? {} : { person: person.id } })}
-      onOpenWeek={() => router.push(`/week/${person.id}`)}
+      // A computer has a whole tab for weeks, so go there. Everywhere else it's a sheet.
+      onOpenWeek={() =>
+        isBoard ? router.navigate({ pathname: '/week', params: { person: person.id } }) : router.push(`/week/${person.id}`)
+      }
       isMe={person.id === userId}
       from={parseFrom(params)}
       onBack={goBack}
@@ -162,7 +166,7 @@ type DetailProps = {
   schedule: Schedule; // null = loading, 'none' = no calendar, else Tomorrow + week (schedule.ts)
   now: Date; // for the week grid's today circle and now marker
   onInvite: () => void; // "Invite to a plan": the plan sheet, with them picked (src/app/plan/new.tsx)
-  onOpenWeek: () => void; // tapping the week grid: the detailed week (src/app/week/[id].tsx)
+  onOpenWeek: () => void; // tapping the week grid: the detailed week (a sheet, or the board's Calendar tab)
   isMe: boolean; // my own page (the empty card points me to my calendar)
   from: Point | null; // where the row's avatar was, for the flight
   onBack: () => void;

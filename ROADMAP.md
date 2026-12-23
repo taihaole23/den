@@ -69,6 +69,7 @@ Tick things off as you go (`- [x]`).
 
 ## 🧩 Features for later
 - [x] Plans / events (2026-12-22): ask roommates, pick a time on a shared calendar, tickets on Home, pings
+- [x] Calendar tab on a computer (2026-12-23): anyone's week, this week and next
 - [ ] Pings for the shopping list, with its switch in the design's "also ping me about" (Plans is there since 2026-12-22)
 - [x] Real roommate schedules (2026-12-20): calendar import + Settings → Calendar. Phone test pending
 - [ ] ~~Map v2: share in the background + arrive / leave alerts~~ Dropped 2026-12-20: Google Play's

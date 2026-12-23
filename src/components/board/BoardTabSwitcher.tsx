@@ -1,19 +1,20 @@
 // Desktop board: the island-style switcher at the top of the right-hand panel.
 //
-//   ┌─────────────────────────────────────┐
-//   │ [🛍 List]   📍 Map   ⚙ Settings      │   ← white pill, grey pill behind the active one
-//   └─────────────────────────────────────┘
+//   ┌────────────────────────────────────────────────┐
+//   │ [🛍 List]   📅 Calendar   📍 Map   ⚙ Settings   │   ← white pill, grey pill behind the active one
+//   └────────────────────────────────────────────────┘
 //
 // No Home: on the board, Home is the left column. While a roommate's page is open in the
 // panel, no tab is highlighted. The grey pill glides between tabs (eased, no wobble) like the
-// phone's island. Under 900px wide the icons drop out so the labels still fit.
+// phone's island. Smaller windows drop the icons so the labels still fit, and the
+// smallest keep only the icons.
 
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { usePathname, useRouter } from 'expo-router';
-import { MapPin, ShoppingBag, SlidersHorizontal } from 'lucide-react-native';
+import { CalendarDays, MapPin, ShoppingBag, SlidersHorizontal } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 
 import { isPanelTab } from '../../lib/boardPanelTab';
@@ -22,12 +23,15 @@ import { colors, fonts, radius, shadow, space } from '../../theme';
 
 const TABS: { path: PanelTab; label: string; Icon: LucideIcon }[] = [
   { path: '/list', label: 'List', Icon: ShoppingBag },
+  { path: '/week', label: 'Calendar', Icon: CalendarDays },
   { path: '/map', label: 'Map', Icon: MapPin },
   { path: '/settings', label: 'Settings', Icon: SlidersHorizontal },
 ];
 
 const PADDING = 5;
-const ICONS_FROM = 900; // window width; narrower → labels only
+// Window widths. From ICONS_FROM: icon and label. From LABELS_FROM: labels only. Below: icons only.
+const ICONS_FROM = 1000;
+const LABELS_FROM = 880;
 const pillGlide = { duration: 260, easing: Easing.out(Easing.cubic) };
 
 type Slot = { x: number; width: number };
@@ -36,7 +40,8 @@ export function BoardTabSwitcher() {
   const pathname = usePathname();
   const router = useRouter();
   const { width: windowWidth } = useWindowDimensions();
-  const showIcons = windowWidth >= ICONS_FROM;
+  const showLabels = windowWidth >= LABELS_FROM;
+  const showIcons = windowWidth >= ICONS_FROM || !showLabels;
   const active = isPanelTab(pathname) ? pathname : null;
 
   // Where each tab sits inside the pill, measured once laid out (tabs differ in width).
@@ -83,15 +88,17 @@ export function BoardTabSwitcher() {
             key={path}
             onLayout={onTabLayout(path)}
             onPress={() => router.navigate(path)}
-            style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.tab, !showLabels && styles.iconTab, pressed && styles.pressed]}
             accessibilityRole="tab"
             accessibilityState={{ selected: focused }}
             accessibilityLabel={label}
           >
             {showIcons && <Icon size={20} color={tint} strokeWidth={2} />}
-            <Text style={[styles.label, { color: tint, fontFamily: focused ? fonts.bold : fonts.semiBold }]}>
-              {label}
-            </Text>
+            {showLabels && (
+              <Text style={[styles.label, { color: tint, fontFamily: focused ? fonts.bold : fonts.semiBold }]}>
+                {label}
+              </Text>
+            )}
           </Pressable>
         );
       })}
@@ -123,6 +130,9 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: space.lg + 2,
     borderRadius: radius.pill,
+  },
+  iconTab: {
+    paddingHorizontal: space.md,
   },
   pressed: {
     transform: [{ scale: 0.96 }],

@@ -93,11 +93,12 @@ check('default: New Year\'s Eve, late', text(defaultStart(new Date(2026, 11, 31,
 
 // snapStart
 check('start: 18.2 → 18:00', text(snapStart(dec(24, 0), 18.2, 120, now)), '12/24 18:00');
-check('start: before 8 → 8:00', text(snapStart(dec(24, 0), 7, 120, now)), '12/24 08:00');
+check('start: 6 in the morning is fine', text(snapStart(dec(24, 0), 6, 120, now)), '12/24 06:00');
+check('start: dragged above midnight → midnight', text(snapStart(dec(24, 0), -1, 120, now)), '12/24 00:00');
 check('start: a 2-hour plan ends by midnight', text(snapStart(dec(24, 0), 23.5, 120, now)), '12/24 22:00');
 check('start: today, already gone → next half hour', text(snapStart(today, 9, 120, now)), '12/22 16:00');
 check('start: late today, never in the past', text(snapStart(today, 20, 120, dec(22, 22, 50))), '12/22 23:00');
-for (const hour of [8, 12.5, 19]) {
+for (const hour of [0, 6, 8, 12.5, 19]) {
   // 14 March 2027: Toronto's clocks go forward at 2 am, so 8:00 is only 7 hours after midnight.
   const day = new Date(2027, 2, 14);
   const want = `3/14 ${String(Math.floor(hour)).padStart(2, '0')}:${hour % 1 ? '30' : '00'}`;

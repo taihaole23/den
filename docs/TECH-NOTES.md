@@ -1545,6 +1545,32 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Shared logic:** `useRoommateRows`, `RoommateSection`, `usePlusMenu` were pulled out of Home so the
   phone Home and the board can't drift apart.
 
+**Calendar tab, desktop board only** (2026-12-23)
+- **Context:** the board has no Home screen, so "Your week" (the bottom of Home on a phone) showed nowhere on a computer.
+- **Choice:** a fourth panel tab, `/week` (`src/app/(tabs)/week.tsx` → `BoardCalendar`), instead of adding it to the
+  left column. **Why:** a week needs width, and the panel has it. The user's idea.
+- **One person at a time**, not everyone overlaid. **Why:** several people across seven days is too dense to read.
+  **Cost:** it doesn't answer "when are we all free?"; making a plan does that, for one day.
+- **This week + next week only**, because `importWindow` stops there. A third week would look free when it's just unknown.
+- **Same navigator, one extra screen:** `week` is registered last, and the island only draws the first four tabs. On
+  phones and narrow windows the screen draws nothing and sends you Home if it's ever the one showing.
+- **Shared drawing and editing** ★: `WeekTimeGrid` and `useEventEditor` were pulled out of `/week/[id]`, which now
+  uses them too. **Why:** two copies of the time maths would drift apart.
+- **Data:** `useSuiteWeeks` sends one request per suitemate each time the tab comes into view. **Why not one request:**
+  Supabase stops at 1000 rows, and whoever got cut off would look free. Old rows stay up until new ones arrive.
+- **All 24 hours, always** (2026-12-23; it was 8 am to 10 pm, stretched to fit). Week views and the plan
+  maker (`FIRST_HOUR = 0` in `pick.ts`: before that, a 6 am plan couldn't be made). **Cost:** it always scrolls.
+  An hour is 1/14 of the view, kept between 40 and 72px.
+- **Opens around now:** `scrollToNow` → `scrollToMiddle` (pure, tested) centres the current time, stopping at the day's
+  ends. The board does it on every visit to the tab, but not when a sheet over it closes (`useTabShowing` reads the
+  route segments, because a sheet has its own address). The plan maker opens around the plan instead.
+- **A roommate's page → this tab** on the board: `/week?person=<id>`. The tab reads `person` once, then drops it from the
+  address. **Why:** left there, asking for the same person twice would change nothing. Phones keep the sheet.
+- **Details card placement** reads the real `scrollTop` at the click. Gotcha: `onScroll` arrives a frame late, so
+  a click straight after scrolling put the card half out of sight.
+- **The edit sheet sits in a `Modal`:** the panel clips what's inside it (`overflow: hidden`), and the sheet should
+  cover the whole window.
+
 **Hosting: Cloudflare Workers, app at `/app`** (2026-12-20, hosting phase Task 2)
 - **Workers, not Pages** (replaces the earlier "Cloudflare Pages" plan). Both hosts' built-in
   "single-page app" mode sends unknown addresses to the **root** `index.html`, which here is the front

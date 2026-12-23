@@ -4,7 +4,7 @@
 // Run it:  node scripts/test-calendar-schedule.mts
 //   → every line should say PASS.
 
-import { buildTomorrow, buildWeekDays, buildWeekGrid, effective, timeRange, toSchedule, upcomingDays, weekPlace, weekStart } from '../src/lib/calendar/schedule.ts';
+import { buildTomorrow, buildWeekDays, buildWeekGrid, effective, scrollToMiddle, timeRange, toSchedule, upcomingDays, weekPlace, weekStart } from '../src/lib/calendar/schedule.ts';
 import type { CalendarEventRow, EventKind } from '../src/lib/calendar/types.ts';
 import { planSlots } from '../src/lib/plans/slots.ts';
 import type { PlanSlot } from '../src/lib/plans/slots.ts';
@@ -210,6 +210,12 @@ const busyTwice = planSlots('sam', [], [
 ]);
 check('planSlots: plans I\'m not invited to have no title, only theirs', busyTwice.map((s) => s.title), [null, null]);
 check('planSlots: every slot has its own id', new Set(busyTwice.map((s) => s.id)).size, 2);
+
+// scrollToMiddle: a 1000px day seen through a 400px window
+check('scroll: the middle of the day sits in the middle', scrollToMiddle(500, 400, 1000), 300);
+check('scroll: early → the top', scrollToMiddle(100, 400, 1000), 0);
+check('scroll: late → the bottom', scrollToMiddle(950, 400, 1000), 600);
+check('scroll: everything fits → the top', scrollToMiddle(500, 1200, 1000), 0);
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed.');
 process.exit(failed ? 1 : 0);
