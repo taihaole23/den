@@ -6,7 +6,7 @@
 //   │ (E✓) Eric                 in │
 //   │ (J)  You       no answer yet │
 //   └──────────────────────────────┘
-//   ( Can't make it )  ( I'm in )      ← the host gets "Cancel plan" instead (tap twice)
+//   ( Can't make it )  ( I'm in )      ← the host gets "Cancel plan" (tap twice) and "Change it"
 //
 // A sheet over whatever's below, like the detailed week. If the plan goes away while it's open
 // (cancelled, I was taken off it, or it ended), the sheet closes and says so.
@@ -116,7 +116,24 @@ export default function PlanScreen() {
 
             <View style={[styles.actions, { paddingBottom: insets.bottom + space.xl }]}>
               {plan.hostId === userId ? (
-                <CancelButton onConfirm={cancelIt} />
+                <View style={styles.hostRow}>
+                  <View style={styles.half}>
+                    <CancelButton onConfirm={cancelIt} />
+                  </View>
+                  <View style={styles.half}>
+                    <PressableScale
+                      onPress={() => {
+                        saidBye.current = true;
+                        sheet.current?.close(() => router.push({ pathname: '/plan/new', params: { edit: plan.id } }));
+                      }}
+                      style={[styles.cancel, styles.change]}
+                      accessibilityRole="button"
+                      accessibilityLabel={planCopy.change}
+                    >
+                      <Text style={type.button}>{planCopy.change}</Text>
+                    </PressableScale>
+                  </View>
+                </View>
               ) : (
                 <AnswerButtons
                   answer={plan.people.find((p) => p.userId === userId)?.answer ?? null}
@@ -229,6 +246,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.pill,
+  },
+  hostRow: {
+    flexDirection: 'row',
+    gap: space.sm,
+  },
+  half: {
+    flex: 1,
+  },
+  change: {
+    backgroundColor: colors.primary,
   },
   cancelText: {
     fontFamily: fonts.bold,

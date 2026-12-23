@@ -99,6 +99,15 @@ export function SheetScrollView(props: ComponentProps<typeof ScrollView>) {
   const info = useContext(SheetGestureContext);
   const [atTop, setAtTop] = useState(true);
 
+  // A fresh scroll area starts at its top, even if the one before it (another step of the same
+  // sheet) was scrolled down when it left.
+  const resetTop = info?.setScrollTop;
+  const isNew = useRef(true);
+  useEffect(() => {
+    if (isNew.current) resetTop?.(0);
+    isNew.current = false;
+  }, [resetTop]);
+
   // Our own handle on the scroll view, passed along to whoever else wants one (FlatList does).
   const scroller = useRef<unknown>(null);
   const { ref: outerRef } = props as { ref?: Ref<unknown> };

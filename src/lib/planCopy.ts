@@ -1,5 +1,6 @@
-// The words plans use: tickets on Home, the plan sheet, and the little toasts.
+// The words plans use: tickets on Home, the plan sheet, making a plan, and the little toasts.
 
+import { endOf } from './plans/pick';
 import { ampm, clock, dayWord, inLine, stubState } from './plans/time';
 import type { Answer, Plan, PlanProblem } from './plans/types';
 
@@ -10,10 +11,67 @@ export const planCopy = {
   someone: 'Someone', // a guest whose profile hasn't loaded
   you: 'You',
   cancel: 'Cancel plan',
-  cancelConfirm: 'Tap again to cancel it',
+  cancelConfirm: 'Tap again',
   cancelling: 'Cancelling…',
   cancelled: 'Plan cancelled.',
   gone: "That plan's gone.",
+  change: 'Change it',
+};
+
+// Making or changing a plan (src/app/plan/new.tsx).
+export const planIdeas = ['Dinner', 'Movie night', 'Game night', 'Study session', 'Grocery run'];
+
+export const newPlanCopy = {
+  whatTitle: "what's the plan?",
+  name: 'Plan name',
+  namePlaceholder: 'Name it',
+  who: "who's coming?",
+  alone: 'Just you so far.',
+  aloneLine: 'Plans are better with roommates. Bring one in first.',
+  invite: 'Invite a roommate',
+  whenTitle: "when's good?",
+  back: 'Back',
+  checking: 'Checking calendars…',
+  asking: 'Asking…',
+  save: 'Save changes',
+  saving: 'Saving…',
+  asked: 'Asked. Now we wait',
+  changed: 'Plan updated.',
+};
+
+export const nextLabel = (named: boolean, someone: boolean) =>
+  !named ? 'Name it first' : !someone ? 'Pick someone' : 'Pick a time';
+
+// "Ask Jordan" · "Ask Jordan and Sam" · "Ask 3 roommates"
+export const askLabel = (names: string[]) => `Ask ${names.length > 2 ? `${names.length} roommates` : names.join(' and ')}`;
+
+// Moving a plan clears everyone's answer, so the host hears about it before saving.
+export const whenHint = (title: string, moved: boolean) =>
+  moved ? "New time, so everyone's asked again" : `Tap an open spot for ${title}`;
+
+// "or add Jordan to Movie night, Fri 8:00"
+export const addLabel = (name: string, plan: Plan, now: Date) =>
+  `or add ${name} to ${plan.title}, ${dayWord(plan.start, now)} ${clock(plan.start)}`;
+export const addedToast = (name: string, plan: Plan) => `${name}'s been asked to ${plan.title}`;
+
+export const moreClashes = (n: number) => `And ${n} more.`;
+
+// "7:00 – 9:00 pm"
+export const spanLine = (start: Date, length: number) => {
+  const end = endOf(start, length);
+  return `${clock(start)} – ${clock(end)} ${ampm(end)}`;
+};
+
+// The black block, for screen readers.
+export const blockCopy = {
+  label: (title: string) => `${title}, plan time`,
+  hint: 'Drag to move it, or pull its bottom edge for length',
+  actions: [
+    { name: 'earlier', label: 'Earlier' },
+    { name: 'later', label: 'Later' },
+    { name: 'longer', label: 'Longer' },
+    { name: 'shorter', label: 'Shorter' },
+  ],
 };
 
 export const answerWords = (answer: Answer) =>

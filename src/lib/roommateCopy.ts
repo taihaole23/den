@@ -11,9 +11,6 @@ export const pokeCopy = {
   offline: "You're offline. The boop will have to wait.",
 };
 
-// Plans don't exist yet, so this button just says so, nicely.
-export const planSoonToast = 'plans are coming soon. hold that thought';
-
 // Someone with no calendar rows (never connected one, or nothing shared this week).
 // On my own page there's a button straight to Profile → Calendar.
 export const noCalendarCopy = {

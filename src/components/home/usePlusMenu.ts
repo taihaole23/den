@@ -36,7 +36,10 @@ export function usePlusMenu() {
       subtitle: 'Dinner, movie night, anything',
       icon: Calendar,
       tint: { bg: statusColors.hang.tagBg, fg: statusColors.hang.tagText },
-      onPress: closeMenu, // plans come later
+      onPress: () => {
+        closeMenu();
+        router.push('/plan/new');
+      },
     },
     {
       key: 'list',

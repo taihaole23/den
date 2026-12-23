@@ -122,6 +122,7 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/status.tsx` | `/status` | Change Status sheet |
 | `src/app/invite.tsx` | `/invite` | Invite sheet |
 | `src/app/plan/[id].tsx` | `/plan/<id>` | A plan: everyone's answer (opened from its ticket on Home) |
+| `src/app/plan/new.tsx` | `/plan/new` | Making a plan, or changing mine (`?person=` picks someone first, `?edit=` opens a plan) |
 | `src/app/join/[code].tsx` | `/join/K7Q2MX` | Tapped an invite link: "Join Suite 4B?" (or why not) |
 | `src/app/scan.tsx` | `/scan` | QR scanner, from the ⌗ on "find your suite." (phones only) |
 | `src/app/onboarding/...` | `/onboarding/...` | Welcome → Email → Code → Profile → Suite → Invite |
@@ -338,7 +339,7 @@ Things that work well:
 
 **Not yet:**
 - Map step 6: phones
-- Plans: making one, showing them in schedules, and pings (tickets and answering work: section 12)
+- Plans: showing them in schedules, and pings (making, changing and answering them works: section 12)
 - Building an installable Android app (EAS Build)
 
 ---
@@ -1577,7 +1578,6 @@ Part 2 puts them on Home.
 
 ### Plans (part 2: tickets on Home)
 Every plan you're in is a ticket on Home, between your status card and Roommates. No plans, no section.
-You can't make a plan in the app yet: that's part 3.
 - **The stub's colour is your answer:** coral = waiting for you, black = you're in, grey = you're out. On the faces, a
   green check = in, faded = can't make it, plain = hasn't answered.
 - **Answering shows at once** and saves in the background. Your answer is laid *over* the plan from the database, so if
@@ -1585,9 +1585,25 @@ You can't make a plan in the app yet: that's part 3.
 - **If the host changes the time just as you answer,** the database says no. The ticket turns coral again with the new time.
 - **Live:** the database only says "some plan changed", and the app fetches your plans again. A finished plan
   leaves by itself, because the app checks the clock every minute.
-- **Tap a ticket** for everyone's answer. The host sees "Cancel plan" (tap twice), everyone else can change their answer.
+- **Tap a ticket** for everyone's answer. The host sees "Cancel plan" (tap twice) and "Change it", everyone else can change their answer.
 - **Where:** `src/state/Plans.tsx` (shared memory), `src/lib/plans/` (database, times), `src/lib/planCopy.ts` (words),
   `src/components/plans/` (ticket, section), `src/app/plan/[id].tsx` (the sheet).
+- **Test it:** `node scripts/test-plans.mts`.
+
+### Plans (part 3: making one)
+Open it from the + menu ("New plan"), from a roommate's page ("Invite to a plan", they're picked already), or from your
+own plan's sheet ("Change it"). It's one sheet with two steps.
+- **Step 1, what and who:** a name (or tap an idea) and faces. The button says what's missing. What you typed is kept by
+  the screen, not by the step, so going back loses nothing. From a roommate's page there's also "or add Jordan to Movie
+  night" if you're hosting something they aren't in.
+- **Step 2, when:** one day, one column per person. Tap a spot to put the plan there, drag it to move it, pull its bottom
+  edge for the length. Everything lands on half hours, never in the past, never past midnight.
+- **Who's busy** comes from everyone's calendar plus their plans. For a plan you're not in, you only see "Busy". Striped =
+  no calendar, or it couldn't be loaded: den. never calls those people free. A clash is only a heads-up.
+- **Sending waits for the server.** If it fails, the sheet stays open and says why. Moving a plan clears everyone's
+  answer, so the sheet warns you first.
+- **Where:** `src/lib/plans/pick.ts` (the rules), `src/app/plan/new.tsx` (the screen), `src/components/plans/`:
+  `WhatStep`, `WhenStep`, `DayCalendar` (the calendar and its dragging), `usePeopleCalendars` (loading).
 - **Test it:** `node scripts/test-plans.mts`.
 
 ## 13. The Map tab

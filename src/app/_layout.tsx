@@ -183,6 +183,15 @@ export default function RootLayout() {
                         contentStyle: { backgroundColor: 'transparent' },
                       }}
                     />
+                    {/* Making or changing a plan: "what's the plan?" then "when's good?". */}
+                    <Stack.Screen
+                      name="plan/new"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                    />
                     <Stack.Screen
                       name="quiet-hours"
                       options={{

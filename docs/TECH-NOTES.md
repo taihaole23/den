@@ -830,6 +830,26 @@ Pick roommates, find a time on a shared calendar, ask them, see who's in.
   - **Tests:** `scripts/test-plans.mts` (21), plus a browser run with a pretend server and live line at phone and desktop
     width: both answers, no signal, `plan_moved`, cancelling, a plan cancelled while open, a link to a plan I'm not in,
     6 faces, a 40-character name, reduced motion, keyboard.
+- **Task 3 built 2026-12-22: making a plan** (`src/app/plan/new.tsx`, `src/lib/plans/pick.ts`, `WhatStep`, `WhenStep`,
+  `DayCalendar`, `usePeopleCalendars`). No new libraries, no new app build.
+  - **All the time rules are pure functions** (`pick.ts`), so they're tested without a screen. Times are built from clock
+    hours (`new Date(y, m, d, 0, minutes)`), never by adding hours to midnight: the day the clocks change that's an hour off.
+  - **One calendar request per person ★.** Supabase returns at most 1000 rows per request. One shared request could cut
+    someone off, and they'd look free. They run in parallel and start when a face is picked.
+  - **"Free" needs proof.** Each person is `shared`, `none` or `failed`. Only `shared` counts as free. den. plans still
+    show for the other two.
+  - **Who gets the finger ★.** The block's drag blocks the sheet's swipe-down, and the scroll area waits for the block to
+    fail (`requireToFail`). Anywhere else, scrolling works as normal.
+  - **The dragging runs in plain JavaScript** (`runOnJS`), because the block only moves once per half hour. A short
+    transition smooths the steps.
+  - **Gotcha: `touchAction` on `<GestureDetector>` gets lost** (Gesture Handler 3.3, web) whenever the gesture's settings
+    change, so fingers couldn't scroll. It's set on the gesture itself instead (not in the types).
+  - **Gotcha: the worklets plugin can't read `{...shared}` inside a gesture hook.** The options are written out.
+  - **Gotcha: react-native-web only lets the space bar press buttons,** not checkboxes. `src/lib/pressed.ts` uses a button
+    with `aria-pressed`.
+  - **Gotcha: a tap needs `maxDistance`,** or a long swipe in a browser counts as a tap.
+  - **Tests:** `scripts/test-plans.mts` (70), plus a browser run at 360, 393 and 1280 wide: mouse, touch and keyboard only,
+    no signal, a double tap, a failed calendar, a plan cancelled while changing it, six people, an empty suite.
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -1817,6 +1837,13 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Why:** an answer is one small thing that's easy to take back. The host's actions ask or tell other people, so "Plan
   cancelled." should only appear once it's true.
 - **Revisit if:** waiting feels slow on dorm wifi.
+
+**Picking a time: one day with a column per person**, decided 2026-12-22
+- **Context:** the first mockup was one form with – / + buttons for the time. It was dense and hard to read.
+- **Options:** that form, a week grid, or one day with a column per person.
+- **Choice:** one day, a column each, in its own step after "what" and "who".
+- **Why:** you see why a time doesn't work, and one step has one job. A week grid is too narrow for several people.
+- **Revisit if:** suites get bigger than 8. Columns are already too thin for names with 7 or 8.
 
 **Private Realtime channels, listen-only** ★
 - **Context:** finding 7. Strangers could use den-dev's Realtime as a free message relay (proven live).

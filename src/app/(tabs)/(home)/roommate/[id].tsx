@@ -63,7 +63,7 @@ import { toSchedule } from '../../../../lib/calendar/schedule';
 import type { Schedule } from '../../../../lib/calendar/schedule';
 import type { Member } from '../../../../lib/members';
 import { pokeRoommate } from '../../../../lib/poke';
-import { noCalendarCopy, planSoonToast, pokeCopy } from '../../../../lib/roommateCopy';
+import { noCalendarCopy, pokeCopy } from '../../../../lib/roommateCopy';
 import { describeStatus } from '../../../../lib/statusCopy';
 import { removeCopy } from '../../../../lib/suiteCopy';
 import type { StatusView } from '../../../../lib/statusCopy';
@@ -139,6 +139,8 @@ export default function RoommateScreen() {
       view={describeStatus(person.status, now)}
       schedule={toSchedule(events, now)}
       now={now}
+      // On my own page there's nobody to pick yet.
+      onInvite={() => router.push({ pathname: '/plan/new', params: person.id === userId ? {} : { person: person.id } })}
       onOpenWeek={() => router.push(`/week/${person.id}`)}
       isMe={person.id === userId}
       from={parseFrom(params)}
@@ -155,6 +157,7 @@ type DetailProps = {
   view: StatusView; // what their status means right now
   schedule: Schedule; // null = loading, 'none' = no calendar, else Tomorrow + week (schedule.ts)
   now: Date; // for the week grid's today circle and now marker
+  onInvite: () => void; // "Invite to a plan": the plan sheet, with them picked (src/app/plan/new.tsx)
   onOpenWeek: () => void; // tapping the week grid: the detailed week (src/app/week/[id].tsx)
   isMe: boolean; // my own page (the empty card points me to my calendar)
   from: Point | null; // where the row's avatar was, for the flight
@@ -164,7 +167,7 @@ type DetailProps = {
   onOpenCalendar?: () => void; // my own page: the empty card's "Connect calendar" button
 };
 
-function RoommateDetail({ person, view, schedule, now, onOpenWeek, isMe, from, onBack, canPoke, onRemove, onOpenCalendar }: DetailProps) {
+function RoommateDetail({ person, view, schedule, now, onInvite, onOpenWeek, isMe, from, onBack, canPoke, onRemove, onOpenCalendar }: DetailProps) {
   const insets = useSafeAreaInsets();
   const islandClearance = useIslandClearance();
   const toast = useToast();
@@ -344,8 +347,6 @@ function RoommateDetail({ person, view, schedule, now, onOpenWeek, isMe, from, o
     }
   };
 
-  const handleInvite = () => toast.show(planSoonToast);
-
   // Removed: fly back to Home, onto their row (which then turns to dust).
   const handleRemove = async () => {
     if (!onRemove) return;
@@ -428,7 +429,7 @@ function RoommateDetail({ person, view, schedule, now, onOpenWeek, isMe, from, o
           )}
           <View style={styles.buttonSlot}>
             <PressableScale
-              onPress={handleInvite}
+              onPress={onInvite}
               style={[styles.button, styles.primaryButton]}
               accessibilityRole="button"
               accessibilityLabel="Invite to a plan"
