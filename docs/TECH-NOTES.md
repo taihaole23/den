@@ -321,6 +321,7 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
      `createSignedUrls`. Paths asked for within 30 ms go in one request (Home with 6 roommates = 1 request).
      Links are kept in memory until 5 minutes before they run out, and forgotten on sign-out.
      `Avatar` / `ProfileAvatar` draw the photo *over* the emoji or letter with a 150–200 ms fade.
+     Once it has faded in, `Avatar` removes the emoji/letter and the colour behind it (fixed 2026-12-23).
    - **Device cache:** expo-image `cacheKey` = the path, so a phone downloads each photo once. No link
      (offline)? `Image.getCachePathAsync(path)` shows the saved file. ⚠️ Not tried on a phone yet.
    - **Data:** `avatar_path` is read with the profile (`profile.ts`, `members.ts`), cached with it, and
@@ -2013,6 +2014,15 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Choice:** merge them into `src/components/Avatar.tsx` *before* adding emoji/photos, with no visible change
   (checked by screenshotting every screen before and after).
 - **Why:** otherwise every new kind of avatar means editing ten files, and one would be missed.
+
+**Take away what's under a photo, don't just cover it** (2026-12-23)
+- **Context:** on Android, faded avatars (muted roommates, people not picked for a plan) showed the photo and the
+  emoji at once. Android applies a parent's opacity to each child separately, so the hidden emoji shone through.
+- **Options:** `needsOffscreenAlphaCompositing` on every faded wrapper (fades the group as one picture), or stop
+  drawing the emoji/letter once the photo is in.
+- **Choice:** stop drawing it, in `Avatar`.
+- **Why:** one place fixes every screen, including future ones. The flag draws into a box the size of the view,
+  which would crop map pin shadows and the ✓ badge, and is easy to forget on a new screen.
 
 **Private bucket + short-lived links vs a public bucket** ★ (2026-12-08, your decision)
 - **Context:** photos live in Supabase Storage. Your request says only suitemates may see them.

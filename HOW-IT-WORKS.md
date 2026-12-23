@@ -885,7 +885,8 @@ Built in 4 steps:
    - **Showing photos** (`src/lib/photoLinks.ts`): the bucket is private, so den. asks Storage for a
      **link that works for 1 hour**, and only gets one if you're allowed to see that photo. Links are
      remembered until they're nearly used up, and everyone's are asked for in one go when Home opens.
-     The photo fades in over the emoji or letter, so a circle is never empty.
+     The photo fades in over the emoji or letter, so a circle is never empty. Once it's in, the emoji or
+     letter is removed, so it can't show through when an avatar is faded (like a muted roommate).
    - **Kept on the phone:** the picture is saved on the phone by its *file name*, not its link
      (`cacheKey` in expo-image). A new photo = a new file name, so it's downloaded once, ever. Offline,
      the phone shows the copy it saved (⚠️ to check on the new development build).

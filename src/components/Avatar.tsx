@@ -7,6 +7,10 @@
 // never an empty circle: while it loads (or if it can't, say offline on the web) you see the
 // emoji or letter underneath. How a photo's path becomes a picture: src/lib/photoLinks.ts.
 //
+// Once the photo has faded in, what's underneath is taken away. Otherwise a faded avatar (a
+// muted roommate, someone not picked for a plan) shows both on Android: it makes each layer
+// see-through on its own, so the emoji shines through the photo.
+//
 // It only draws the circle. Anything around it (measuring it for the roommate
 // page's flight, a selected ring, a corner dot, a "cut out" border) stays with
 // whoever uses it: pass a `style` for borders or position.
@@ -14,6 +18,7 @@
 // It's an Animated.View so a CSS-style transition passed in `style` (like the
 // colour fade on the Home card) still works.
 
+import { useEffect, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { StyleSheet } from 'react-native';
 import type { StyleProp, TextStyle } from 'react-native';
@@ -58,13 +63,23 @@ export function Avatar({ person, size, letterSize, muted = false, style, letterS
   const tone = muted ? { bg: colors.subtleFill, text: colors.textMuted } : avatarColors[person.color];
   const photoUri = usePhotoUri(person.photo);
 
+  // Which photo is on screen, and which one has finished fading in (by path, so a new photo starts over).
+  const [displayed, setDisplayed] = useState<string | null>(null);
+  const [settled, setSettled] = useState<string | null>(null);
+  useEffect(() => {
+    if (!displayed) return;
+    const timer = setTimeout(() => setSettled(displayed), PHOTO_FADE_MS);
+    return () => clearTimeout(timer);
+  }, [displayed]);
+  const covered = !!photoUri && !!person.photo && settled === person.photo;
+
   return (
     <Animated.View
-      style={[styles.circle, { width: size, height: size, backgroundColor: tone.bg }, style]}
+      style={[styles.circle, { width: size, height: size, backgroundColor: tone.bg }, style, covered && !muted && styles.covered]}
       accessible={!!accessibilityLabel}
       accessibilityLabel={accessibilityLabel}
     >
-      {person.emoji ? (
+      {covered ? null : person.emoji ? (
         <Animated.Text
           style={[styles.emoji, { fontSize: size * EMOJI_SCALE, lineHeight: size * EMOJI_SCALE * 1.25 }]}
           allowFontScaling={false} // it has to fit its circle, whatever the phone's text size
@@ -81,6 +96,7 @@ export function Avatar({ person, size, letterSize, muted = false, style, letterS
           source={{ uri: photoUri, cacheKey: person.photo }} // saved on the phone by path, not by link
           style={[StyleSheet.absoluteFill, muted && styles.mutedPhoto]}
           transition={PHOTO_FADE_MS}
+          onDisplay={() => setDisplayed(person.photo ?? null)}
           accessible={false}
         />
       )}
@@ -94,6 +110,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden', // photos get clipped to the circle
+  },
+  covered: {
+    backgroundColor: 'transparent', // or their colour would tint a faded photo
   },
   letter: {
     fontFamily: fonts.extraBold,
