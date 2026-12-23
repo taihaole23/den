@@ -6,9 +6,10 @@
 //   Free this week
 //   [ M T W T F S S grid ]
 //
-// Built from my calendar rows with the same maths (toSchedule in src/lib/calendar/schedule.ts)
+// Built from my calendar rows and the plans I'm in, with the same maths (toSchedule in src/lib/calendar/schedule.ts)
 // and the same two cards (TomorrowCard, WeekGrid) as the roommate page. Roommates read those
-// same rows, so this can't drift from what they see. Nothing shared → the "No calendar yet."
+// same rows, so this can't drift from what they see (except a plan's name: someone who isn't
+// invited just sees "Busy"). Nothing shared → the "No calendar yet."
 // card they'd see, with a line written to me ("Share a calendar and your week shows up here")
 // instead of the roommate page's "When Eric connects one…".
 //
@@ -25,7 +26,9 @@ import { WeekGrid } from '../roommate/WeekGrid';
 import { toSchedule } from '../../lib/calendar/schedule';
 import type { CalendarEventRow } from '../../lib/calendar/types';
 import { calendarCopy } from '../../lib/calendarCopy';
+import { planSlots } from '../../lib/plans/slots';
 import { noCalendarCopy } from '../../lib/roommateCopy';
+import { usePlans } from '../../state/Plans';
 import { colors, fonts, space } from '../../theme';
 
 type Props = {
@@ -38,23 +41,29 @@ type Props = {
 
 export function SchedulePreview({ userId, rows, now, delay = 0, onConnect }: Props) {
   const router = useRouter();
-  const schedule = toSchedule(rows, now);
+  const { plans, busy } = usePlans();
+  const schedule = toSchedule(rows, now, planSlots(userId, plans ?? [], busy));
   if (schedule === null) return null;
-  if (schedule === 'none') {
-    return (
-      <SuiteNoteCard
-        title={noCalendarCopy.title}
-        line={calendarCopy.previewEmpty}
-        action={onConnect && { label: noCalendarCopy.connect, icon: CalendarPlus, onPress: onConnect }}
-      />
-    );
-  }
+  const noCalendar = (
+    <SuiteNoteCard
+      title={noCalendarCopy.title}
+      line={calendarCopy.previewEmpty}
+      action={onConnect && { label: noCalendarCopy.connect, icon: CalendarPlus, onPress: onConnect }}
+    />
+  );
+  if (schedule === 'none') return noCalendar;
   return (
     <View style={styles.wrap}>
       <Text style={styles.heading}>Tomorrow</Text>
       <TomorrowCard blocks={schedule.tomorrow} delay={delay} />
-      <Text style={[styles.heading, styles.gap]}>Free this week</Text>
-      <WeekGrid week={schedule.week} now={now} delay={delay + 120} onPress={() => router.push(`/week/${userId}`)} />
+      {schedule.week ? (
+        <>
+          <Text style={[styles.heading, styles.gap]}>Free this week</Text>
+          <WeekGrid week={schedule.week} now={now} delay={delay + 120} onPress={() => router.push(`/week/${userId}`)} />
+        </>
+      ) : (
+        <View style={styles.gap}>{noCalendar}</View>
+      )}
     </View>
   );
 }

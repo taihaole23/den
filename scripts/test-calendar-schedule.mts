@@ -4,8 +4,11 @@
 // Run it:  node scripts/test-calendar-schedule.mts
 //   → every line should say PASS.
 
-import { buildTomorrow, buildWeekDays, buildWeekGrid, effective, timeRange, upcomingDays, weekPlace, weekStart } from '../src/lib/calendar/schedule.ts';
+import { buildTomorrow, buildWeekDays, buildWeekGrid, effective, timeRange, toSchedule, upcomingDays, weekPlace, weekStart } from '../src/lib/calendar/schedule.ts';
 import type { CalendarEventRow, EventKind } from '../src/lib/calendar/types.ts';
+import { planSlots } from '../src/lib/plans/slots.ts';
+import type { PlanSlot } from '../src/lib/plans/slots.ts';
+import type { Plan } from '../src/lib/plans/types.ts';
 
 let failed = 0;
 function check(label: string, actual: unknown, expected: unknown) {
@@ -154,6 +157,59 @@ check('upcoming: earlier today still listed', days[0].rows.map((r) => r.id), [mo
 check('upcoming: removed rows kept (shown faded), sorted by start', days[1].rows.map((r) => r.id), [friEarly.id, hiddenFri.id, friLate.id]);
 check('upcoming: yesterday and day 8 left out', days.flatMap((d) => d.rows).some((r) => r.id === yesterday.id || r.id === eighthDay.id), false);
 check('timeRange: 13:00–14:30 → 1:00–2:30', timeRange(ev(new Date(2027, 0, 13, 13), 90)), '1:00–2:30');
+
+// ─── den. plans in someone's schedule ─────────────────────────────────────────
+// Back to now = Tuesday 2027-01-12, 15:00. The plan is tomorrow (Wednesday), 7 to 9 pm.
+const dinner: PlanSlot = { id: 'p1', title: 'Dinner', start: tmr(19), end: tmr(21) };
+const secret: PlanSlot = { ...dinner, title: null }; // a plan I'm not invited to
+
+check('plan: a titled one is a Plan row', buildTomorrow([], now, [dinner])[0], { time: '7:00', title: 'Dinner', kind: 'plan' });
+check('plan: one I may not know about is just Busy', buildTomorrow([], now, [secret])[0], { time: '7:00', title: 'Busy', kind: 'busy' });
+check(
+  'plan: splits an Open gap, in time order with calendar events',
+  buildTomorrow([ev(tmr(10), 60, { title: 'X' })], now, [dinner]).map((b) => [b.time, b.title]),
+  [['10:00', 'X'], ['11:00', 'Open'], ['7:00', 'Dinner'], ['9:00', 'Open']],
+);
+check('plan: today or later than tomorrow is left out', buildTomorrow([], now, [{ ...dinner, start: new Date(2027, 0, 12, 19), end: new Date(2027, 0, 12, 21) }]), []);
+check('plan: that evening is not free', buildWeekGrid([], now, [dinner]).eve, [true, true, true, false, true, true, true]);
+check('plan: a Busy one blocks the evening too', buildWeekGrid([], now, [secret]).eve[3], false);
+
+const planWeek = buildWeekDays([ev(tmr(20), 60, { title: 'Call' })], now, false, [dinner]);
+check(
+  'plan: in the detailed week, beside what it overlaps',
+  planWeek[3].events.map((e) => [e.id === 'p1', e.title, e.kind, e.removed, e.start, e.end, e.lane, e.lanes]),
+  [[true, 'Dinner', 'plan', false, 1140, 1260, 0, 2], [false, 'Call', 'busy', false, 1200, 1260, 1, 2]],
+);
+check('plan: detailed week shows Busy for one I may not know about', buildWeekDays([], now, false, [secret])[3].events.map((e) => [e.title, e.kind]), [['Busy', 'busy']]);
+
+check('toSchedule: still loading, even with a plan', toSchedule(null, now, [dinner]), null);
+check('toSchedule: no calendar, no plans', toSchedule([], now), 'none');
+// No calendar shared: we know about the plan and nothing else, so nothing may say "free".
+check('toSchedule: no calendar but a plan tomorrow → only the plan, no free grid', toSchedule([], now, [dinner]), {
+  tomorrow: [{ time: '7:00', title: 'Dinner', kind: 'plan' }],
+  week: null,
+});
+check('toSchedule: no calendar, plan on another day → none', toSchedule([], now, [{ ...dinner, start: new Date(2027, 0, 15, 19), end: new Date(2027, 0, 15, 21) }]), 'none');
+const withCalendar = toSchedule([ev(tmr(10), 60, { title: 'X' })], now, [dinner]);
+check(
+  'toSchedule: calendar and plan → both, with the free grid',
+  withCalendar && withCalendar !== 'none' && [withCalendar.tomorrow.map((b) => b.title), withCalendar.week?.eve[3], withCalendar.week?.am[3], withCalendar.week?.pm[3]],
+  [['X', 'Open', 'Dinner', 'Open'], false, false, true],
+);
+
+// Who's taken by what: only plans they said yes to.
+const planOf = (id: string, answer: 'in' | 'no' | null): Plan => ({
+  id, hostId: 'host', title: 'Dinner', start: tmr(19), end: tmr(21), people: [{ userId: 'host', answer: 'in' }, { userId: 'sam', answer }],
+});
+check('planSlots: in → there, no / unanswered / not in it → not', planSlots('sam', [planOf('a', 'in'), planOf('b', 'no'), planOf('c', null)], []).map((s) => s.id), ['a']);
+check('planSlots: someone who isn\'t in the plan', planSlots('alex', [planOf('a', 'in')], []), []);
+const busyTwice = planSlots('sam', [], [
+  { userId: 'sam', start: tmr(19), end: tmr(21) },
+  { userId: 'sam', start: tmr(19), end: tmr(21) },
+  { userId: 'alex', start: tmr(19), end: tmr(21) },
+]);
+check('planSlots: plans I\'m not invited to have no title, only theirs', busyTwice.map((s) => s.title), [null, null]);
+check('planSlots: every slot has its own id', new Set(busyTwice.map((s) => s.id)).size, 2);
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed.');
 process.exit(failed ? 1 : 0);

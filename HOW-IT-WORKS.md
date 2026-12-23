@@ -339,7 +339,7 @@ Things that work well:
 
 **Not yet:**
 - Map step 6: phones
-- Plans: showing them in schedules, and pings (making, changing and answering them works: section 12)
+- Plans: pings (making, changing and answering them works, and they show in schedules: section 12)
 - Building an installable Android app (EAS Build)
 
 ---
@@ -1605,6 +1605,18 @@ own plan's sheet ("Change it"). It's one sheet with two steps.
 - **Where:** `src/lib/plans/pick.ts` (the rules), `src/app/plan/new.tsx` (the screen), `src/components/plans/`:
   `WhatStep`, `WhenStep`, `DayCalendar` (the calendar and its dragging), `usePeopleCalendars` (loading).
 - **Test it:** `node scripts/test-plans.mts`.
+
+### Plans (part 4: in everyone's schedule)
+Once someone says "I'm in", the plan takes up their time everywhere den. shows it: Tomorrow, Free this week and the
+detailed week, on their page and in your own week on Home.
+- **Invited:** you see its name with a black **Plan** tag. **Not invited:** just "Busy", in that person's colour.
+- **Only a yes counts.** Not answered, or "can't make it", leaves their time alone.
+- **No calendar shared?** Tomorrow shows only the plan, and "No calendar yet." takes the place of the free grid. den.
+  doesn't know the rest of their time, so it never calls it free.
+- **In the detailed week** you can tap a plan for its times, but there's no Edit pill: change it from its ticket on Home.
+- **Where:** `src/lib/plans/slots.ts` (whose time is taken), then `src/lib/calendar/schedule.ts`, which treats a plan like
+  any other event.
+- **Test it:** `node scripts/test-calendar-schedule.mts`.
 
 ## 13. The Map tab
 

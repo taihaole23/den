@@ -38,11 +38,11 @@ export type WeekGrid = { am: boolean[]; pm: boolean[]; eve: boolean[] };
 export type WeekPlace = { day: number; part: 'am' | 'pm' | 'eve'; at: number };
 
 // One day of the detailed week sheet. start / end are minutes since that day's midnight.
-// id = the calendar_events row (to edit it); removed = hidden from roommates (only my own week shows those).
+// id = the calendar_events row (to edit it), or a den. plan's; removed = hidden from roommates (only my own week shows those).
 export type WeekEvent = {
   id: string;
   title: string;
-  kind: EventKind;
+  kind: BlockKind;
   removed: boolean;
   start: number;
   end: number;

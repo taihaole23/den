@@ -850,6 +850,18 @@ Pick roommates, find a time on a shared calendar, ask them, see who's in.
   - **Gotcha: a tap needs `maxDistance`,** or a long swipe in a browser counts as a tap.
   - **Tests:** `scripts/test-plans.mts` (70), plus a browser run at 360, 393 and 1280 wide: mouse, touch and keyboard only,
     no signal, a double tap, a failed calendar, a plan cancelled while changing it, six people, an empty suite.
+- **Task 4 built 2026-12-22: plans in schedules** (`src/lib/plans/slots.ts`, `src/lib/calendar/schedule.ts`, the roommate
+  page, `SchedulePreview`, `/week/[id]`). No new libraries, no new app build.
+  - **One adapter ★.** `planSlots(person, plans, busy)` turns plans into plain time slots. Each schedule function takes them
+    as an optional last parameter, so old calls and tests didn't change. "When's good?" (`pick.ts`) uses it too, so the
+    rule "only a yes takes up time" lives in one place.
+  - **Privacy comes from the data, not the screen.** A plan I'm not invited to arrives from `suite_plan_busy()` with no
+    name, so no screen could show it by mistake.
+  - **`toSchedule` can give `week: null`:** a plan tomorrow but no calendar (see the decision below).
+  - **Gotcha: two rows can read the same** ("Busy" at 7:00 twice), so Tomorrow's row keys also have a count.
+  - **Gotcha: black on black.** A picked plan gets a white ring inside, and the "now" line has a thin white edge.
+  - **Tests:** `scripts/test-calendar-schedule.mts` (17 new checks), plus a browser run at 393 and 1280 wide: the same
+    evening seen invited and not invited, changing live on an open page, and people with no calendar.
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -1844,6 +1856,14 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Choice:** one day, a column each, in its own step after "what" and "who".
 - **Why:** you see why a time doesn't work, and one step has one job. A week grid is too narrow for several people.
 - **Revisit if:** suites get bigger than 8. Columns are already too thin for names with 7 or 8.
+
+**A plan but no calendar: show the plan, not a free week**, decided 2026-12-22
+- **Context:** someone who shares no calendar can still be in a plan, so there's one thing to show in their schedule.
+- **Options:** the full schedule with everything else free, or only the plan, with "No calendar yet." instead of the grid.
+- **Choice:** only the plan, and only if it's tomorrow. Plans on other days aren't shown on that person's page.
+- **Why:** den. knows nothing about the rest of their time, and "free" would be a guess. It also keeps the "Connect
+  calendar" button on my own Home.
+- **Revisit if:** people without calendars make lots of plans and their pages feel empty.
 
 **Private Realtime channels, listen-only** ★
 - **Context:** finding 7. Strangers could use den-dev's Realtime as a free message relay (proven live).

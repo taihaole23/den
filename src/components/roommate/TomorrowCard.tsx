@@ -67,9 +67,11 @@ export function TomorrowCard({ blocks, delay = 0, color }: Props) {
     <View style={styles.card}>
       {blocks.map((block, i) => {
         const tag = tagStyle(block.kind, tagColor);
+        // Two rows can say the same thing (two "Busy" at 7:00), so each also gets a count.
+        const twin = blocks.slice(0, i).filter((b) => b.time === block.time && b.title === block.title).length;
         return (
           <Animated.View
-            key={`${block.time}-${block.title}`}
+            key={`${block.time}-${block.title}-${twin}`}
             entering={rowEnter(delay + i * ROW_STAGGER)}
             style={[styles.row, i > 0 && styles.divider]}
             accessible

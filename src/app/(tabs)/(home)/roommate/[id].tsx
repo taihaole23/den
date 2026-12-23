@@ -2,7 +2,8 @@
 // Opens when you tap a roommate on Home, e.g. /roommate/<their account id>.
 // The person and their status are real (useSuite().members). So are Tomorrow and the week
 // grid: their calendar rows (src/lib/calendar/events.ts), turned into rows and slots by
-// src/lib/calendar/schedule.ts. No rows = one "No calendar yet." card instead.
+// src/lib/calendar/schedule.ts. No rows = one "No calendar yet." card instead. Plans they're in
+// count too: "Dinner" if I'm invited, just "Busy" if I'm not (src/lib/plans/slots.ts).
 //
 // The suite's owner also sees "Hold to remove" at the bottom (never on their own page): the
 // same hold-and-shake row as Leave suite (HoldToConfirmRow). Once the database says yes
@@ -62,6 +63,7 @@ import { useRoommateEvents } from '../../../../lib/calendar/events';
 import { toSchedule } from '../../../../lib/calendar/schedule';
 import type { Schedule } from '../../../../lib/calendar/schedule';
 import type { Member } from '../../../../lib/members';
+import { planSlots } from '../../../../lib/plans/slots';
 import { pokeRoommate } from '../../../../lib/poke';
 import { noCalendarCopy, pokeCopy } from '../../../../lib/roommateCopy';
 import { describeStatus } from '../../../../lib/statusCopy';
@@ -69,6 +71,7 @@ import { removeCopy } from '../../../../lib/suiteCopy';
 import type { StatusView } from '../../../../lib/statusCopy';
 import { useIsBoard } from '../../../../lib/useIsBoard';
 import { useNow } from '../../../../lib/useNow';
+import { usePlans } from '../../../../state/Plans';
 import { useSession } from '../../../../state/Session';
 import { useSuite } from '../../../../state/Suite';
 import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../../../../theme';
@@ -102,6 +105,7 @@ export default function RoommateScreen() {
   const { userId } = useSession();
   const now = useNow();
   const events = useRoommateEvents(params.id);
+  const { plans, busy } = usePlans();
   // Just removed them? They're gone from `members` straight away, but this page still has
   // to fly back to Home, so it keeps showing them until it closes.
   const [removed, setRemoved] = useState<Member | null>(null);
@@ -137,7 +141,7 @@ export default function RoommateScreen() {
     <RoommateDetail
       person={person}
       view={describeStatus(person.status, now)}
-      schedule={toSchedule(events, now)}
+      schedule={toSchedule(events, now, planSlots(person.id, plans ?? [], busy))}
       now={now}
       // On my own page there's nobody to pick yet.
       onInvite={() => router.push({ pathname: '/plan/new', params: person.id === userId ? {} : { person: person.id } })}
@@ -173,6 +177,7 @@ function RoommateDetail({ person, view, schedule, now, onInvite, onOpenWeek, isM
   const toast = useToast();
   const reduceMotion = useReducedMotion();
   const isBoard = useIsBoard();
+  const noCalendar = schedule === 'none' || (schedule !== null && schedule.week === null);
 
   // Run out, or none yet? Neutral greys.
   const current = view.kind === 'current' ? view.key : null;
@@ -441,8 +446,17 @@ function RoommateDetail({ person, view, schedule, now, onInvite, onOpenWeek, isM
           </View>
         </Animated.View>
 
-        {schedule === 'none' && (
-          <Animated.View entering={enter(160)}>
+        {schedule && schedule !== 'none' && (
+          <>
+            <Animated.Text entering={enter(160)} style={styles.sectionTitle}>
+              Tomorrow
+            </Animated.Text>
+            <TomorrowCard blocks={schedule.tomorrow} delay={ROWS_START} color={person.color} />
+          </>
+        )}
+
+        {noCalendar && (
+          <Animated.View entering={enter(schedule === 'none' ? 160 : GRID_START)}>
             {/* Same card as Home's "just you so far.", so empty states look alike. */}
             <SuiteNoteCard
               title={noCalendarCopy.title}
@@ -452,13 +466,8 @@ function RoommateDetail({ person, view, schedule, now, onInvite, onOpenWeek, isM
           </Animated.View>
         )}
 
-        {schedule && schedule !== 'none' && (
+        {schedule && schedule !== 'none' && schedule.week && (
           <>
-            <Animated.Text entering={enter(160)} style={styles.sectionTitle}>
-              Tomorrow
-            </Animated.Text>
-            <TomorrowCard blocks={schedule.tomorrow} delay={ROWS_START} color={person.color} />
-
             <Animated.Text entering={enter(GRID_START - 60)} style={styles.sectionTitle}>
               Free this week
             </Animated.Text>

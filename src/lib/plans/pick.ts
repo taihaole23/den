@@ -16,6 +16,7 @@
 
 import { effective } from '../calendar/schedule.ts';
 import type { CalendarEventRow } from '../calendar/types.ts';
+import { planSlots } from './slots.ts';
 import { clock } from './time.ts';
 import type { BusySlot, Plan } from './types.ts';
 
@@ -92,10 +93,9 @@ export function busySlots(
     .filter((r) => !r.removed)
     .map((r) => ({ ...effective(r), title: r.title_override ?? r.title }))
     .filter((e) => e.kind !== 'free');
-  const theirPlans = plans.filter((p) => p.id !== skipPlan && p.people.some((x) => x.userId === userId && x.answer === 'in'));
-  const others = busy.filter((b) => b.userId === userId).map((b) => ({ ...b, title: null }));
+  const taken = planSlots(userId, plans.filter((p) => p.id !== skipPlan), busy);
 
-  return [...events, ...theirPlans, ...others]
+  return [...events, ...taken]
     .filter((s) => s.start < to && s.end > from)
     .sort((a, b) => +a.start - +b.start)
     .map(({ start, end, title }) => ({ start, end, title }));

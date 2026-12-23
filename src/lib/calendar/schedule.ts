@@ -5,8 +5,12 @@
 // Times are the viewer's local time. Day boundaries are built with
 // new Date(year, month, day, hour), never by adding 24 hours, so weeks with a
 // daylight-saving change still line up with the right days.
+//
+// den. plans join in through each function's last parameter, `plans` (planSlots in
+// src/lib/plans/slots.ts). They count as busy, like any event.
 
-import type { CalendarEventRow, EventKind, TimeBlock, WeekDay, WeekGrid, WeekPlace } from './types.ts';
+import type { PlanSlot } from '../plans/slots.ts';
+import type { BlockKind, CalendarEventRow, EventKind, TimeBlock, WeekDay, WeekGrid, WeekPlace } from './types.ts';
 
 const MIN_OPEN_GAP = 60 * 60_000; // gaps this long (or longer) become "Open" rows
 const OPEN_FROM = 8; // Open rows only between 8:00 …
@@ -27,6 +31,17 @@ export function effective(row: CalendarEventRow): Effective {
   };
 }
 
+type Entry = { title: string; kind: BlockKind; start: Date; end: Date };
+
+// A plan as an event. One I'm not invited to has no title, and looks like any busy time.
+const planEntry = (p: PlanSlot): Entry => ({ title: p.title ?? 'Busy', kind: p.title === null ? 'busy' : 'plan', start: p.start, end: p.end });
+
+// Everything roommates may see of someone's time: the calendar events they haven't hidden, plus plans.
+const entries = (rows: CalendarEventRow[], plans: PlanSlot[]): Entry[] => [
+  ...rows.filter((r) => !r.removed).map(effective),
+  ...plans.map(planEntry),
+];
+
 // "13:05" → "1:05", like the design (no am/pm).
 function clock(d: Date): string {
   const h = d.getHours() % 12 || 12;
@@ -45,12 +60,10 @@ export function weekStart(d: Date): Date {
 
 // Tomorrow's events in time order, with "Open" rows for free gaps of an hour or more.
 // Open rows only follow an event (the list starts at the first event, as in the design).
-export function buildTomorrow(rows: CalendarEventRow[], now: Date): TimeBlock[] {
+export function buildTomorrow(rows: CalendarEventRow[], now: Date, plans: PlanSlot[] = []): TimeBlock[] {
   const from = dayStart(now, 1);
   const to = dayStart(now, 2);
-  const events = rows
-    .filter((r) => !r.removed)
-    .map(effective)
+  const events = entries(rows, plans)
     .filter((e) => e.start >= from && e.start < to)
     .sort((a, b) => a.start.getTime() - b.start.getTime());
 
@@ -75,13 +88,10 @@ export function buildTomorrow(rows: CalendarEventRow[], now: Date): TimeBlock[] 
 }
 
 // This week (Sunday → Saturday) as free/busy slots. A slot is free unless a
-// Busy or Team event overlaps it; Free events never block.
-export function buildWeekGrid(rows: CalendarEventRow[], now: Date): WeekGrid {
+// Busy or Team event, or a plan, overlaps it; Free events never block.
+export function buildWeekGrid(rows: CalendarEventRow[], now: Date, plans: PlanSlot[] = []): WeekGrid {
   const sunday = weekStart(now);
-  const blocking = rows
-    .filter((r) => !r.removed)
-    .map(effective)
-    .filter((e) => e.kind !== 'free');
+  const blocking = entries(rows, plans).filter((e) => e.kind !== 'free');
 
   const column = (slot: keyof typeof SLOTS) =>
     Array.from({ length: 7 }, (_, day) => {
@@ -110,9 +120,12 @@ export function weekPlace(now: Date): WeekPlace {
 // with their real minutes. An event running past midnight shows on both days. Events that
 // overlap sit side by side: `lane` is which column it takes, `lanes` how many its group needs.
 // withHidden: keep the ones I hid (my own week shows them faded, so they can be brought back).
-export function buildWeekDays(rows: CalendarEventRow[], now: Date, withHidden = false): WeekDay[] {
+export function buildWeekDays(rows: CalendarEventRow[], now: Date, withHidden = false, plans: PlanSlot[] = []): WeekDay[] {
   const sunday = weekStart(now);
-  const shown = rows.filter((r) => withHidden || !r.removed).map((r) => ({ ...effective(r), id: r.id, removed: r.removed }));
+  const shown = [
+    ...rows.filter((r) => withHidden || !r.removed).map((r) => ({ ...effective(r), id: r.id, removed: r.removed })),
+    ...plans.map((p) => ({ ...planEntry(p), id: p.id, removed: false })),
+  ];
   return Array.from({ length: 7 }, (_, i) => {
     const from = dayStart(sunday, i);
     const to = dayStart(sunday, i + 1);
@@ -182,14 +195,18 @@ export function upcomingDays(rows: CalendarEventRow[], now: Date, days = 7): { d
 
 // Everything someone's roommate page shows of their week, from their rows:
 //   null   → still loading (draw nothing yet)
-//   'none' → no rows left to show: the "No calendar yet." card
+//   'none' → nothing to show: the "No calendar yet." card
 //   else   → Tomorrow + the week grid
+//            week: null = no calendar shared, but a plan tomorrow. The plan is all we know of their
+//            time, so there are no Open rows and no grid (both would call the rest "free").
 // Used by the roommate page and by my own previews (Profile, the calendar page), so what I
 // see in a preview is exactly what roommates see.
-export type Schedule = null | 'none' | { tomorrow: TimeBlock[]; week: WeekGrid };
+export type Schedule = null | 'none' | { tomorrow: TimeBlock[]; week: WeekGrid | null };
 
-export function toSchedule(rows: CalendarEventRow[] | null, now: Date): Schedule {
+export function toSchedule(rows: CalendarEventRow[] | null, now: Date, plans: PlanSlot[] = []): Schedule {
   if (rows === null) return null;
-  if (!rows.some((r) => !r.removed)) return 'none';
-  return { tomorrow: buildTomorrow(rows, now), week: buildWeekGrid(rows, now) };
+  const tomorrow = buildTomorrow(rows, now, plans);
+  if (rows.some((r) => !r.removed)) return { tomorrow, week: buildWeekGrid(rows, now, plans) };
+  const known = tomorrow.filter((b) => b.kind !== 'free');
+  return known.length > 0 ? { tomorrow: known, week: null } : 'none';
 }

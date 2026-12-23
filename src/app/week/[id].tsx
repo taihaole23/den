@@ -20,6 +20,9 @@
 //   - events I hid stay on it, faded and crossed out, so they can be shown again.
 //     Roommates never get those rows (the database hides them).
 //
+// Plans they're in are here too: black, or just "Busy" if I'm not invited. They have no Edit
+// pill: a plan is changed from its ticket on Home.
+//
 // The rows are the same ones the roommate page reads (useRoommateEvents), laid out by
 // buildWeekDays in src/lib/calendar/schedule.ts.
 
@@ -42,8 +45,10 @@ import { buildWeekDays, timeRange } from '../../lib/calendar/schedule';
 import type { CalendarEventRow, WeekEvent } from '../../lib/calendar/types';
 import { calendarCopy as copy, dayHeading } from '../../lib/calendarCopy';
 import * as Haptics from '../../lib/haptics';
+import { planSlots } from '../../lib/plans/slots';
 import { useNow } from '../../lib/useNow';
 import { useMyStatus } from '../../state/MyStatus';
+import { usePlans } from '../../state/Plans';
 import { useSession } from '../../state/Session';
 import { useSuite } from '../../state/Suite';
 import { colors, fonts, motion, radius, shadow, space, type } from '../../theme';
@@ -64,6 +69,7 @@ export default function WeekScreen() {
   const { userId } = useSession();
   const { members } = useSuite();
   const loaded = useRoommateEvents(id);
+  const { plans, busy } = usePlans();
   const now = useNow();
   const toast = useToast();
   const isMine = id === userId;
@@ -130,7 +136,7 @@ export default function WeekScreen() {
     void changeEvent(row, patch, () => editEvent(row.id, patch), copy.saved);
   };
 
-  const days = buildWeekDays(rows ?? [], now, isMine);
+  const days = buildWeekDays(rows ?? [], now, isMine, planSlots(id, plans ?? [], busy));
   const pickedEvent = picked ? days[picked.day].events.find((e) => e.id === picked.id) : undefined;
   const today = now.getDay();
   const all = days.flatMap((d) => d.events);
@@ -221,7 +227,7 @@ export default function WeekScreen() {
             color={color}
             onClose={() => setPicked(null)}
             onEdit={
-              isMine
+              isMine && pickedEvent.kind !== 'plan'
                 ? () => {
                     const row = rows?.find((r) => r.id === picked.id);
                     if (row) setEditing(row);
@@ -296,6 +302,8 @@ function EventBlock({
             {event.title}
           </Text>
         )}
+        {/* A black outline wouldn't show on a black plan, so that one gets a white ring inside. */}
+        {picked && event.kind === 'plan' && <View pointerEvents="none" style={styles.pickedPlan} />}
       </View>
     </Pressable>
   );
@@ -525,6 +533,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     paddingVertical: 1,
   },
+  pickedPlan: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderWidth: 1.5,
+    borderColor: colors.onPrimary,
+    borderRadius: 6,
+  },
   eventTitle: {
     fontFamily: fonts.semiBold,
     fontSize: 12,
@@ -552,10 +570,13 @@ const styles = StyleSheet.create({
     borderBottomColor: 'transparent',
     borderLeftColor: colors.primary,
   },
+  // A hair of white above and below, so the line still shows across a black plan.
   line: {
     flex: 1,
-    height: 2,
-    borderRadius: 1,
+    height: 4,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: colors.card,
     backgroundColor: colors.primary,
   },
   picked: {
