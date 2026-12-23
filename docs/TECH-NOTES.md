@@ -1483,9 +1483,12 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   previews for a while, so a changed image may not show up at once.
 - **`og.png` is made from HTML** (`site/og/og-image.html` → `scripts/make-og-image.mjs`), so the image
   uses the real Figtree font and status colours and can be re-made after a design change.
-- **Known gap:** invite links (`/join/CODE`) redirect into the app, whose page has no preview tags, so
-  a pasted invite shows a bare link. Fix later in the Worker (give link-preview bots a small page
-  with the tags) or in the app's web HTML.
+- **Invite and app links get the card too** (added 2026-12-22): `/join/CODE` redirects into the app, whose
+  page had no tags, so a pasted invite was a bare link. The same tags now live in `public/index.html`, the
+  one page behind every `/app/...` address. *Why there, not in the Worker:* preview bots follow the redirect
+  and don't run JavaScript, so plain tags in that HTML cover every link with no bot detection.
+  *Trade-off:* every link shows the same card; naming the suite or changing the words per link would need the Worker.
+  `og:url` is left out on purpose: it declares one "real" address, which could drop the invite code.
 
 **iPhone home-screen web app: the app feel** (2026-12-21, iPhone plan Task 1)
 - **Context:** no iOS app (needs a paid Apple developer account), so iPhone roommates use the website from

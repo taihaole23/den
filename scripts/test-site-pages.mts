@@ -141,6 +141,17 @@ for (const [name, html] of [[TEMPLATE, template], [`${ROOT}/index.html`, front]]
   check(`${name}: iPhone icon is called den.`, html.includes('name="apple-mobile-web-app-title" content="den."'), true);
   check(`${name}: leaves the clock strip's colour to iOS`, html.includes('name="apple-mobile-web-app-status-bar-style"'), false);
 }
+// Link previews for the web app's page: invite links (/join/CODE) and every /app/... link end up there.
+// Same card as the front page, so the two can't drift apart.
+const metaTag = (html: string, key: string) =>
+  html.match(new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`))?.[1] ?? '(missing)';
+for (const key of ['description', 'og:type', 'og:site_name', 'og:title', 'og:description', 'og:image',
+  'og:image:width', 'og:image:height', 'og:image:alt', 'twitter:card']) {
+  check(`template: ${key} matches the front page`, metaTag(template, key), metaTag(front, key));
+}
+// og:url says "this is the page's real address". One fixed address here could make a shared invite open
+// the front page and lose its code.
+check('template: no og:url', template.includes('property="og:url"'), false);
 check('apple-touch-icon.png exists', existsSync(`${ROOT}/apple-touch-icon.png`), true);
 check('template: keeps what Expo fills in', ['%LANG_ISO_CODE%', '%WEB_TITLE%', 'id="root"'].every((t) => template.includes(t)), true);
 check('template: has the splash', template.includes('id="splash"'), true);

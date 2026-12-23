@@ -1365,7 +1365,7 @@ open like an app:
   `site/public/og.png`.
 - **Changing the preview picture:** edit `site/og/og-image.html` (open it in a browser to look), then
   run `npm install --no-save playwright-core` and `node scripts/make-og-image.mjs`.
-- *Note:* invite links don't get the preview card yet, only the front page does.
+- Invite links and links into the web app show the same card. Their tags are in `public/index.html`.
 
 ### Calendar schedules (part 1: the maths)
 The roommate page's **Tomorrow** list and **Free this week** grid are still fake. This first part is the
