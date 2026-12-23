@@ -73,6 +73,11 @@
 -- delete a saved link, not even its owner; only the server can add one or ask which to open (shared
 -- calendars only); no repeats, 10 at most, only while in a suite; deleting the calendar or the account
 -- deletes the link. Run 0028 BEFORE this script (it needs the new table, or it stops with an error).
+-- Tests 554–626 are plans (0029_plans.sql): only invited people can see a plan or who's in it; other
+-- suitemates see only when someone is busy; nobody writes to the tables directly, only through the functions,
+-- and only the host changes or cancels; a new time clears the answers, and answering an old time is refused;
+-- leaving, being the last to leave and deleting an account all still work and take the plans along. Run 0029
+-- BEFORE this script (it needs the new tables, or it stops with an error).
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -922,7 +927,83 @@ begin
         (550, 'admin',  'Erin''s account is deleted (setup)',       'ok',      $q$delete from auth.users where id = {erin}$q$),
         (551, 'admin',  '...her events went with it',               'count:0', $q$select count(*) from public.calendar_events where user_id = {erin}$q$),
         (552, 'admin',  '...and her calendar list',                 'count:0', $q$select count(*) from public.calendar_sources where user_id = {erin}$q$),
-        (553, 'admin',  '...and her links',                         'count:0', $q$select count(*) from public.calendar_links where user_id = {erin}$q$)
+        (553, 'admin',  '...and her links',                         'count:0', $q$select count(*) from public.calendar_links where user_id = {erin}$q$),
+
+        -- AH. Plans (0029_plans.sql). Finn hosts, Gus (same suite) is invited, Casey is a suitemate
+        --     who is NOT invited, Dana is in another suite. {plan} = the plan saved in test 559.
+        (554, 'admin', 'Finn, Casey and Dana sign up again (setup; their accounts were deleted above)', 'ok', $q$insert into auth.users (id, email, aud, role) values ({finn}, 'finn@den.test', 'authenticated', 'authenticated'), ({casey}, 'casey@den.test', 'authenticated', 'authenticated'), ({dana}, 'dana@den.test', 'authenticated', 'authenticated')$q$),
+        (555, 'admin', '...with profiles (setup)', 'ok', $q$insert into public.profiles (id, name, color) values ({finn}, 'Finn', 'sky'), ({casey}, 'Casey', 'butter'), ({dana}, 'Dana', 'lavender')$q$),
+        (556, 'admin', '...Finn and Casey move into Suite D with Gus (setup)', 'ok', $q$insert into public.suite_members (suite_id, user_id, role) values ({suite_d}, {finn}, 'member'), ({suite_d}, {casey}, 'member')$q$),
+        (557, 'admin', '...and Dana starts another suite, code TESTCC (setup)', 'ok', $q$with s as (insert into public.suites (name, code, created_by) values ('Suite C (test)', 'TESTCC', {dana}) returning id) insert into public.suite_members (suite_id, user_id, role) select id, {dana}, 'owner' from s$q$),
+        (558, 'finn',  'asks Gus to dinner', 'ok', $q$select public.create_plan('  Dinner ', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{gus}])$q$),
+        (559, 'admin', 'note that plan''s id for the next tests; its name was trimmed (setup)', 'count:1', $q$select count(*) from public.plans p where p.host_id = {finn} and p.title = 'Dinner' and set_config('den_test.plan', p.id::text, true) is not null$q$),
+        (560, 'finn',  'the host sees the plan', 'count:1', $q$select count(*) from public.plans$q$),
+        (561, 'finn',  '...is in, and Gus hasn''t answered', 'count:2', $q$select count(*) from public.plan_people where (user_id = {finn} and answer = 'in') or (user_id = {gus} and answer is null)$q$),
+        (562, 'gus',   'the invited person sees the plan', 'count:1', $q$select count(*) from public.plans$q$),
+        (563, 'gus',   '...and everyone in it', 'count:2', $q$select count(*) from public.plan_people$q$),
+        (564, 'casey', 'a suitemate who isn''t invited reads any plan', 'none', $q$select count(*) from public.plans$q$),
+        (565, 'casey', '...or who''s in one', 'none', $q$select count(*) from public.plan_people$q$),
+        (566, 'casey', '...sees only that Finn is busy then (Gus hasn''t said yes)', 'count:1', $q$select count(*) from public.suite_plan_busy() b where b.user_id = {finn} and b.starts_at = now() + interval '5 hours' and b.ends_at = now() + interval '7 hours' and (select count(*) from public.suite_plan_busy()) = 1$q$),
+        (567, 'casey', '...and "busy" holds only a person and two times, no name or plan id', 'count:3', $q$select count(*) from public.suite_plan_busy() b, jsonb_object_keys(to_jsonb(b)) k where k in ('user_id', 'starts_at', 'ends_at') and (select count(*) from jsonb_object_keys(to_jsonb(b))) = 3$q$),
+        (568, 'gus',   'the invited person doesn''t get it as "busy" too', 'count:0', $q$select count(*) from public.suite_plan_busy()$q$),
+        (569, 'dana',  'someone in ANOTHER suite reads any plan', 'none', $q$select count(*) from public.plans$q$),
+        (570, 'dana',  '...or who''s in one', 'none', $q$select count(*) from public.plan_people$q$),
+        (571, 'dana',  '...or when anyone is busy', 'none', $q$select count(*) from public.suite_plan_busy()$q$),
+        (572, 'anon',  'read all plans', 'refused', $q$select count(*) from public.plans$q$),
+        (573, 'anon',  'read who''s in them', 'refused', $q$select count(*) from public.plan_people$q$),
+        (574, 'anon',  'ask who''s busy', 'refused', $q$select count(*) from public.suite_plan_busy()$q$),
+        (575, 'anon',  'make a plan', 'refused', $q$select public.create_plan('Nope', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{gus}])$q$),
+        (576, 'finn',  'the host changes the plan straight in the table', 'refused', $q$update public.plans set title = 'Lunch' where id = {plan}$q$),
+        (577, 'finn',  '...deletes it straight from the table', 'refused', $q$delete from public.plans where id = {plan}$q$),
+        (578, 'finn',  '...answers for Gus straight in the table', 'refused', $q$update public.plan_people set answer = 'in' where user_id = {gus}$q$),
+        (579, 'casey', 'adds herself to the plan', 'refused', $q$insert into public.plan_people (plan_id, user_id) values ({plan}, {casey})$q$),
+        (580, 'gus',   'takes Finn off the plan', 'refused', $q$delete from public.plan_people where user_id = {finn}$q$),
+        (581, 'casey', 'adds a plan straight into the table, as Finn', 'refused', $q$insert into public.plans (suite_id, host_id, title, starts_at, ends_at, time_zone) values ({suite_d}, {finn}, 'Fake', now() + interval '5 hours', now() + interval '7 hours', 'UTC')$q$),
+        (582, 'casey', 'a suitemate sees that some plan changed', 'count:1', $q$select count(*) from public.plan_changes$q$),
+        (583, 'dana',  'someone in ANOTHER suite sees that', 'none', $q$select count(*) from public.plan_changes$q$),
+        (584, 'casey', 'fakes a "something changed"', 'refused', $q$update public.plan_changes set changed_at = now()$q$),
+        (585, 'admin', 'only the stamp is shared live, never the plans', 'count:1', $q$select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and tablename in ('plans', 'plan_people', 'plan_changes')$q$),
+        (586, 'bob',   'makes a plan while in no suite', 'error:not_in_suite', $q$select public.create_plan('Dinner', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{gus}])$q$),
+        (587, 'finn',  'a plan with a blank name', 'error:bad_title', $q$select public.create_plan('   ', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{gus}])$q$),
+        (588, 'finn',  'a plan that starts in the past', 'error:bad_time', $q$select public.create_plan('Dinner', now() - interval '1 hour', now() + interval '1 hour', 'America/Toronto', array[{gus}])$q$),
+        (589, 'finn',  'a plan in a made-up time zone', 'error:bad_time', $q$select public.create_plan('Dinner', now() + interval '5 hours', now() + interval '7 hours', 'Mars/Base', array[{gus}])$q$),
+        (590, 'finn',  'invites someone from another suite', 'error:bad_people', $q$select public.create_plan('Dinner', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{gus}, {dana}])$q$),
+        (591, 'finn',  'invites nobody', 'error:bad_people', $q$select public.create_plan('Dinner', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', '{}'::uuid[])$q$),
+        (592, 'gus',   'a guest changes the plan', 'error:not_your_plan', $q$select public.update_plan({plan}, 'Lunch', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{finn}])$q$),
+        (593, 'gus',   'a guest cancels the plan', 'error:not_your_plan', $q$select public.cancel_plan({plan})$q$),
+        (594, 'casey', 'answers a plan she isn''t invited to', 'error:not_invited', $q$select public.answer_plan({plan}, 'in', now() + interval '5 hours', now() + interval '7 hours')$q$),
+        (595, 'casey', 'gets the same answer for a plan that doesn''t exist', 'error:not_invited', $q$select public.answer_plan(gen_random_uuid(), 'in', now() + interval '5 hours', now() + interval '7 hours')$q$),
+        (596, 'finn',  'the host drops out', 'error:host_is_in', $q$select public.answer_plan({plan}, 'no', now() + interval '5 hours', now() + interval '7 hours')$q$),
+        (597, 'gus',   'an answer that isn''t yes or no', 'error:bad_answer', $q$select public.answer_plan({plan}, 'maybe', now() + interval '5 hours', now() + interval '7 hours')$q$),
+        (598, 'gus',   'says "I''m in"', 'ok', $q$select public.answer_plan({plan}, 'in', now() + interval '5 hours', now() + interval '7 hours')$q$),
+        (599, 'casey', '...now she sees Gus is busy too', 'count:2', $q$select count(*) from public.suite_plan_busy()$q$),
+        (600, 'finn',  'renames the plan', 'ok', $q$select public.update_plan({plan}, 'Late dinner', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{gus}])$q$),
+        (601, 'gus',   '...his answer stays', 'count:1', $q$select count(*) from public.plan_people where user_id = {gus} and answer = 'in'$q$),
+        (602, 'finn',  'moves it an hour later', 'ok', $q$select public.update_plan({plan}, 'Late dinner', now() + interval '6 hours', now() + interval '8 hours', 'America/Toronto', array[{gus}])$q$),
+        (603, 'gus',   '...his answer is cleared', 'count:1', $q$select count(*) from public.plan_people where user_id = {gus} and answer is null$q$),
+        (604, 'gus',   'says "I''m in" to the OLD time', 'error:plan_moved', $q$select public.answer_plan({plan}, 'in', now() + interval '5 hours', now() + interval '7 hours')$q$),
+        (605, 'gus',   'says "can''t make it" to the new one', 'ok', $q$select public.answer_plan({plan}, 'no', now() + interval '6 hours', now() + interval '8 hours')$q$),
+        (606, 'casey', '...so only Finn is busy', 'count:1', $q$select count(*) from public.suite_plan_busy()$q$),
+        (607, 'finn',  'swaps Gus for Casey', 'ok', $q$select public.update_plan({plan}, 'Late dinner', now() + interval '6 hours', now() + interval '8 hours', 'America/Toronto', array[{casey}])$q$),
+        (608, 'gus',   '...once taken off, he can''t see it', 'none', $q$select count(*) from public.plans$q$),
+        (609, 'casey', '...and once invited, she can', 'count:1', $q$select count(*) from public.plans$q$),
+        (610, 'admin', 'the plan is over (setup)', 'ok', $q$update public.plans set starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour' where id = {plan}$q$),
+        (611, 'casey', 'answers after it ended', 'error:plan_over', $q$select public.answer_plan({plan}, 'in', now() - interval '3 hours', now() - interval '1 hour')$q$),
+        (612, 'admin', 'Finn has 20 unfinished plans (setup)', 'ok', $q$insert into public.plans (suite_id, host_id, title, starts_at, ends_at, time_zone) select {suite_d}, {finn}, 'Plan ' || g, now() + interval '5 hours', now() + interval '7 hours', 'UTC' from generate_series(1, 20) g$q$),
+        (613, 'finn',  'makes number 21', 'error:too_many_plans', $q$select public.create_plan('Dinner', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{gus}])$q$),
+        (614, 'gus',   'asks Finn and Casey to a movie', 'ok', $q$select public.create_plan('Movie night', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{finn}, {casey}])$q$),
+        (615, 'admin', 'forget the stamp, so the next test sees a fresh one (setup)', 'ok', $q$delete from public.plan_changes where suite_id = {suite_d}$q$),
+        (616, 'finn',  'the host of 21 plans leaves the suite', 'ok', $q$delete from public.suite_members where user_id = {finn}$q$),
+        (617, 'admin', '...his plans are gone, and he''s off Gus''s', 'count:0', $q$select count(*) from public.plans p join public.plan_people pp on pp.plan_id = p.id where p.host_id = {finn} or pp.user_id = {finn}$q$),
+        (618, 'casey', '...Gus''s plan is still there, with the two of them', 'count:2', $q$select count(*) from public.plan_people$q$),
+        (619, 'casey', '...and everyone''s app was told', 'count:1', $q$select count(*) from public.plan_changes$q$),
+        (620, 'admin', 'Gus''s account is deleted (setup)', 'ok', $q$delete from auth.users where id = {gus}$q$),
+        (621, 'casey', '...his plan went with it', 'none', $q$select count(*) from public.plans$q$),
+        (622, 'admin', 'Finn moves back in, and Casey asks him over (setup)', 'ok', $q$insert into public.suite_members (suite_id, user_id, role) values ({suite_d}, {finn}, 'member')$q$),
+        (623, 'casey', 'asks Finn to breakfast', 'ok', $q$select public.create_plan('Breakfast', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{finn}])$q$),
+        (624, 'finn',  'leaves again', 'ok', $q$delete from public.suite_members where user_id = {finn}$q$),
+        (625, 'casey', 'the last person leaves, with a plan still on', 'ok', $q$delete from public.suite_members where user_id = {casey}$q$),
+        (626, 'admin', '...the suite, its plans and its stamp are all gone', 'count:0', $q$select count(*) from (select id from public.suites where id = {suite_d} union all select id from public.plans where suite_id = {suite_d} union all select suite_id from public.plan_changes where suite_id = {suite_d}) x$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
@@ -960,6 +1041,7 @@ begin
       q := replace(q, '{suite_d}',    quote_literal(suite_d)    || '::uuid');
       q := replace(q, '{suite_a}',    quote_literal(suite_a)    || '::uuid');
       q := replace(q, '{suite_b}',    quote_literal(suite_b)    || '::uuid');
+      q := replace(q, '{plan}',       'current_setting(''den_test.plan'')::uuid');
       q := replace(q, '{alice_item}', quote_literal(alice_item) || '::uuid');
       q := replace(q, '{bob_item}',   quote_literal(bob_item)   || '::uuid');
       q := replace(q, '{bob_hidden_item}', quote_literal(bob_hidden_item) || '::uuid');
@@ -1043,6 +1125,9 @@ begin
        + (select count(*) from public.calendar_events where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from public.calendar_sources where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from public.calendar_links where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
+       + (select count(*) from public.plans where host_id in (alice, bob, carol, casey, dana, erin, finn, gus) or suite_id in (suite_a, suite_b, suite_d))
+       + (select count(*) from public.plan_people where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
+       + (select count(*) from public.plan_changes where suite_id in (suite_a, suite_b, suite_d))
        + (select count(*) from storage.objects where bucket_id = 'avatars'
              and (storage.foldername(name))[1] in (alice::text, bob::text, carol::text, casey::text, dana::text))
     into leftovers;

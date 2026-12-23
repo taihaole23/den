@@ -800,6 +800,24 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
   - **Tests:** 11 new checks in `test-calendar-merge.mts`, plus a browser run with a pretend server at phone and desktop
     width: every error, one dead link of two, server down, reset, removing mid-import, keyboard only, reduced motion.
 
+### Plans (in progress, started 2026-12-22)
+Pick roommates, find a time on a shared calendar, ask them, see who's in.
+- **Task 1 written: the database** (`supabase/migrations/0029_plans.sql`; ⏸ the user runs it). No new libraries.
+  - **Invite-only reading.** The rules on `plans` and `plan_people` would each need to read the other table and loop
+    forever, so both ask `private.my_plan_ids()` (`security definer`). Everyone else gets `suite_plan_busy()`: who and
+    when, nothing more. Known limit: two people busy at exactly the same times hints that they're together.
+  - **Functions only, no direct writes ★.** Changing a plan touches several rows and has many rules. One function per
+    action keeps each rule in one place, and it all saves or none of it does.
+  - **Live updates by stamp.** Realtime can't check rules on deleted rows, so the app listens to `plan_changes` (one row
+    per suite) and fetches again. It stamps once per save, not once per guest.
+  - **Two people at once ★.** `answer_plan` locks the plan row, then compares the time on your screen with the saved one
+    (`plan_moved`). Everything locks in the same order (person's place in the suite, then the plan), so two actions
+    don't end up waiting for each other.
+  - **Gotcha:** when the last person leaves, the suite is deleted and its plans with it. Stamping then would point at a
+    suite that's gone and block the delete, so the stamp looks for the suite first.
+  - **Tests:** `rls_check.sql` 554–626 (73). Practised first on PGlite with every real migration: 149 extra checks (undo
+    and re-run too), and 8 versions broken on purpose, each caught. Two-connection races on real Postgres: 13 checks.
+
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
    request waits 0.6 s and then fails like a phone with no signal. Switch it from Settings → developer
@@ -832,6 +850,9 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
 | `calendar_sources` | (person, phone calendar) | `calendar_key` (the phone's id, ≤ 200), `name` (≤ 80), `color` (`#RRGGBB`), `mode` (`off`/`titles`/`busy`/`team`) (0027; owner-only, even for reading) |
 | `calendar_events` | shared calendar event | `user_id`, `calendar_key`, `source_key` (phone's event id; unique per person), `starts_at` < `ends_at`, `title` (≤ 80, null = "Busy" only), `kind` (`busy`/`free`/`team`), `title_override`, `kind_override`, `removed` (tombstone) (0027; suitemates read non-removed rows; 500 per person) |
 | `calendar_links` | pasted calendar link | `user_id` + `calendar_key` (starts `link:`; also the foreign key to `calendar_sources`, cascade), `url` (1–2000), `created_at` (0028; no grants for anyone, only 2 server functions; 10 per person, no repeats) |
+| `plans` | plan | `suite_id`, `host_id` (both cascade), `title` (1–40, trimmed), `starts_at` / `ends_at` (30 min to 6 h apart), `time_zone` (the host's), `created_at` (0029; only invited people read it; no direct writes) |
+| `plan_people` | (plan, person) | `answer` (`in` / `no` / null = hasn't answered); the host has a row too, always `in` (0029; same rules) |
+| `plan_changes` | suite | `changed_at`: "some plan here changed" (0029; the suite reads it, only triggers write it) |
 | `ping_mutes` | (muter, muted) pair | `user_id` (who muted), `muted_id`, `created_at` (0021; only the muter can read / add / delete; only suitemates; cleared when either leaves) |
 | `private.join_attempts` | wrong code guess | `user_id`, `attempted_at` (unreachable from the app) |
 | `private.avatar_emojis` | allowed avatar emoji | `emoji` (primary key; 1,109 rows; unreachable from the app) |
@@ -869,6 +890,7 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0026 | Invite links: `public.peek_suite(code)` (signed-in only), the suite's name + members' first names, colours and emoji before joining; wrong codes share `join_suite`'s 10-an-hour limit. |
 | 0027 | Calendar import: `calendar_sources` (owner-only) + `calendar_events` (suitemates read non-removed rows), trigger `calendar_events_limit_size` (500 per person). |
 | 0028 | Calendar by link: `calendar_links` (no grants, no policies) + `add_calendar_link` / `calendar_links_to_read`, `service_role` only. |
+| 0029 | Plans: `plans` + `plan_people` (invited people read, nobody writes), `plan_changes` (live stamp), `create_plan` / `update_plan` / `answer_plan` / `cancel_plan` / `suite_plan_busy`, trigger `suite_members_drop_plans`. |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -883,7 +905,7 @@ Supabase project settings make this strict: RLS turns on automatically for new t
 access is **off**, so a forgotten grant means "permission denied" (safe), never "open".
 
 Things that aren't allowed directly at all go through **RPC functions** that check everything themselves:
-joining, creating, removing, resetting the code, setting home, renaming the suite.
+joining, creating, removing, resetting the code, setting home, renaming the suite, and everything about plans.
 
 ### Functions
 | Function | What it does |
@@ -907,6 +929,13 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `private.is_quiet_now(person)` | (0025) Is this person quiet right now? (Sleep time on + Sleeping that hasn't run out) or (quiet hours on + inside them, in their zone). No settings row = defaults. Used by `claim_due_pings` and `poke_targets`; nobody can call it directly. |
 | `public.peek_suite(code)` | (0026) Signed-in only. The suite's name + members' first names, colours and emoji, for the join card. Wrong code → null and one row in `private.join_attempts`; 10 wrong in an hour (peeks + joins) → `too_many_tries`. Locks your profile row, like `join_suite`, so a burst of guesses can't slip past the count. |
 | `public.poke_targets(sender, target)` | (0025) `service_role` only: the poke function's one question. One row: `refusal` (`self` / `not_same_suite`, which also covers no suite and unknown ids), sender's name + photo path, `quiet`, the target's phones (none if they muted the sender). |
+| `public.create_plan(title, starts, ends, zone, people)` | (0029) Makes a plan and asks people. Suitemates only; starts within 8 days; 30 min to 6 h; 20 unfinished per host. Also deletes this suite's plans that ended over 7 days ago. |
+| `public.update_plan(plan, …same)` | (0029) Host only. A new start or end clears everyone's answer; a new name doesn't. |
+| `public.answer_plan(plan, answer, seen_starts, seen_ends)` | (0029) Invited people only, not the host. Different time than the one you saw → `plan_moved`. |
+| `public.cancel_plan(plan)` | (0029) Host only. Deletes it. |
+| `public.suite_plan_busy()` | (0029) Who's busy when, from plans you're *not* invited to. No names, no plan ids. |
+| `private.my_plan_ids()` | (0029) The plans you're in. Used by both read rules. |
+| `private.hold_my_suite()` / `private.check_plan(…)` | (0029) Shared checks for the functions above: you're in a suite (and stay in it until the save is done), the name, zone and people are fine. |
 
 ### Triggers (code the database runs by itself when a row changes)
 | Trigger | When | Does |
@@ -921,10 +950,12 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `statuses_queue_ping` → `private.queue_status_ping` | after a status is saved | queues / re-times / cancels that person's ping in `ping_queue` (0018, see section 8 "Step B3a") |
 | `suite_members_forget_mutes` → `private.forget_mutes_on_leave` | after a leave | deletes every mute that person made, and every mute of them (0021) |
 | `calendar_events_limit_size` → `private.limit_calendar_size` | before each new calendar event | refuses event 501 for that person (0027) |
+| `plans_stamp_change`, `plan_people_stamp_change` → `private.stamp_plan_change` | after any change to a plan or its people | stamps `plan_changes`, once per save (0029) |
+| `suite_members_drop_plans` → `private.drop_plans_on_leave` | after a leave | deletes the plans they host, takes them off the others (0029) |
 | `ping_timing_reschedule` → `private.reschedule_send_pings` | after `private.ping_timing`'s tick is set | re-times the `send-pings` cron job (0022) |
 
 **Realtime publication** (`supabase_realtime`): `statuses`, `shopping_items` (0004), `suite_removals`
-(0008), `suites` (0009), `locations` (0010), `profiles` (0012).
+(0008), `suites` (0009), `locations` (0010), `profiles` (0012), `plan_changes` (0029; never the plans themselves).
 
 ---
 
@@ -948,6 +979,7 @@ treat it as public) and their own normal account. They have no secret key.
 | Your email address | Changing it needs a code sent to the new address (so you can't move your account to an address you don't own, or a typo). An address another account uses is refused (`email_exists`). |
 | Deleting accounts | Only the `delete-account` Edge Function can, with the secret key it gets from Supabase. It deletes **only the caller** (id from the verified token, never from the request). Straight SQL on `auth.users` is refused (208–210). |
 | Pasted calendar links | Treated like passwords: no one can read them back, not even their owner. Only the server's two functions reach them, and links are kept out of error messages (0028, tests 523–553). |
+| Plans you're not invited to | Only people in a plan can read it or its guest list. Other suitemates get "busy, from when to when". A made-up plan id and one you're not in give the same error (0029, tests 554–626). |
 | Secrets | Only the URL + publishable key are in the app (`.env.local`, git-ignored). The secret key never leaves the dashboard. `.gitignore` covers every `.env*`. |
 | Device copies | Tagged with the account id, and wiped on sign-out. |
 | Who muted you | `ping_mutes` rules only ever look at `user_id = me` (the muter). The muted person can't read, delete, change or recreate the row, and recreating it says "not allowed", never "already exists" (tests 355–367; checked on real Postgres that RLS answers before the unique key). Not shared with Realtime. Cleared when either person leaves. |
@@ -955,7 +987,7 @@ treat it as public) and their own normal account. They have no secret key.
 | My notification settings | Only my own row, read and write. Junk refused by check rules (made-up time zones, night 7, from = until) (0021, tests 340–354). |
 
 ### The test scripts
-- **`supabase/tests/rls_check.sql`** (tests numbered up to 553): paste it into the SQL Editor. It plays fake users
+- **`supabase/tests/rls_check.sql`** (tests numbered up to 626): paste it into the SQL Editor. It plays fake users
   (Alice, Bob, Carol, Casey, Dana; Erin, Finn and Gus since B4) by setting `role` and `request.jwt.claims`, tries every attack, and prints
   PASS/FAIL. It all runs inside a function that **rolls itself back**, so nothing is saved. New features add
   tests *first*, so you see them FAIL, then PASS after the migration.

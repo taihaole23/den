@@ -1559,6 +1559,21 @@ Profile and the calendar page were both getting long, and the preview was hidden
 
 ---
 
+### Plans (part 1: where they're saved)
+"Invite to a plan" needs somewhere to keep plans and answers (`supabase/migrations/0029_plans.sql`). The app
+doesn't use this yet: part 2 puts plans on Home.
+- **`plans` and `plan_people`:** one row per plan (name, time, host), and one row per person in it with their
+  answer: in, no, or empty.
+- **Only invited people can see a plan.** Everyone else in the suite can only find out that someone is busy, from when
+  to when. Never the name or the guest list.
+- **The app can't change plans directly.** It asks one of four functions (`create_plan`, `update_plan`,
+  `answer_plan`, `cancel_plan`), and each checks who's asking. Only the host can change or cancel.
+- **A new time clears everyone's answer.** Your answer also says which time you were looking at, so you can't end up
+  "in" for a time you never saw.
+- **Leaving the suite** deletes the plans you host and takes you off the others. `plan_changes` is a "something
+  changed" stamp that tells open apps to fetch again.
+- **Test it:** run `0029`, then `rls_check.sql` (554–626 PASS).
+
 ## 13. The Map tab
 
 The plan (ROADMAP.md, "Features for later") has six steps. **Done: steps 1–5**: a real map in the
