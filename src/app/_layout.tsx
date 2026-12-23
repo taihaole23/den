@@ -24,11 +24,13 @@ import {
 } from '@expo-google-fonts/figtree';
 
 import { FakeOfflineBadge } from '../components/FakeOfflineBadge';
+import { PlansToast } from '../components/plans/PlansToast';
 import { WebSplash } from '../components/WebSplash';
 import { LiveUpdates } from '../state/LiveUpdates';
 import { MyLocationProvider } from '../state/MyLocation';
 import { MyStatusProvider } from '../state/MyStatus';
 import { NotificationPrefsProvider } from '../state/NotificationPrefs';
+import { PlansProvider } from '../state/Plans';
 import { RoommateSpotsProvider } from '../state/RoommateSpots';
 import { SessionProvider, useSession } from '../state/Session';
 import { ShoppingListProvider } from '../state/ShoppingList';
@@ -83,6 +85,8 @@ export default function RootLayout() {
                 <ShoppingListProvider>
                   {/* My notification switches and mutes (Settings → Notifications). */}
                   <NotificationPrefsProvider>
+                  {/* Plans I'm in, and when suitemates are busy with others. */}
+                  <PlansProvider>
                   {/* Draws nothing: keeps all of the above in step with roommates' changes (Realtime). */}
                   <LiveUpdates />
                   {/* Draws nothing: on the website, fades the "den." splash once a screen is up. */}
@@ -170,6 +174,15 @@ export default function RootLayout() {
                         contentStyle: { backgroundColor: 'transparent' },
                       }}
                     />
+                    {/* A ticket on Home, tapped: everyone's answer. Its own sheet, like the week. */}
+                    <Stack.Screen
+                      name="plan/[id]"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                    />
                     <Stack.Screen
                       name="quiet-hours"
                       options={{
@@ -198,6 +211,9 @@ export default function RootLayout() {
                       }}
                     />
                   </Stack>
+                  {/* "You're in. Eric will know": above every screen, so it outlives the sheet it's about. */}
+                  <PlansToast />
+                  </PlansProvider>
                   </NotificationPrefsProvider>
                 </ShoppingListProvider>
               </RoommateSpotsProvider>

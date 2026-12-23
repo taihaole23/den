@@ -121,6 +121,7 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/location-sharing.tsx` | `/location-sharing` | Settings → Location sharing (a stand-in for now) |
 | `src/app/status.tsx` | `/status` | Change Status sheet |
 | `src/app/invite.tsx` | `/invite` | Invite sheet |
+| `src/app/plan/[id].tsx` | `/plan/<id>` | A plan: everyone's answer (opened from its ticket on Home) |
 | `src/app/join/[code].tsx` | `/join/K7Q2MX` | Tapped an invite link: "Join Suite 4B?" (or why not) |
 | `src/app/scan.tsx` | `/scan` | QR scanner, from the ⌗ on "find your suite." (phones only) |
 | `src/app/onboarding/...` | `/onboarding/...` | Welcome → Email → Code → Profile → Suite → Invite |
@@ -337,7 +338,7 @@ Things that work well:
 
 **Not yet:**
 - Map step 6: phones
-- Plans (dinner night, movie night)
+- Plans: making one, showing them in schedules, and pings (tickets and answering work: section 12)
 - Building an installable Android app (EAS Build)
 
 ---
@@ -1560,8 +1561,8 @@ Profile and the calendar page were both getting long, and the preview was hidden
 ---
 
 ### Plans (part 1: where they're saved)
-"Invite to a plan" needs somewhere to keep plans and answers (`supabase/migrations/0029_plans.sql`). The app
-doesn't use this yet: part 2 puts plans on Home.
+"Invite to a plan" needs somewhere to keep plans and answers (`supabase/migrations/0029_plans.sql`).
+Part 2 puts them on Home.
 - **`plans` and `plan_people`:** one row per plan (name, time, host), and one row per person in it with their
   answer: in, no, or empty.
 - **Only invited people can see a plan.** Everyone else in the suite can only find out that someone is busy, from when
@@ -1573,6 +1574,21 @@ doesn't use this yet: part 2 puts plans on Home.
 - **Leaving the suite** deletes the plans you host and takes you off the others. `plan_changes` is a "something
   changed" stamp that tells open apps to fetch again.
 - **Test it:** run `0029`, then `rls_check.sql` (554–626 PASS).
+
+### Plans (part 2: tickets on Home)
+Every plan you're in is a ticket on Home, between your status card and Roommates. No plans, no section.
+You can't make a plan in the app yet: that's part 3.
+- **The stub's colour is your answer:** coral = waiting for you, black = you're in, grey = you're out. On the faces, a
+  green check = in, faded = can't make it, plain = hasn't answered.
+- **Answering shows at once** and saves in the background. Your answer is laid *over* the plan from the database, so if
+  the save fails it's just lifted off again, with "Couldn't reach den. Try again."
+- **If the host changes the time just as you answer,** the database says no. The ticket turns coral again with the new time.
+- **Live:** the database only says "some plan changed", and the app fetches your plans again. A finished plan
+  leaves by itself, because the app checks the clock every minute.
+- **Tap a ticket** for everyone's answer. The host sees "Cancel plan" (tap twice), everyone else can change their answer.
+- **Where:** `src/state/Plans.tsx` (shared memory), `src/lib/plans/` (database, times), `src/lib/planCopy.ts` (words),
+  `src/components/plans/` (ticket, section), `src/app/plan/[id].tsx` (the sheet).
+- **Test it:** `node scripts/test-plans.mts`.
 
 ## 13. The Map tab
 

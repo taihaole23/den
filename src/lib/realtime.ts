@@ -20,6 +20,9 @@
 //     profile is made before its owner joins a suite, and joining is announced by `suites`.
 //   - We listen for spots on the Map (`locations`, from 0010_locations.sql) → onLocation().
 //     Pausing is an UPDATE (the spot is emptied), so it arrives here too.
+//   - We listen for my suite's row in `plan_changes` (0029_plans.sql) → onPlansChanged(): some
+//     plan was made, moved, answered or cancelled. It never says which: the app fetches the
+//     ones I'm in. INSERT too: the suite's very first plan makes the row.
 //   - If the channel is refused (CHANNEL_ERROR), onTrouble() runs. One reason that can happen:
 //     I was just removed, so the join rule (0006) no longer lets me in. The app then checks.
 //   - The database's security rules still decide what we hear: Realtime checks every change
@@ -81,6 +84,7 @@ export type LiveHandlers = {
   onSuiteChanged: () => void; // someone joined or left, or the code / name changed
   onLocation: (row: LocationRow) => void; // someone's spot on the Map moved (or they paused)
   onProfile: (row: ProfileRow) => void; // someone (maybe me) changed their name, colour or emoji
+  onPlansChanged: () => void; // some plan in the suite changed (we're not told which)
   onConnected: () => void; // just (re)connected: fetch once, in case we missed something
   onTrouble: () => void; // the channel was refused: worth checking I'm still in the suite
 };
@@ -107,6 +111,7 @@ export function listenToSuite(suiteId: string, handlers: LiveHandlers): () => vo
     const locations = { schema: 'public', table: 'locations' } as const;
     // Names and colours. No filter either: the read rule only lets me hear me and my suitemates.
     const profiles = { schema: 'public', table: 'profiles' } as const;
+    const plans = { schema: 'public', table: 'plan_changes', filter: `suite_id=eq.${suiteId}` } as const;
 
     channel = supabase
       // private: Realtime's "Allow public access to channels" is switched off (security review,
@@ -124,6 +129,8 @@ export function listenToSuite(suiteId: string, handlers: LiveHandlers): () => vo
       .on<LocationRow>('postgres_changes', { event: 'INSERT', ...locations }, (p) => handlers.onLocation(p.new))
       .on<LocationRow>('postgres_changes', { event: 'UPDATE', ...locations }, (p) => handlers.onLocation(p.new))
       .on<ProfileRow>('postgres_changes', { event: 'UPDATE', ...profiles }, (p) => handlers.onProfile(p.new))
+      .on('postgres_changes', { event: 'INSERT', ...plans }, () => handlers.onPlansChanged())
+      .on('postgres_changes', { event: 'UPDATE', ...plans }, () => handlers.onPlansChanged())
       .subscribe((state, error) => {
         // Shown in the console while developing, like the "[den] auth:" lines.
         if (__DEV__) console.log(`[den] live: ${state}`, error ?? '');

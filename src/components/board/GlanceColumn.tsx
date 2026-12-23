@@ -6,6 +6,7 @@
 //   Suite 4B · Thursday night
 //   [vibe line]                (only when someone's status says something)
 //   [my status, the black card] → Change status, as on a phone
+//   Plans                      (a ticket each; only when there are some)
 //   Roommates        2 home, 1 out
 //   [rows]                     → that roommate's page opens in the panel
 //
@@ -27,6 +28,7 @@ import { RoommateSection, roommateRowsGap } from '../home/RoommateSection';
 import { useRoommateRows } from '../home/useRoommateRows';
 import { VibeBanner } from '../home/VibeBanner';
 import { Wordmark } from '../onboarding/Wordmark';
+import { PlansSection } from '../plans/PlansSection';
 
 // The column grows with the window, so it never feels squeezed next to the (centred) panel.
 // Window width → column size. Below WIDE_FROM it slims down; from ROOMY_FROM it gets the most air.
@@ -95,6 +97,7 @@ export function GlanceColumn() {
           onChange={() => router.push('/status')}
           onExtend={extendMyStatus}
         />
+        <PlansSection gapAbove={SECTION_GAP} />
       </Animated.View>
 
       <Animated.View entering={enter(160)} style={styles.sectionHeader}>

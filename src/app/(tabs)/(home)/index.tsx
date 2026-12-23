@@ -15,6 +15,9 @@
 // back in focus, the row turns to dust (DustAway), and the rows below glide up.
 // Someone left or was removed while I'm watching (live update)? Same: their row turns to dust.
 //
+// Between my card and Roommates: "Plans", a ticket for each plan I'm in (PlansSection). Nothing
+// there when there are none.
+//
 // At the bottom, "Your week": my Tomorrow + week grid, exactly as roommates see them on my page
 // (SchedulePreview). Tap the grid for the detailed week, where my own events can be edited.
 // Nothing shared yet → "No calendar yet." with a button into "your calendar.".
@@ -41,6 +44,7 @@ import { usePlusMenu } from '../../../components/home/usePlusMenu';
 import { useRoommateRows } from '../../../components/home/useRoommateRows';
 import { VibeBanner } from '../../../components/home/VibeBanner';
 import { useIslandClearance } from '../../../components/IslandTabBar';
+import { PlansSection } from '../../../components/plans/PlansSection';
 import { PressableScale } from '../../../components/PressableScale';
 import { PullToRefresh } from '../../../components/PullToRefresh';
 import { lastPanelTab } from '../../../lib/boardPanelTab';
@@ -49,6 +53,7 @@ import { TIP_HEIGHT, useIphoneTip } from '../../../lib/iphoneTip';
 import { getDayLine, getHeadcount, homeCopy } from '../../../lib/suiteCopy';
 import { useIsBoard } from '../../../lib/useIsBoard';
 import { useMyStatus } from '../../../state/MyStatus';
+import { usePlans } from '../../../state/Plans';
 import { useSession } from '../../../state/Session';
 import { useSuite } from '../../../state/Suite';
 import { colors, fonts, motion, radius, shadow, space, touchTarget, type } from '../../../theme';
@@ -87,6 +92,7 @@ function HomeScreen() {
   const { visible: tipShowing } = useIphoneTip(); // iPhone Safari's card above the island
   const { me, myView, myCheckIn, extendMyStatus } = useMyStatus(); // shared, so it updates the moment "Update status" is tapped
   const { suite, refreshMembers } = useSuite();
+  const { refreshPlans } = usePlans();
   const { userId } = useSession();
   const { rows, present, vibe, now } = useRoommateRows();
   const { open: menuOpen, anchor: menuAnchor, plusRef, toggle: toggleMenu, closeMenu, items: menuItems } =
@@ -118,7 +124,7 @@ function HomeScreen() {
   // If it didn't work, the rows stay as they were and the pull message says so.
   const [refreshCount, setRefreshCount] = useState(0);
   const handleRefresh = async () => {
-    const ok = await refreshMembers();
+    const [ok] = await Promise.all([refreshMembers(), refreshPlans()]);
     if (!ok) return homeCopy.refreshFailed;
     setRefreshCount((n) => n + 1);
   };
@@ -172,6 +178,7 @@ function HomeScreen() {
           {/* "know who's home." (asks to turn on pings). Draws nothing unless it's needed. It brings
               its own gap, so the space opens up with it instead of jumping. */}
           <PingsCard gapAbove={SECTION_GAP} previewName={rows.find((row) => !row.leaving)?.person.name} />
+          <PlansSection gapAbove={SECTION_GAP} />
         </Animated.View>
 
         {/* Roommates heading + headcount */}

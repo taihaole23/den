@@ -491,8 +491,8 @@ Plan approved 2026-12-08. A photo beats an emoji, and an emoji beats your initia
 ### Live updates (Realtime)
 1. `listenToSuite()` (`src/lib/realtime.ts`) opens **one private channel** named `suite:<suite id>:<n>` on
    one WebSocket.
-2. It listens for INSERT/UPDATE on `statuses`, `shopping_items`, `suite_removals`, `suites`, `profiles`
-   and `locations`. **Never DELETE.**
+2. It listens for INSERT/UPDATE on `statuses`, `shopping_items`, `suite_removals`, `suites`, `profiles`,
+   `locations` and `plan_changes`. **Never DELETE.**
 3. Realtime checks each change against that table's read rule **as the listener**, so you only hear about
    your own suite.
 4. `src/state/LiveUpdates.tsx` routes each change: `applyLiveStatus`, `applyLiveItem`, `applyLiveProfile`,
@@ -802,7 +802,7 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
 
 ### Plans (in progress, started 2026-12-22)
 Pick roommates, find a time on a shared calendar, ask them, see who's in.
-- **Task 1 written: the database** (`supabase/migrations/0029_plans.sql`; ⏸ the user runs it). No new libraries.
+- **Task 1 written: the database** (`supabase/migrations/0029_plans.sql`; run on the real database 2026-12-22, all checks PASS). No new libraries.
   - **Invite-only reading.** The rules on `plans` and `plan_people` would each need to read the other table and loop
     forever, so both ask `private.my_plan_ids()` (`security definer`). Everyone else gets `suite_plan_busy()`: who and
     when, nothing more. Known limit: two people busy at exactly the same times hints that they're together.
@@ -817,6 +817,19 @@ Pick roommates, find a time on a shared calendar, ask them, see who's in.
     suite that's gone and block the delete, so the stamp looks for the suite first.
   - **Tests:** `rls_check.sql` 554–626 (73). Practised first on PGlite with every real migration: 149 extra checks (undo
     and re-run too), and 8 versions broken on purpose, each caught. Two-connection races on real Postgres: 13 checks.
+- **Task 2 built 2026-12-22: tickets on Home** (`src/state/Plans.tsx`, `src/lib/plans/`, `src/components/plans/`,
+  `src/app/plan/[id].tsx`). No new libraries, no new app build.
+  - **Optimistic answer as an overlay ★.** My unsaved answer is kept apart from the fetched plans and laid over them when
+    drawing. A failure just removes it: nothing to restore, and a fetch landing mid-save can't knock it off.
+  - **Fetches can't go backwards.** Each has a number, and an older answer never replaces a newer one. One that started
+    before my own save finished is thrown away and asked for again.
+  - **The screen sends the time it was showing** (`seen_starts`, `seen_ends`), so `plan_moved` can catch a change.
+  - **`suite_plan_busy` failing fails the whole fetch,** so nobody ever looks free just because we couldn't ask.
+  - **Gotcha:** the answer buttons are a neighbour of their ticket, not inside it. On web, a layout animation stretches
+    anything that changes size.
+  - **Tests:** `scripts/test-plans.mts` (21), plus a browser run with a pretend server and live line at phone and desktop
+    width: both answers, no signal, `plan_moved`, cancelling, a plan cancelled while open, a link to a plan I'm not in,
+    6 faces, a 40-character name, reduced motion, keyboard.
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -1797,6 +1810,13 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Why:** it reuses the tables' RLS with very little machinery. Broadcast scales further but needs triggers,
   private channels and more rules.
 - **Revisit if:** den. reaches many thousands of users.
+
+**Answering a plan is instant; making, changing or cancelling one waits**, decided 2026-12-22
+- **Context:** showing a change before it's saved feels fast, but it has to be undone if the save fails.
+- **Choice:** only my own answer is shown at once. The host's actions wait for the server.
+- **Why:** an answer is one small thing that's easy to take back. The host's actions ask or tell other people, so "Plan
+  cancelled." should only appear once it's true.
+- **Revisit if:** waiting feels slow on dorm wifi.
 
 **Private Realtime channels, listen-only** ★
 - **Context:** finding 7. Strangers could use den-dev's Realtime as a free message relay (proven live).

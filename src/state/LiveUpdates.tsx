@@ -10,9 +10,11 @@
 //   a profile changed      → Suite.tsx (that roommate's name / colour, everywhere)
 //                            and MyStatus.tsx too, if it's mine (changed on another device)
 //   a spot on the Map moved → RoommateSpots.tsx (their pin moves, or goes grey if they paused)
+//   some plan changed      → Plans.tsx fetches the ones I'm in again
 //   someone joined or left → fetch the members again (they appear / drop off Home), and the
 //                            suite too (the same signal fires when the invite code changes)
-//   just (re)connected     → fetch the suite, members, my status, the list and the spots once, to catch up
+//   just (re)connected     → fetch the suite, members, my status, the list, the spots and
+//                            the plans once, to catch up
 //   channel refused        → check I'm still in the suite (being removed is one way to get refused)
 //
 // Signing out, leaving the suite or joining another one stops it (and starts a new one if
@@ -22,6 +24,7 @@ import { useEffect, useRef } from 'react';
 
 import { listenToSuite } from '../lib/realtime';
 import { useMyStatus } from './MyStatus';
+import { usePlans } from './Plans';
 import { useRoommateSpots } from './RoommateSpots';
 import { useSession } from './Session';
 import { useShoppingList } from './ShoppingList';
@@ -33,13 +36,14 @@ export function LiveUpdates() {
   const myStatus = useMyStatus();
   const list = useShoppingList();
   const spots = useRoommateSpots();
+  const plans = usePlans();
   const suiteId = suite.savedSuite?.id ?? null;
 
   // The newest versions of everything, for changes that arrive later. (Keeping them in a ref
   // means the connection isn't restarted every time the screen re-draws.)
-  const latest = useRef({ userId, suite, myStatus, list, spots });
+  const latest = useRef({ userId, suite, myStatus, list, spots, plans });
   useEffect(() => {
-    latest.current = { userId, suite, myStatus, list, spots };
+    latest.current = { userId, suite, myStatus, list, spots, plans };
   });
 
   useEffect(() => {
@@ -73,6 +77,7 @@ export function LiveUpdates() {
         if (row.id === now.userId) now.myStatus.applyLiveProfile(row);
         now.suite.applyLiveProfile(row);
       },
+      onPlansChanged: () => void latest.current.plans.refreshPlans(),
       onTrouble: recheck,
       onConnected: () => {
         const now = latest.current;
@@ -81,6 +86,7 @@ export function LiveUpdates() {
         now.myStatus.refreshMyStatus();
         now.list.refreshList();
         now.spots.refreshSpots();
+        void now.plans.refreshPlans();
       },
     });
   }, [userId, suiteId]);
