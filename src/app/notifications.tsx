@@ -4,8 +4,8 @@
 //   - Phone off: if this phone isn't allowing den.'s notifications, a card says so with
 //     "Open phone settings" (or "Turn on", if Android can still ask), and everything below is
 //     dimmed and can't be tapped until it's on (nothing would reach this phone anyway).
-//   - status pings: the master switch. Off dims the statuses. Roommates and quiet count for plans
-//     too, so they only dim when Plans is off as well.
+//   - status pings: the master switch. Off dims the statuses. Roommates and quiet never dim with
+//     it: pokes always come through, and those two are what stops or silences them.
 //   - ping me when someone is…: one switch per status, with its dot colour.
 //   - also ping me about: Plans. Not under the master switch, which is only about statuses.
 //   - roommates: one switch each. Off = muted: their avatar fades and it says "Muted". They're
@@ -144,7 +144,7 @@ function NotificationsPage({ userId }: { userId: string }) {
           </Dim>
         </Animated.View>
 
-        <Dim when={!ready || (!prefs.pingsOn && !prefs.pingPlans)} style={styles.stack}>
+        <Dim when={!ready} style={styles.stack}>
           <Animated.View entering={enterAt(240)}>
             <SectionLabel note={copy.roommatesNote}>{copy.roommatesLabel}</SectionLabel>
             <Group>

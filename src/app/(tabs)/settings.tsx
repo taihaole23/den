@@ -10,6 +10,9 @@
 //     next to the preview of what the suite sees of your week.)
 //   - feel: Haptics on/off (saved on this phone: src/lib/haptics.ts), and Motion, which follows
 //     the phone's "reduce motion" setting (Reanimated does that by itself).
+//   - help: Help and feedback (src/app/help.tsx): email us, report someone.
+//   - about: Privacy policy and Terms (pages on den.ericzhong.ca, in the browser), and Open
+//     source (src/app/licenses.tsx).
 //   - account: Sign out, then Sign out everywhere (both tap twice: ConfirmRow).
 //   - developer: only in development builds (__DEV__), never in a release build.
 //     Pretend I'm offline, Expire my status in 1 minute, Reset pings card (phone only),
@@ -35,6 +38,7 @@ import { useIslandClearance } from '../../components/IslandTabBar';
 import { PressableScale } from '../../components/PressableScale';
 import { Group, Row, SectionLabel } from '../../components/settings/SettingsList';
 import { SuiteNameRow } from '../../components/settings/SuiteNameRow';
+import { Toast, useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { setFakeOffline, useFakeOffline } from '../../lib/devNetwork';
 import * as Haptics from '../../lib/haptics';
@@ -44,6 +48,8 @@ import type { PingTap } from '../../lib/push';
 import { setHapticsEnabled, useHapticsEnabled } from '../../lib/haptics';
 import type { Member } from '../../lib/members';
 import { notificationsCopy } from '../../lib/notificationCopy';
+import { PRIVACY_URL, TERMS_URL, openPage } from '../../lib/support';
+import { aboutCopy, helpCopy } from '../../lib/supportCopy';
 import { leaveCopy, leaveWarning } from '../../lib/suiteCopy';
 import { usePushPermission } from '../../lib/usePushPermission';
 import { useMyLocation } from '../../state/MyLocation';
@@ -62,57 +68,94 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const islandClearance = useIslandClearance();
   const router = useRouter();
+  const toast = useToast();
+  const openOnWeb = async (url: string) => {
+    if (!(await openPage(url))) toast.show(aboutCopy.cantOpen);
+  };
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[
-        styles.content,
-        { paddingTop: insets.top + space.xxl, paddingBottom: islandClearance + space.xl },
-      ]}
-      showsVerticalScrollIndicator={false}
-    >
-      <Animated.View entering={enter(0)}>
-        <Text style={type.title}>settings.</Text>
-      </Animated.View>
-
-      <Animated.View entering={enter(40)}>
-        <ProfileCard onPress={() => router.push('/profile')} />
-      </Animated.View>
-
-      <Animated.View entering={enter(80)}>
-        <SuiteSection onInvite={() => router.push('/invite')} />
-      </Animated.View>
-
-      <Animated.View entering={enter(120)}>
-        <NotificationsSection onOpen={() => router.push('/notifications')} />
-      </Animated.View>
-
-      <Animated.View entering={enter(160)}>
-        <PrivacySection onLocation={() => router.push('/location-sharing')} />
-      </Animated.View>
-
-      <Animated.View entering={enter(200)}>
-        <FeelSection />
-      </Animated.View>
-
-      <Animated.View entering={enter(240)}>
-        <SectionLabel>account</SectionLabel>
-        <View style={styles.sectionGap}>
-          <SignOutRow />
-          <SignOutEverywhereRow />
-        </View>
-      </Animated.View>
-
-      {/* __DEV__ is false in a real release build, so this section never ships. */}
-      {__DEV__ && (
-        <Animated.View entering={enter(280)}>
-          <DeveloperSection onRestartOnboarding={() => router.replace('/onboarding')} />
+    <View style={styles.screen}>
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: insets.top + space.xxl, paddingBottom: islandClearance + space.xl },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <Animated.View entering={enter(0)}>
+          <Text style={type.title}>settings.</Text>
         </Animated.View>
-      )}
 
-      <Text style={styles.footer}>den. {Constants.expoConfig?.version ?? ''} · made in Waterloo</Text>
-    </ScrollView>
+        <Animated.View entering={enter(40)}>
+          <ProfileCard onPress={() => router.push('/profile')} />
+        </Animated.View>
+
+        <Animated.View entering={enter(80)}>
+          <SuiteSection onInvite={() => router.push('/invite')} />
+        </Animated.View>
+
+        <Animated.View entering={enter(120)}>
+          <NotificationsSection onOpen={() => router.push('/notifications')} />
+        </Animated.View>
+
+        <Animated.View entering={enter(160)}>
+          <PrivacySection onLocation={() => router.push('/location-sharing')} />
+        </Animated.View>
+
+        <Animated.View entering={enter(200)}>
+          <FeelSection />
+        </Animated.View>
+
+        <Animated.View entering={enter(240)}>
+          <SectionLabel>help</SectionLabel>
+          <Group>
+            <Row title={helpCopy.rowTitle} subtitle={helpCopy.rowSubtitle} onPress={() => router.push('/help')} />
+          </Group>
+        </Animated.View>
+
+        <Animated.View entering={enter(280)}>
+          <SectionLabel>about</SectionLabel>
+          <Group>
+            <Row
+              title={aboutCopy.privacyTitle}
+              subtitle={aboutCopy.privacySubtitle}
+              accessibilityHint={aboutCopy.opensBrowser}
+              onPress={() => openOnWeb(PRIVACY_URL)}
+            />
+            <Row
+              title={aboutCopy.termsTitle}
+              subtitle={aboutCopy.termsSubtitle}
+              accessibilityHint={aboutCopy.opensBrowser}
+              onPress={() => openOnWeb(TERMS_URL)}
+            />
+            <Row
+              title={aboutCopy.licensesTitle}
+              subtitle={aboutCopy.licensesSubtitle}
+              onPress={() => router.push('/licenses')}
+            />
+          </Group>
+        </Animated.View>
+
+        <Animated.View entering={enter(320)}>
+          <SectionLabel>account</SectionLabel>
+          <View style={styles.sectionGap}>
+            <SignOutRow />
+            <SignOutEverywhereRow />
+          </View>
+        </Animated.View>
+
+        {/* __DEV__ is false in a real release build, so this section never ships. */}
+        {__DEV__ && (
+          <Animated.View entering={enter(360)}>
+            <DeveloperSection onRestartOnboarding={() => router.replace('/onboarding')} />
+          </Animated.View>
+        )}
+
+        <Text style={styles.footer}>den. {Constants.expoConfig?.version ?? ''} · made in Waterloo</Text>
+      </ScrollView>
+      <Toast toast={toast.current} bottom={islandClearance + space.sm} />
+    </View>
   );
 }
 

@@ -120,6 +120,8 @@ Expo Router turns **files into screens**. The file path is the address:
 | `src/app/profile.tsx` | `/profile` | Settings → Profile ("you.") |
 | `src/app/change-email.tsx` | `/change-email` | Profile → Email → Change (new email, then a code) |
 | `src/app/location-sharing.tsx` | `/location-sharing` | Settings → Location sharing (a stand-in for now) |
+| `src/app/help.tsx` | `/help` | Settings → Help and feedback ("help.") |
+| `src/app/licenses.tsx` | `/licenses` | Settings → Open source ("open source.") |
 | `src/app/status.tsx` | `/status` | Change Status sheet |
 | `src/app/invite.tsx` | `/invite` | Invite sheet |
 | `src/app/plan/[id].tsx` | `/plan/<id>` | A plan: everyone's answer (opened from its ticket on Home) |
@@ -941,6 +943,19 @@ It scrolls, with room at the bottom so the island never covers the last row.
 - *Test it:* run `rls_check.sql` (158–169 FAIL), then `0013`, then `rls_check.sql` again (all PASS).
   Two browsers, same suite: the owner renames, and the other's Home and Settings change by themselves.
   The other one sees no Rename button.
+
+### Help, terms, mute and open source (what Google Play asks for)
+- **Help and feedback** (`src/app/help.tsx`) opens your email app with a draft to support already started. The
+  last line of the draft is den.'s version and the phone model (`src/lib/support.ts`). No email app? It copies
+  the address instead.
+- **Privacy policy and Terms** open den.ericzhong.ca in the browser, so changing them never needs an app update.
+  People agree to them through the small line under Welcome's buttons. The page is `site/public/terms.html`.
+- **Mute** is now on each roommate's page too (it was only in Notifications). Same switch, same data. The
+  server does the blocking: status pings, pokes and plan alerts stop, and they can't tell.
+- **Roommates and quiet hours in Notifications stay usable** with Status pings and Plans both off, because
+  pokes still come through then.
+- **Open source** lists every library inside den. with its licence. A script makes the list, so after adding a
+  library run the two commands at the top of `scripts/make-licenses.mjs`. The words are in `src/lib/supportCopy.ts`.
 
 ### Push notifications (test stage, Part A5)
 Nothing real sends pings yet. This stage just proves a ping can reach the phone.

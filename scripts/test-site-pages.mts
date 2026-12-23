@@ -77,6 +77,7 @@ check('front: 3 pokes', count(front, /class="bubble/g), 3);
 check('front: exactly 1 silent poke', count(front, /class="bubble quiet/g), 1);
 check('front: 6 status chips', count(front, /<button class="chip /g), 6);
 check('front: footer links to /privacy', front.includes('href="/privacy"'), true);
+check('front: footer links to /terms', front.includes('href="/terms"'), true);
 check('front: footer links to /delete-account', front.includes('href="/delete-account"'), true);
 
 // ─── Front page: the three buttons and the "add to iPhone" popup ───
@@ -159,10 +160,11 @@ check('template: has the splash', template.includes('id="splash"'), true);
 const css = readFileSync(`${ROOT}/site.css`, 'utf8');
 check('site.css: no files from other websites', /url\((["']?)(https?:)?\/\//.test(css), false);
 
-// ─── Play pages (Google Play needs both at a stable address) ───
+// ─── Play pages (Google Play needs these at a stable address; the app links to /privacy and /terms) ───
 const PLAY_PAGES = [
   { file: 'privacy.html', title: 'privacy.' },
   { file: 'delete-account.html', title: 'delete your account.' },
+  { file: 'terms.html', title: 'terms.' },
 ];
 for (const { file, title } of PLAY_PAGES) {
   const exists = existsSync(`${ROOT}/${file}`);

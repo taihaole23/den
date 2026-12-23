@@ -144,6 +144,23 @@ export default function RootLayout() {
                         contentStyle: page,
                       }}
                     />
+                    {/* Settings → Help and feedback, and Settings → Open source. See-through like profile. */}
+                    <Stack.Screen
+                      name="help"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: page,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="licenses"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        contentStyle: page,
+                      }}
+                    />
                     {/* Settings → Notifications, and its Quiet hours page on top. See-through
                     like profile: each fades its own background in, so the page underneath stays put. */}
                     <Stack.Screen

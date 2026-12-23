@@ -50,7 +50,8 @@ Tick things off as you go (`- [x]`).
       the screenshots never came through)
 - [ ] Push receipts: check Expo's later "delivered or why not" answer, not just the first "accepted" one
 - [ ] Photos offline: confirm a roommate's photo still shows from the phone's cache with no internet
-- [ ] Settings help section
+- [x] Settings help section, privacy + terms links, Open source page, mute on the roommate page (2026-12-23)
+- [ ] Location sharing page is still a "Coming soon" stand-in: finish or hide it before testers
 - [ ] Decide how den. reaches roommates' phones: Google Play (internal testing), a direct APK link,
       and/or EAS Update for over-the-air fixes (deliberately undecided so far)
 
@@ -85,6 +86,7 @@ Tick things off as you go (`- [x]`).
 - [ ] Backups for the production database: a free weekly copy (decide how first), or Supabase Pro if den. ever
       earns money. Keep `/privacy`'s "up to 7 days" line true for whichever is picked
 - [x] Privacy policy + delete-account pages (2026-12-20): `/privacy`, `/delete-account`; Play developer name still to confirm
+- [ ] Run `scripts/make-licenses.mjs` again if libraries changed since 2026-12-23
 - [ ] Google Play data safety form (fill it from `/privacy`). Include **Calendar events**: collected, shared
       with suitemates only (not third parties), optional (only if you connect), deletable (Not shared / delete account).
       Since 2026-12-22 calendars can also come from a pasted link: den.'s server saves and opens it

@@ -78,6 +78,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `@types/react`, `@types/react-dom`, `@types/qrcode` | | Type information for TypeScript. |
 | EAS Build (`eas.json`) | | Expo's cloud builds. Profile `development` makes an installable `.apk` with the dev client. |
 | `plugins/withGradleProjectName.js` | ours | A small config plugin. Android's build tool (Gradle) rejects the project name "den." (trailing period), so the plugin gives Gradle `den` instead. The app name under the icon stays "den.". |
+| `scripts/make-licenses.mjs` | ours | Builds `src/lib/licensesList.ts` (Settings → Open source) from an export's source maps. |
 | `design/map-style/make_den_style.py` | ours | Builds the "den. muted" map style from OpenFreeMap's Positron. |
 | `scripts/make-avatar-emoji.mjs` | ours | Builds the avatar emoji list from Unicode's `emoji-test.txt` (downloaded by hand from unicode.org): the app's copy, plus SQL rows for a migration. |
 | `scripts/test-photo-metadata.mts` | ours | Tests the "no location in photos" check (14 tests), or checks one real file: `node scripts/test-photo-metadata.mts photo.jpg`. Node runs TypeScript directly, so `tsconfig.json` now has `allowImportingTsExtensions` (lets it import `jpegMetadata.ts` by its real name). |
@@ -561,6 +562,18 @@ white card that puts a hairline between its rows), `Row`.
 - **Key techniques:** one wrapper module as a single switch for a device API; `useSyncExternalStore`
   for a setting that lives outside React; checking a library's real default in its source instead of
   guessing.
+
+### Help, terms, mute and open source (built 2026-12-23)
+- **Help** (`/help`): `mailto:` drafts for feedback, a bug or a report, ending in version + phone model (visible, so
+  it can be deleted). `src/lib/support.ts`; falls back to copying the address if no email app opens. On web it sets
+  `window.location`, because `Linking.openURL` would leave an empty tab.
+- **Terms** (`site/public/terms.html`) and privacy open in the browser. Welcome says "By continuing, you agree…".
+- **Mute on the roommate page:** same `ping_mutes` rows and `setMuted()` as Notifications. No migration.
+- **Notifications fix:** roommates + quiet no longer dim when Status pings and Plans are both off. Pokes ignore
+  those switches, so mute has to stay reachable.
+- **Open source** (`/licenses`): the script reads package names out of the export's source maps (what really
+  ships, including libraries used by libraries), then each one's licence file. Same texts are stored once.
+  Not covered: libraries that Android libraries pull in through Gradle.
 
 ### Notification settings (Push step B4, built 2026-12-10)
 Settings → Notifications (`src/app/notifications.tsx`) and its Quiet hours page (`src/app/quiet-hours.tsx`),
@@ -1411,6 +1424,16 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Revisit if:** a real suite hits 500.
 
 ### Suites and invites
+
+**Mute counts as den.'s "block"** (2026-12-23, your decision)
+- **Context:** Google Play's user-content policy asks for terms accepted before posting, in-app reporting, and
+  blocking of users for one-to-one features (Poke).
+- **Options:** (A) mute as the block; (B) a separate block that also hides each other's status, plans and list items.
+- **Choice:** A, plus Report someone (an email) and the owner's Remove.
+- **Why:** the only one-to-one thing is Poke, and mute stops it on the server. You also share a home and a list
+  with this person, so hiding them would break the suite for everyone else.
+- **Trade-off:** ⚠️ Google's page doesn't say how small private groups are judged, so a reviewer could still ask for more.
+- **Revisit if:** Play rejects it, or den. gets direct messages.
 
 **Owner-only code reset**
 - **Context:** finding 1. A leaked code worked forever.

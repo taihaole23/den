@@ -6,6 +6,8 @@
 //   web   → the page goes to Google and comes back here, signed in
 // Either way, once you're in we move on like the code screen does: Profile, Find your suite,
 // or straight Home (src/state/startRoute.ts). Backing out of Google just leaves you here.
+// The small line under the buttons is how people agree to the terms (Google Play wants that
+// before anyone can post a name, photo, plan...). Don't remove it.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -22,6 +24,7 @@ import { PressableScale } from '../../components/PressableScale';
 import { SwapText } from '../../components/SwapText';
 import { finishGoogleRedirect, signInWithGoogle, type GoogleResult } from '../../lib/auth';
 import { googleErrorCopy } from '../../lib/authCopy';
+import { PRIVACY_URL, TERMS_URL, openPage } from '../../lib/support';
 import { useLoopClock } from '../../lib/useLoopClock';
 import { useStartRoute } from '../../state/startRoute';
 import { colors, fonts, motion, radius, shadow, space, statusColors, type } from '../../theme';
@@ -178,6 +181,18 @@ export default function WelcomeScreen() {
             <SwapText style={styles.problem}>{problem}</SwapText>
           </Animated.View>
         )}
+
+        <Text style={styles.legal}>
+          By continuing, you agree to den.&apos;s{' '}
+          <Text style={styles.legalLink} accessibilityRole="link" onPress={() => openPage(TERMS_URL)}>
+            terms
+          </Text>{' '}
+          and{' '}
+          <Text style={styles.legalLink} accessibilityRole="link" onPress={() => openPage(PRIVACY_URL)}>
+            privacy policy
+          </Text>
+          .
+        </Text>
       </Animated.View>
     </ScrollView>
   );
@@ -271,6 +286,18 @@ const styles = StyleSheet.create({
   },
   dimmed: {
     opacity: 0.5,
+  },
+  legal: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    lineHeight: 20,
+    color: colors.textMuted,
+    textAlign: 'center',
+    marginTop: space.xs,
+  },
+  legalLink: {
+    fontFamily: fonts.bold,
+    color: colors.text,
   },
   problem: {
     fontFamily: fonts.medium,

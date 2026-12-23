@@ -5,6 +5,10 @@
 // src/lib/calendar/schedule.ts. No rows = one "No calendar yet." card instead. Plans they're in
 // count too: "Dinner" if I'm invited, just "Busy" if I'm not (src/lib/plans/slots.ts).
 //
+// Mute (not on my own page): no status pings, pokes or plan pings from them. The same switch as
+// Settings → Notifications → roommates; the server does the blocking (ping_mutes, 0021), and
+// they're never told.
+//
 // The suite's owner also sees "Hold to remove" at the bottom (never on their own page): the
 // same hold-and-shake row as Leave suite (HoldToConfirmRow). Once the database says yes
 // (remove_member, via Suite.tsx), the page flies back to Home, where their row is still
@@ -54,6 +58,9 @@ import { useIslandClearance } from '../../../../components/IslandTabBar';
 import { HoldToConfirmRow } from '../../../../components/HoldToConfirmRow';
 import { PlaceholderScreen } from '../../../../components/PlaceholderScreen';
 import { PressableScale } from '../../../../components/PressableScale';
+import { Dim } from '../../../../components/settings/Dim';
+import { Group, Row } from '../../../../components/settings/SettingsList';
+import { Toggle } from '../../../../components/Toggle';
 import { SuiteNoteCard } from '../../../../components/home/SuiteNoteCard';
 import { TomorrowCard } from '../../../../components/roommate/TomorrowCard';
 import { WeekGrid } from '../../../../components/roommate/WeekGrid';
@@ -64,13 +71,15 @@ import { toSchedule } from '../../../../lib/calendar/schedule';
 import type { Schedule } from '../../../../lib/calendar/schedule';
 import type { Member } from '../../../../lib/members';
 import { planSlots } from '../../../../lib/plans/slots';
+import { notificationsCopy } from '../../../../lib/notificationCopy';
 import { pokeRoommate } from '../../../../lib/poke';
-import { noCalendarCopy, pokeCopy } from '../../../../lib/roommateCopy';
+import { muteCopy, noCalendarCopy, pokeCopy } from '../../../../lib/roommateCopy';
 import { describeStatus } from '../../../../lib/statusCopy';
 import { removeCopy } from '../../../../lib/suiteCopy';
 import type { StatusView } from '../../../../lib/statusCopy';
 import { useIsBoard } from '../../../../lib/useIsBoard';
 import { useNow } from '../../../../lib/useNow';
+import { useNotificationPrefs } from '../../../../state/NotificationPrefs';
 import { usePlans } from '../../../../state/Plans';
 import { useSession } from '../../../../state/Session';
 import { useSuite } from '../../../../state/Suite';
@@ -356,6 +365,16 @@ function RoommateDetail({ person, view, schedule, now, onInvite, onOpenWeek, isM
     }
   };
 
+  // Mute: flips at once, saves in the background, and goes back if the save fails.
+  const { muted, ready: mutesReady, setMuted } = useNotificationPrefs();
+  const isMuted = muted.has(person.id);
+  const handleMute = async (on: boolean) => {
+    const outcome = await setMuted(person.id, on);
+    if (outcome === 'saved' || outcome === 'superseded') return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+    toast.show(notificationsCopy.failed(outcome));
+  };
+
   // Removed: fly back to Home, onto their row (which then turns to dust).
   const handleRemove = async () => {
     if (!onRemove) return;
@@ -479,8 +498,22 @@ function RoommateDetail({ person, view, schedule, now, onInvite, onOpenWeek, isM
           </>
         )}
 
+        {!isMe && (
+          <Animated.View entering={enter(schedule && schedule !== 'none' ? GRID_START : 180)} style={styles.muteRow}>
+            <Dim when={!mutesReady}>
+              <Group>
+                <Row
+                  title={muteCopy.title(person.name)}
+                  subtitle={isMuted ? muteCopy.on : muteCopy.off}
+                  right={<Toggle value={isMuted} onChange={handleMute} label={muteCopy.title(person.name)} />}
+                />
+              </Group>
+            </Dim>
+          </Animated.View>
+        )}
+
         {onRemove && (
-          <Animated.View entering={enter(schedule && schedule !== 'none' ? GRID_START : 180)} style={styles.removeRow}>
+          <Animated.View entering={enter(schedule && schedule !== 'none' ? GRID_START : 180)}>
             <HoldToConfirmRow
               icon={UserMinus}
               title={removeCopy.title}
@@ -597,7 +630,7 @@ const styles = StyleSheet.create({
   primaryText: {
     ...type.button,
   },
-  removeRow: {
+  muteRow: {
     marginTop: space.lg, // a little apart from the friendly buttons above
   },
   sectionTitle: {
