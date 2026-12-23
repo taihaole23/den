@@ -1,4 +1,5 @@
-// My notification settings (Settings → Notifications) in the database (0021_notification_settings.sql).
+// My notification settings (Settings → Notifications) in the database (0021_notification_settings.sql,
+// ping_plans: 0030).
 //
 //   fetchMyNotificationPrefs()   → my switches + who I've muted. No row yet = DEFAULT_PREFS.
 //   saveMyNotificationPrefs(p)   → saves just the switches in `p` (an update, or an insert the
@@ -31,6 +32,7 @@ export type NotificationPrefs = {
   pingGuests: boolean;
   pingOut: boolean;
   pingHang: boolean;
+  pingPlans: boolean; // asked, moved, answered, cancelled. Not part of the master switch
   sleepTime: boolean; // no pings while MY status is Sleeping
   quietOn: boolean;
   quietFrom: number;
@@ -43,7 +45,7 @@ export type PrefsPatch = Partial<NotificationPrefs>;
 
 export const ALL_NIGHTS = [0, 1, 2, 3, 4, 5, 6];
 
-// Must match the column defaults in 0021.
+// Must match the column defaults in 0021 and 0030.
 export const DEFAULT_PREFS: NotificationPrefs = {
   pingsOn: true,
   pingHome: true,
@@ -52,6 +54,7 @@ export const DEFAULT_PREFS: NotificationPrefs = {
   pingGuests: true,
   pingOut: true,
   pingHang: true,
+  pingPlans: true,
   sleepTime: true,
   quietOn: false,
   quietFrom: 23 * 60,
@@ -79,6 +82,7 @@ const COLUMN: Record<keyof NotificationPrefs, string> = {
   pingGuests: 'ping_guests',
   pingOut: 'ping_out',
   pingHang: 'ping_hang',
+  pingPlans: 'ping_plans',
   sleepTime: 'sleep_time',
   quietOn: 'quiet_on',
   quietFrom: 'quiet_from',
@@ -96,6 +100,7 @@ type PrefsRow = {
   ping_guests: boolean;
   ping_out: boolean;
   ping_hang: boolean;
+  ping_plans: boolean;
   sleep_time: boolean;
   quiet_on: boolean;
   quiet_from: string; // "23:00:00"
@@ -123,6 +128,7 @@ const fromRow = (row: PrefsRow): NotificationPrefs => ({
   pingGuests: row.ping_guests,
   pingOut: row.ping_out,
   pingHang: row.ping_hang,
+  pingPlans: row.ping_plans,
   sleepTime: row.sleep_time,
   quietOn: row.quiet_on,
   quietFrom: minutesFrom(row.quiet_from),

@@ -40,6 +40,7 @@ import { setFakeOffline, useFakeOffline } from '../../lib/devNetwork';
 import * as Haptics from '../../lib/haptics';
 import { resetPingsCard } from '../../lib/pingsCardSnooze';
 import { pretendPingTap } from '../../lib/push';
+import type { PingTap } from '../../lib/push';
 import { setHapticsEnabled, useHapticsEnabled } from '../../lib/haptics';
 import type { Member } from '../../lib/members';
 import { notificationsCopy } from '../../lib/notificationCopy';
@@ -48,6 +49,7 @@ import { usePushPermission } from '../../lib/usePushPermission';
 import { useMyLocation } from '../../state/MyLocation';
 import { useMyProfile, useMyStatus } from '../../state/MyStatus';
 import { useNotificationPrefs } from '../../state/NotificationPrefs';
+import { usePlans } from '../../state/Plans';
 import { useSession } from '../../state/Session';
 import { useSuite } from '../../state/Suite';
 import { colors, fonts, motion, radius, space, shadow, type } from '../../theme';
@@ -193,7 +195,7 @@ function RoommateRow({ member, isMe }: { member: Member; isMe: boolean }) {
 
 // ─── notifications ────────────────────────────────────────────────────────────
 // One row; everything else lives on its own page. On web there's no phone permission to check
-// (unavailable), so it just follows the "Status pings" switch.
+// (unavailable), so it just follows the "Status pings" and "Plans" switches.
 function NotificationsSection({ onOpen }: { onOpen: () => void }) {
   const { prefs } = useNotificationPrefs();
   const { permission } = usePushPermission();
@@ -204,7 +206,7 @@ function NotificationsSection({ onOpen }: { onOpen: () => void }) {
         <Row
           title={notificationsCopy.rowTitle}
           subtitle={notificationsCopy.rowSubtitle}
-          value={notificationsCopy.rowValue(prefs.pingsOn, permission)}
+          value={notificationsCopy.rowValue(prefs.pingsOn || prefs.pingPlans, permission)}
           onPress={onOpen}
         />
       </Group>
@@ -338,7 +340,7 @@ function DeveloperSection({ onRestartOnboarding }: { onRestartOnboarding: () => 
 }
 
 // Fires 3 s later, so there's time to open the status sheet or switch tabs first.
-// "Someone not in the suite" uses a made-up id, so it shows the "Can't open that one" toast.
+// "Someone not in the suite" and "a plan that's gone" use a made-up id, so they show their toast.
 const PRETEND_DELAY = 3000;
 const NOBODY = '00000000-0000-4000-8000-000000000000';
 
@@ -346,9 +348,10 @@ function PretendPingTapRows() {
   const { userId } = useSession();
   const { members } = useSuite();
   const roommate = members?.find((m) => m.id !== userId);
-  const [fired, setFired] = useState<'roommate' | 'nobody' | null>(null);
-  const pretend = (which: 'roommate' | 'nobody', id: string) => {
-    pretendPingTap(id, PRETEND_DELAY);
+  const plan = usePlans().plans?.[0];
+  const [fired, setFired] = useState<'roommate' | 'nobody' | 'plan' | 'gone' | null>(null);
+  const pretend = (which: NonNullable<typeof fired>, tap: PingTap) => {
+    pretendPingTap(tap, PRETEND_DELAY);
     setFired(which);
   };
   return (
@@ -362,13 +365,24 @@ function PretendPingTapRows() {
               ? `Opening ${roommate.name}'s page in 3 s…`
               : `Opens ${roommate.name}'s page, 3 s from now`
         }
-        onPress={roommate ? () => pretend('roommate', roommate.id) : undefined}
+        onPress={roommate ? () => pretend('roommate', { userId: roommate.id }) : undefined}
         chevron={!!roommate}
       />
       <Row
         title="…from someone not in the suite"
         subtitle={fired === 'nobody' ? 'Home + toast in 3 s…' : 'Home + toast, 3 s from now'}
-        onPress={() => pretend('nobody', NOBODY)}
+        onPress={() => pretend('nobody', { userId: NOBODY })}
+      />
+      <Row
+        title="…about a plan"
+        subtitle={!plan ? 'Needs a plan' : fired === 'plan' ? `Opening ${plan.title} in 3 s…` : `Opens ${plan.title}, 3 s from now`}
+        onPress={plan ? () => pretend('plan', { planId: plan.id }) : undefined}
+        chevron={!!plan}
+      />
+      <Row
+        title="…about a plan that's gone"
+        subtitle={fired === 'gone' ? 'Home + toast in 3 s…' : 'Home + toast, 3 s from now'}
+        onPress={() => pretend('gone', { planId: NOBODY })}
       />
     </>
   );

@@ -9,8 +9,8 @@ export const notificationsCopy = {
   title: 'notifications.',
   rowTitle: 'Notifications',
   rowSubtitle: 'Pings, quiet hours, mutes',
-  rowValue: (pingsOn: boolean, permission: PushPermission | null) =>
-    permission === 'ask' || permission === 'blocked' ? 'Off in phone settings' : pingsOn ? 'On' : 'Off',
+  rowValue: (anyOn: boolean, permission: PushPermission | null) =>
+    permission === 'ask' || permission === 'blocked' ? 'Off in phone settings' : anyOn ? 'On' : 'Off',
 
   // The card on top when this phone has notifications switched off.
   phoneOffTitle: 'pings are off on this phone.',
@@ -25,6 +25,10 @@ export const notificationsCopy = {
 
   statusesLabel: 'ping me when someone is…',
 
+  alsoLabel: 'also ping me about',
+  plansTitle: 'Plans',
+  plansSubtitle: "When you're asked, it moves, or someone answers",
+
   roommatesLabel: 'roommates',
   roommatesNote: 'mute someone without them knowing',
   muted: 'Muted',
@@ -32,11 +36,11 @@ export const notificationsCopy = {
 
   quietLabel: 'quiet',
   sleepTitle: 'Sleep time',
-  sleepSubtitle: 'No pings while your status is Sleeping',
+  sleepSubtitle: 'No status pings while you sleep. Pokes and plans are silent',
   quietTitle: 'Quiet hours',
-  quietSubtitleOff: 'No pings during a set time',
+  quietSubtitleOff: 'The same, during a set time',
 
-  footer: 'You never get pinged about your own changes. Pings land within about 15 seconds of someone settling on a status.',
+  footer: 'You never get pinged about your own changes. Status pings land within about 15 seconds of someone settling on a status.',
 
   loadFailed: "Can't reach den. right now. These might not be your latest settings.",
   failed: (reason: PrefsProblem) =>
@@ -55,7 +59,7 @@ export const quietCopy = {
   until: 'Until',
   daysLabel: 'days',
   daysNote: 'the night it starts',
-  note: "Pings during quiet hours are skipped, not saved for morning. You'll see where everyone's at when you open den.",
+  note: "Status pings during quiet hours are skipped, not saved for morning. Pokes and plans still land, silently.",
   zone: (zone: string | null) =>
     zone ? `Uses your phone's time zone (${zoneCity(zone)}).` : "Uses your phone's time zone.",
   keepOneNight: 'Keep at least one night, or switch quiet hours off.',

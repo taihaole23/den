@@ -2,7 +2,7 @@
 // den. — supabase/functions/_shared/expo.ts   (Push step B7, red-team fix #1)
 //
 // Talking to Expo's push service, for ONE ping at a time. Shared by send-pings (status
-// pings) and poke (one roommate pokes another). Supabase bundles `_shared` into every
+// and plan pings) and poke (one roommate pokes another). Supabase bundles `_shared` into every
 // function that imports it when that function is deployed; `_shared` is never deployed
 // on its own (the underscore tells the CLI it isn't a function).
 //
@@ -43,8 +43,9 @@ export type ExpoMessage = {
   title: string;
   body: string;
   // Must be a channel the app creates (src/lib/push.ts), or the phone drops the message.
-  channelId: 'status' | 'pokes' | 'pokes-quiet';
-  data: { type: 'status' | 'poke'; userId: string }; // userId = who it's about (opened on tap)
+  channelId: 'status' | 'pokes' | 'pokes-quiet' | 'plans';
+  // What a tap opens: userId = that person's page, planId = that plan.
+  data: { type: 'status' | 'poke'; userId: string } | { type: 'plan'; planId: string; userId: string };
   priority: 'high' | 'normal';
   ttl: number;
   // A picture, shown by Android as the thumbnail on the right (bigger when expanded).

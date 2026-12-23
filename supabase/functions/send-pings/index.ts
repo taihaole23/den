@@ -1,9 +1,10 @@
 // =====================================================================
 // den. — supabase/functions/send-pings/index.ts   (Push notifications, step B3b)
 //
-// Sends the status pings that are due ("Jordan's asleep." / "Tiptoe mode.").
+// Sends the pings that are due: status pings ("Jordan's asleep." / "Tiptoe mode.") and
+// plan pings ("Dinner tonight?" / "Eric's asking. 7:00 pm. You in?").
 // Nobody in the app calls this. Supabase Cron does, every 5 s (0022), but only when
-// ping_queue has something due (0020_send_pings_cron.sql).
+// ping_queue or plan_pings has something due (0020_send_pings_cron.sql, now 0030).
 //
 // What it does, in order:
 //   1. The door: the request must carry our own random secret in the
@@ -15,6 +16,10 @@
 //      it already applied every "who gets it" rule (same suite, not the sender, has
 //      a phone, not quiet: private.is_quiet_now, 0025) and skipped people who left
 //      their suite or whose status already ran out.
+//      Then the due plan pings with public.claim_due_plan_pings() (0030). Claiming those
+//      deletes them, and it has already applied their rules (still invited, not muted, the
+//      Plans switch, quiet = silent channel). Words: planPings.ts.
+//      One kind failing doesn't stop the other (gather.ts).
 //      Sender has a photo? One 1-hour signed link per ping (photoLink, _shared/expo.ts),
 //      sent as the notification's picture. No photo, or no link → text only.
 //   3. Sends to Expo's push service: ONE request per ping (one person's change →
@@ -27,7 +32,7 @@
 //      - addresses Expo refused because they belong to ANOTHER Expo project
 //        (PUSH_TOO_MANY_EXPERIENCE_IDS, B7 fix #1), so they can't keep failing.
 //
-// Logs: counts only. Never a token, a name or a status.
+// Logs: counts only. Never a token, a name, a status or a plan.
 //
 // Not done yet: checking receipts (Expo's second answer, ~15 min later, which can
 // also say DeviceNotRegistered). See docs/TECH-NOTES.md, step B3b.
@@ -35,13 +40,17 @@
 // Deploy (from the project folder; JWT check off, because cron sends our secret,
 // not a sign-in token):
 //   npx supabase@3.5.0 functions deploy send-pings --no-verify-jwt --use-api --remote=<project ref>
-// (Bundles this folder, index.ts + copy.ts, and ../_shared/expo.ts.)
+// (Bundles this folder and ../_shared/expo.ts.)
 // Since 0025 it reads claim_due_pings' avatar_path column: run 0025 BEFORE deploying.
+// Plan pings need 0030: run it BEFORE deploying (without it, status pings still go out).
 // =====================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { isStatusKey, pingLines } from './copy.ts';
+import { gather } from './gather.ts';
+import { buildPlanMessages } from './planPings.ts';
+import type { PlanPing } from './planPings.ts';
 import { eachLimited, makeExpoPost, photoLink, sendPing } from '../_shared/expo.ts';
 import type { ExpoMessage } from '../_shared/expo.ts';
 
@@ -61,6 +70,7 @@ type Claimed = {
 
 type Counts = {
   claimed: number;
+  plansClaimed: number; // plan pings, out of `claimed`
   skipped: number;
   pings: number; // pings with at least one phone to go to
   withPhoto: number; // ...of which carry the sender's photo
@@ -147,6 +157,7 @@ async function sendDuePings(): Promise<Counts> {
 
   const counts: Counts = {
     claimed: 0,
+    plansClaimed: 0,
     skipped: 0,
     pings: 0,
     withPhoto: 0,
@@ -164,39 +175,64 @@ async function sendDuePings(): Promise<Counts> {
   // DeviceNotRegistered from this run mustn't delete it.
   const checkedBefore = new Date().toISOString();
 
+  // Only ask for a photo link when someone will actually get this ping.
+  const faceFor = async (path: string | null, tokens: string[]) => {
+    const image = tokens.length > 0 ? await photoLink(admin, path) : null;
+    if (image) counts.withPhoto++;
+    return image;
+  };
+
   // 2. Claim, in rounds of 50, until a round comes back short. Each claimed row is one
   //    ping: its messages are kept together and never mixed with another suite's.
   const pings: ExpoMessage[][] = [];
-  for (let round = 0; round < MAX_ROUNDS; round++) {
-    const { data, error } = await admin.rpc('claim_due_pings', { max_rows: CLAIM_SIZE });
-    if (error) fail('claim_due_pings', error);
-    const rows = (data ?? []) as Claimed[];
-    counts.claimed += rows.length;
+  const failed = await gather(pings, {
+    status: async (add) => {
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        const { data, error } = await admin.rpc('claim_due_pings', { max_rows: CLAIM_SIZE });
+        if (error) fail('claim_due_pings', error);
+        const rows = (data ?? []) as Claimed[];
+        counts.claimed += rows.length;
 
-    for (const row of rows) {
-      if (row.skip_reason || !isStatusKey(row.status)) {
-        counts.skipped++;
-        continue;
+        for (const row of rows) {
+          if (row.skip_reason || !isStatusKey(row.status)) {
+            counts.skipped++;
+            continue;
+          }
+          const line = pingLines[row.status];
+          const tokens = row.tokens ?? [];
+          const image = await faceFor(row.avatar_path, tokens);
+          add(tokens.map((to): ExpoMessage => ({
+            to,
+            title: line.title(row.name),
+            body: line.body,
+            channelId: 'status',
+            data: { type: 'status', userId: row.user_id },
+            priority: 'high', // Expo: high "may wake sleeping devices"; normal may be delayed
+            ttl: PING_TTL_S,
+            ...(image ? { richContent: { image } } : {}),
+          })));
+        }
+        if (rows.length < CLAIM_SIZE) break;
       }
-      const line = pingLines[row.status];
-      const tokens = row.tokens ?? [];
-      // Only ask for a photo link when someone will actually get this ping.
-      const image = tokens.length > 0 ? await photoLink(admin, row.avatar_path) : null;
-      if (image) counts.withPhoto++;
-      const messages = tokens.map((to): ExpoMessage => ({
-        to,
-        title: line.title(row.name),
-        body: line.body,
-        channelId: 'status',
-        data: { type: 'status', userId: row.user_id },
-        priority: 'high', // Expo: high "may wake sleeping devices"; normal may be delayed
-        ttl: PING_TTL_S,
-        ...(image ? { richContent: { image } } : {}),
-      }));
-      if (messages.length > 0) pings.push(messages);
-    }
-    if (rows.length < CLAIM_SIZE) break;
-  }
+    },
+    plans: async (add) => {
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        const { data, error } = await admin.rpc('claim_due_plan_pings', { max_rows: CLAIM_SIZE });
+        if (error) fail('claim_due_plan_pings', error);
+        const rows = (data ?? []) as PlanPing[];
+        counts.claimed += rows.length;
+        counts.plansClaimed += rows.length;
+
+        for (const row of rows) {
+          const image = await faceFor(row.from_avatar, row.tokens ?? []);
+          add(buildPlanMessages(row, image, new Date()));
+        }
+        if (rows.length < CLAIM_SIZE) break; // any left are picked up next tick
+      }
+    },
+  });
+  // Only our own fixed messages (see `fail`), never data.
+  for (const why of failed) console.error('send-pings, part failed:', why);
   counts.pings = pings.length;
   counts.messages = pings.reduce((n, p) => n + p.length, 0);
 
@@ -226,5 +262,7 @@ async function sendDuePings(): Promise<Counts> {
     counts.deadTokensDeleted = (data as number | null) ?? 0;
   }
 
+  // Nothing could be claimed at all: say so, instead of looking like a quiet run.
+  if (failed.length === 2 && pings.length === 0) throw new Error('nothing could be claimed');
   return counts;
 }

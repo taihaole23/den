@@ -68,8 +68,8 @@ Tick things off as you go (`- [x]`).
 - [ ] Startup CHANNEL_ERROR 1001 (recovers on its own; revisit if it ever doesn't)
 
 ## 🧩 Features for later
-- [ ] Plans / events (dinner night, movie night) — the + menu's "New plan"
-- [ ] Pings for the shopping list and plans: bring back the design's "also ping me about" switches (left out of B4 until these send pings)
+- [x] Plans / events (2026-12-22): ask roommates, pick a time on a shared calendar, tickets on Home, pings
+- [ ] Pings for the shopping list, with its switch in the design's "also ping me about" (Plans is there since 2026-12-22)
 - [x] Real roommate schedules (2026-12-20): calendar import + Settings → Calendar. Phone test pending
 - [ ] ~~Map v2: share in the background + arrive / leave alerts~~ Dropped 2026-12-20: Google Play's
       background-location declaration is too much hassle. The Map stays "only while den. is open".
@@ -87,7 +87,7 @@ Tick things off as you go (`- [x]`).
 - [ ] Google Play data safety form (fill it from `/privacy`). Include **Calendar events**: collected, shared
       with suitemates only (not third parties), optional (only if you connect), deletable (Not shared / delete account).
       Since 2026-12-22 calendars can also come from a pasted link: den.'s server saves and opens it
-      (`/privacy` → Calendar links)
+      (`/privacy` → Calendar links). Plans too: names, times and answers, seen only by who's invited (`/privacy` → Plans)
 - [ ] Add the **Play App Signing** key's SHA-1 as a second Android OAuth client in Google Cloud (Play re-signs
       the app, so Google sign-in from a Play install fails with DEVELOPER_ERROR until this is done)
 - [ ] Add the **Play App Signing** key's SHA-256 to `site/public/.well-known/assetlinks.json` (second entry

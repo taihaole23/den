@@ -339,7 +339,6 @@ Things that work well:
 
 **Not yet:**
 - Map step 6: phones
-- Plans: pings (making, changing and answering them works, and they show in schedules: section 12)
 - Building an installable Android app (EAS Build)
 
 ---
@@ -1617,6 +1616,20 @@ detailed week, on their page and in your own week on Home.
 - **Where:** `src/lib/plans/slots.ts` (whose time is taken), then `src/lib/calendar/schedule.ts`, which treats a plan like
   any other event.
 - **Test it:** `node scripts/test-calendar-schedule.mts`.
+
+### Plans (part 5: pings)
+"Dinner tonight?" / "Eric's asking. 7:00 pm. You in?" lands on your phone, even if whoever asked has closed den.
+- **The database writes the notes.** When someone is asked, a plan moves, a guest answers, or the host cancels, a trigger
+  (code the database runs by itself) adds a row to `plan_pings`: "tell this person". The app never sends a ping.
+- **A short wait merges changes of mind.** Moves and answers wait 10 seconds, so in → out → in is one ping. Asking and
+  cancelling go at once. If you cancel before the ask went out, nobody hears a thing.
+- **`send-pings` empties the pile** every 5 seconds, the same helper that sends status pings. Taking a row deletes it, so
+  nothing is sent twice. Old news is skipped: you were taken off the plan, it's over, or you already answered.
+- **Asleep or in quiet hours?** It still arrives, silently. Muting someone, or Settings → Notifications → **Plans**, stops it.
+- **Tapping one opens the plan.** If den. hasn't heard of it yet, it asks the database first. Gone: "That plan's gone."
+- **Where:** `supabase/migrations/0030_plan_pings.sql` (the pile), `supabase/functions/send-pings/planPings.ts` (the words),
+  `src/components/PingTapOpener.tsx` (the tap).
+- **Test it:** `node supabase/tests/plan_pings_check.mjs`. In a development build, Settings → developer → "…about a plan".
 
 ## 13. The Map tab
 

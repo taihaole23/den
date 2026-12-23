@@ -4,8 +4,10 @@
 //   - Phone off: if this phone isn't allowing den.'s notifications, a card says so with
 //     "Open phone settings" (or "Turn on", if Android can still ask), and everything below is
 //     dimmed and can't be tapped until it's on (nothing would reach this phone anyway).
-//   - status pings: the master switch. Off dims every group below it.
+//   - status pings: the master switch. Off dims the statuses. Roommates and quiet count for plans
+//     too, so they only dim when Plans is off as well.
 //   - ping me when someone is…: one switch per status, with its dot colour.
+//   - also ping me about: Plans. Not under the master switch, which is only about statuses.
 //   - roommates: one switch each. Off = muted: their avatar fades and it says "Muted". They're
 //     never told, and the database makes sure they can't find out (0021).
 //   - quiet: Sleep time (no pings while MY status is Sleeping) and Quiet hours → its own page.
@@ -16,8 +18,8 @@
 // The settings belong to the account, not the phone: change them on the web and the phone
 // follows. So they work on web too; only the "phone off" card is phone-only.
 //
-// The shopping-list and plans switches from the design are left out until those features
-// send pings (docs/TECH-NOTES.md). So is "Everything else": den. only has these six statuses.
+// The design's shopping-list switch is left out until the list sends pings (docs/TECH-NOTES.md).
+// So is "Everything else": den. only has these six statuses.
 
 import { useEffect } from 'react';
 import type { ReactNode } from 'react';
@@ -25,7 +27,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Redirect, useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
-import { BellOff, Clock, Moon } from 'lucide-react-native';
+import { BellOff, CalendarDays, Clock, Moon } from 'lucide-react-native';
 
 import { AutoHeight } from '../components/AutoHeight';
 import { Avatar } from '../components/Avatar';
@@ -102,7 +104,7 @@ function NotificationsPage({ userId }: { userId: string }) {
           </Dim>
         </Animated.View>
 
-        <Dim when={!ready || !prefs.pingsOn} style={styles.stack}>
+        <Dim when={!ready || !prefs.pingsOn}>
           <Animated.View entering={enterAt(120)}>
             <SectionLabel>{copy.statusesLabel}</SectionLabel>
             <Group>
@@ -122,8 +124,28 @@ function NotificationsPage({ userId }: { userId: string }) {
               ))}
             </Group>
           </Animated.View>
+        </Dim>
 
-          <Animated.View entering={enterAt(180)}>
+        <Animated.View entering={enterAt(180)}>
+          <SectionLabel>{copy.alsoLabel}</SectionLabel>
+          <Dim when={!ready}>
+            <Group>
+              <Row
+                title={copy.plansTitle}
+                subtitle={copy.plansSubtitle}
+                leading={
+                  <IconBadge bg={statusColors.hang.tagBg}>
+                    <CalendarDays size={20} color={statusColors.hang.tagText} strokeWidth={2.2} />
+                  </IconBadge>
+                }
+                right={<Toggle value={prefs.pingPlans} onChange={(on) => change({ pingPlans: on })} label={copy.plansTitle} />}
+              />
+            </Group>
+          </Dim>
+        </Animated.View>
+
+        <Dim when={!ready || (!prefs.pingsOn && !prefs.pingPlans)} style={styles.stack}>
+          <Animated.View entering={enterAt(240)}>
             <SectionLabel note={copy.roommatesNote}>{copy.roommatesLabel}</SectionLabel>
             <Group>
               {roommates.length === 0 ? (
@@ -141,7 +163,7 @@ function NotificationsPage({ userId }: { userId: string }) {
             </Group>
           </Animated.View>
 
-          <Animated.View entering={enterAt(240)}>
+          <Animated.View entering={enterAt(300)}>
             <SectionLabel>{copy.quietLabel}</SectionLabel>
             <Group>
               <Row
@@ -170,7 +192,7 @@ function NotificationsPage({ userId }: { userId: string }) {
         </Dim>
       </Dim>
 
-      <Animated.View entering={enterAt(300)}>
+      <Animated.View entering={enterAt(360)}>
         <Text style={styles.footer}>{copy.footer}</Text>
       </Animated.View>
     </SubPage>

@@ -43,7 +43,7 @@ type PlansState = {
   now: Date; // the minute the list above is true for
   // Has the database answered yet? Until it has, a plan that isn't here may just not have loaded.
   checked: 'no' | 'ok' | 'failed';
-  refreshPlans: () => Promise<void>;
+  refreshPlans: () => Promise<boolean>; // true = the database answered, so what's showing is current
   // Each gives back what went wrong, or null if it worked.
   answer: (id: string, answer: 'in' | 'no') => Promise<PlanProblem | null>;
   create: (draft: PlanDraft) => Promise<PlanProblem | null>;
@@ -106,9 +106,9 @@ export function PlansProvider({ children }: { children: ReactNode }) {
 
   // Several fetches can be going at once (two live updates in a row). Older answers never replace
   // newer ones, and an answer from before my own change is thrown away and asked for again.
-  const refreshPlans = useCallback(async (): Promise<void> => {
+  const refreshPlans = useCallback(async (): Promise<boolean> => {
     const { userId: u, suiteId: s } = whoRef.current;
-    if (!u || !s) return;
+    if (!u || !s) return false;
     for (;;) {
       asked.current += 1;
       const n = asked.current;
@@ -116,8 +116,8 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       const result = await fetchPlans();
 
       const who = whoRef.current;
-      if (who.userId !== u || who.suiteId !== s) return; // someone else, or another suite, by now
-      if (n < shown.current) return; // a newer answer is already on screen
+      if (who.userId !== u || who.suiteId !== s) return false; // someone else, or another suite, by now
+      if (n < shown.current) return true; // a newer answer is already on screen
       if (edits.current !== editsBefore) continue;
 
       if (result.ok) {
@@ -128,7 +128,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
         // Failed? Whatever's on screen stays. The next reconnect asks again.
         setChecked((prev) => (prev?.userId === u && prev.suiteId === s && prev.ok ? prev : { userId: u, suiteId: s, ok: false }));
       }
-      return;
+      return result.ok;
     }
   }, []);
 

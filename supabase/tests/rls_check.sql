@@ -78,6 +78,10 @@
 -- and only the host changes or cancels; a new time clears the answers, and answering an old time is refused;
 -- leaving, being the last to leave and deleting an account all still work and take the plans along. Run 0029
 -- BEFORE this script (it needs the new tables, or it stops with an error).
+-- Tests 627–676 are plan pings (0030_plan_pings.sql): nobody can read or fake a waiting ping, only the sender
+-- can take them, each one once; asking, moving, answering and cancelling make the right ping for the right
+-- person; changing your mind makes one ping, not two; mute and the Plans switch hold back the phone, and
+-- sleeping makes it silent. Run 0030 BEFORE this script (it needs the new table, or it stops with an error).
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -158,6 +162,9 @@ begin
     ---------------------------------------------------------------
     -- SETUP (as postgres, the admin, who ignores RLS)
     ---------------------------------------------------------------
+    -- Real plan pings waiting right now would make the "nothing due" tests lie. (Rolled back too.)
+    delete from public.plan_pings;
+
     insert into auth.users (id, email, aud, role) values
       (alice, 'alice@den.test', 'authenticated', 'authenticated'),
       (bob,   'bob@den.test',   'authenticated', 'authenticated'),
@@ -1003,7 +1010,60 @@ begin
         (623, 'casey', 'asks Finn to breakfast', 'ok', $q$select public.create_plan('Breakfast', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{finn}])$q$),
         (624, 'finn',  'leaves again', 'ok', $q$delete from public.suite_members where user_id = {finn}$q$),
         (625, 'casey', 'the last person leaves, with a plan still on', 'ok', $q$delete from public.suite_members where user_id = {casey}$q$),
-        (626, 'admin', '...the suite, its plans and its stamp are all gone', 'count:0', $q$select count(*) from (select id from public.suites where id = {suite_d} union all select id from public.plans where suite_id = {suite_d} union all select suite_id from public.plan_changes where suite_id = {suite_d}) x$q$)
+        (626, 'admin', '...the suite, its plans and its stamp are all gone', 'count:0', $q$select count(*) from (select id from public.suites where id = {suite_d} union all select id from public.plans where suite_id = {suite_d} union all select suite_id from public.plan_changes where suite_id = {suite_d}) x$q$),
+
+        -- AI. Plan pings (0030_plan_pings.sql). Finn hosts, Casey is the guest. now() stands still in
+        --     here, so "10 seconds later" is done by hand. {plan} = the plan noted last.
+        (627, 'admin', 'Finn and Casey share a new suite, code TESTPP (setup)', 'ok', $q$with s as (insert into public.suites (name, code, created_by) values ('Suite P (test)', 'TESTPP', {finn}) returning id) insert into public.suite_members (suite_id, user_id, role) select id, {finn}, 'owner' from s union all select id, {casey}, 'member' from s$q$),
+        (628, 'admin', '...each with a phone (setup)', 'ok', $q$insert into public.push_tokens (user_id, token) values ({finn}, 'ExponentPushToken[test-finn-p]'), ({casey}, 'ExponentPushToken[test-casey-p]')$q$),
+        (629, 'finn', 'asks Casey to dinner', 'ok', $q$select public.create_plan('Dinner', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{casey}])$q$),
+        (630, 'admin', 'note that plan''s id for the next tests (setup)', 'count:1', $q$select count(*) from public.plans p where p.host_id = {finn} and p.title = 'Dinner' and set_config('den_test.plan', p.id::text, true) is not null$q$),
+        (631, 'admin', '...one ping waits: Casey''s been asked', 'count:1', $q$select count(*) from public.plan_pings where plan_id = {plan} and kind = 'asked' and to_user = {casey} and from_user = {finn} and send_after <= now()$q$),
+        (632, 'casey', 'reads the waiting pings', 'refused', $q$select count(*) from public.plan_pings$q$),
+        (633, 'finn', '...even the host can''t', 'refused', $q$select count(*) from public.plan_pings$q$),
+        (634, 'anon', '...nor someone signed out', 'refused', $q$select count(*) from public.plan_pings$q$),
+        (635, 'sender', '...nor the sender, straight from the table', 'refused', $q$select count(*) from public.plan_pings$q$),
+        (636, 'casey', 'writes a fake ping', 'refused', $q$insert into public.plan_pings (kind, plan_id, to_user, from_user, title, starts_at, time_zone, send_after) values ('asked', {plan}, {finn}, {casey}, 'Fake', now(), 'UTC', now())$q$),
+        (637, 'casey', 'takes the due pings (and the phones in them) herself', 'refused', $q$select count(*) from public.claim_due_plan_pings(50)$q$),
+        (638, 'anon', '...or someone signed out does', 'refused', $q$select count(*) from public.claim_due_plan_pings(50)$q$),
+        (639, 'sender', 'takes it: the right plan, Casey''s phone only, loud', 'count:1', $q$select count(*) from public.claim_due_plan_pings(200) c where c.plan_id = {plan} and c.kind = 'asked' and c.from_name = 'Finn' and c.title = 'Dinner' and c.time_zone = 'America/Toronto' and c.tokens = array['ExponentPushToken[test-casey-p]'] and not c.quiet$q$),
+        (640, 'sender', '...and only once', 'count:0', $q$select count(*) from public.claim_due_plan_pings(200) c where c.plan_id = {plan}$q$),
+        (641, 'finn', 'renames it', 'ok', $q$select public.update_plan({plan}, 'Late dinner', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{casey}])$q$),
+        (642, 'admin', '...a new name is no ping', 'count:0', $q$select count(*) from public.plan_pings where plan_id = {plan}$q$),
+        (643, 'finn', 'moves it', 'ok', $q$select public.update_plan({plan}, 'Late dinner', now() + interval '6 hours', now() + interval '8 hours', 'America/Toronto', array[{casey}])$q$),
+        (644, 'admin', '..."moved" waits 10 seconds', 'count:1', $q$select count(*) from public.plan_pings where plan_id = {plan} and kind = 'moved' and to_user = {casey} and send_after = now() + interval '10 seconds'$q$),
+        (645, 'sender', '...so it can''t go yet', 'count:0', $q$select count(*) from public.claim_due_plan_pings(200) c where c.plan_id = {plan}$q$),
+        (646, 'casey', 'says "I''m in"', 'ok', $q$select public.answer_plan({plan}, 'in', now() + interval '6 hours', now() + interval '8 hours')$q$),
+        (647, 'casey', '...no wait, "can''t make it"', 'ok', $q$select public.answer_plan({plan}, 'no', now() + interval '6 hours', now() + interval '8 hours')$q$),
+        (648, 'admin', '10 seconds later (setup)', 'ok', $q$update public.plan_pings set send_after = now() - interval '1 second' where plan_id = {plan}$q$),
+        (649, 'sender', 'one ping, to Finn, with her last answer (she''s answered, so no "still in?")', 'count:1', $q$select count(*) from (select c.*, count(*) over () as n from public.claim_due_plan_pings(200) c where c.plan_id = {plan}) x where x.n = 1 and x.kind = 'answered' and x.answer = 'no' and x.tokens = array['ExponentPushToken[test-finn-p]']$q$),
+        (650, 'casey', 'switches Plans off', 'ok', $q$insert into public.notification_prefs (user_id, ping_plans) values ({casey}, false)$q$),
+        (651, 'finn', 'moves it again', 'ok', $q$select public.update_plan({plan}, 'Late dinner', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{casey}])$q$),
+        (652, 'admin', '10 seconds later (setup)', 'ok', $q$update public.plan_pings set send_after = now() - interval '1 second' where plan_id = {plan}$q$),
+        (653, 'sender', '...Casey''s phone isn''t handed over', 'count:1', $q$select count(*) from public.claim_due_plan_pings(200) c where c.plan_id = {plan} and c.kind = 'moved' and c.tokens = '{}'$q$),
+        (654, 'casey', 'switches Plans on, but status pings off', 'ok', $q$update public.notification_prefs set ping_plans = true, pings_on = false where user_id = {casey}$q$),
+        (655, 'casey', '...and goes to sleep', 'ok', $q$insert into public.statuses (user_id, status) values ({casey}, 'sleeping')$q$),
+        (656, 'finn', 'moves it once more', 'ok', $q$select public.update_plan({plan}, 'Late dinner', now() + interval '6 hours', now() + interval '8 hours', 'America/Toronto', array[{casey}])$q$),
+        (657, 'admin', '10 seconds later (setup)', 'ok', $q$update public.plan_pings set send_after = now() - interval '1 second' where plan_id = {plan}$q$),
+        (658, 'sender', '...it''s delivered, silently', 'count:1', $q$select count(*) from public.claim_due_plan_pings(200) c where c.plan_id = {plan} and c.kind = 'moved' and c.quiet and c.tokens = array['ExponentPushToken[test-casey-p]']$q$),
+        (659, 'casey', 'mutes Finn', 'ok', $q$insert into public.ping_mutes (user_id, muted_id) values ({casey}, {finn})$q$),
+        (660, 'finn', 'cancels', 'ok', $q$select public.cancel_plan({plan})$q$),
+        (661, 'sender', '..."cancelled" still knows the plan''s name, and the mute holds', 'count:1', $q$select count(*) from public.claim_due_plan_pings(200) c where c.plan_id = {plan} and c.kind = 'cancelled' and c.title = 'Late dinner' and c.tokens = '{}'$q$),
+        (662, 'finn', 'asks Casey to brunch', 'ok', $q$select public.create_plan('Brunch', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{casey}])$q$),
+        (663, 'admin', 'note that plan''s id (setup)', 'count:1', $q$select count(*) from public.plans p where p.host_id = {finn} and p.title = 'Brunch' and set_config('den_test.plan', p.id::text, true) is not null$q$),
+        (664, 'finn', 'cancels before that ping went', 'ok', $q$select public.cancel_plan({plan})$q$),
+        (665, 'admin', '...so nobody hears a thing', 'count:0', $q$select count(*) from public.plan_pings where plan_id = {plan}$q$),
+        (666, 'finn', 'asks Casey to lunch', 'ok', $q$select public.create_plan('Lunch', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{casey}])$q$),
+        (667, 'admin', 'note that plan''s id, and how often the sender''s been called (setup)', 'ok', $q$with quiet as (update public.ping_queue set send_after = null where send_after is not null) select set_config('den_test.plan', p.id::text, true), set_config('den_test.calls', (select count(*) from net.http_request_queue where url like '%/functions/v1/send-pings')::text, true) from public.plans p where p.host_id = {finn} and p.title = 'Lunch'$q$),
+        (668, 'admin', 'the kick runs with only a plan ping due (setup)', 'ok', $q$select private.kick_send_pings()$q$),
+        (669, 'admin', '...and calls the sender', 'count:1', $q$select count(*) from (select count(*) from net.http_request_queue where url like '%/functions/v1/send-pings') as c(n) where c.n = current_setting('den_test.calls')::int + 1$q$),
+        (670, 'admin', 'lunch has started already (setup)', 'ok', $q$update public.plans set starts_at = now() - interval '10 minutes', ends_at = now() + interval '1 hour' where id = {plan}$q$),
+        (671, 'sender', '...Casey still hears she''s invited', 'count:1', $q$select count(*) from public.claim_due_plan_pings(200) c where c.plan_id = {plan} and c.kind = 'asked'$q$),
+        (672, 'finn', 'asks Casey to a snack', 'ok', $q$select public.create_plan('Snack', now() + interval '5 hours', now() + interval '7 hours', 'America/Toronto', array[{casey}])$q$),
+        (673, 'admin', 'note that plan''s id (setup)', 'count:1', $q$select count(*) from public.plans p where p.host_id = {finn} and p.title = 'Snack' and set_config('den_test.plan', p.id::text, true) is not null$q$),
+        (674, 'admin', 'Casey leaves the suite (setup)', 'ok', $q$delete from public.suite_members where user_id = {casey}$q$),
+        (675, 'admin', '...her ping is forgotten', 'count:0', $q$select count(*) from public.plan_pings where plan_id = {plan}$q$),
+        (676, 'admin', 'a nightly job deletes plans that ended over a week ago', 'count:1', $q$select count(*) from cron.job where jobname = 'plans-cleanup' and schedule = '20 4 * * *' and active and command like '%plans%7 days%'$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
@@ -1114,7 +1174,7 @@ begin
 
   -- Proof nothing was left behind.
   select (select count(*) from auth.users where id in (alice, bob, carol, casey, dana, erin, finn, gus))
-       + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTEE','TESTFF','TESTFK') or id in (suite_a, suite_b, suite_d))
+       + (select count(*) from public.suites where code in ('TESTAA','TESTBB','TESTCC','TESTDD','TESTEE','TESTFF','TESTFK','TESTPP') or id in (suite_a, suite_b, suite_d))
        + (select count(*) from public.shopping_items where name like 'test:%' or id in (alice_item, bob_item, bob_hidden_item))
        + (select count(*) from public.locations where user_id in (alice, bob, carol, casey, dana))
        + (select count(*) from public.push_tokens where token like 'ExponentPushToken[test-%')
@@ -1128,6 +1188,8 @@ begin
        + (select count(*) from public.plans where host_id in (alice, bob, carol, casey, dana, erin, finn, gus) or suite_id in (suite_a, suite_b, suite_d))
        + (select count(*) from public.plan_people where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from public.plan_changes where suite_id in (suite_a, suite_b, suite_d))
+       + (select count(*) from public.plan_pings where to_user in (alice, bob, carol, casey, dana, erin, finn, gus)
+                                                   or from_user in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from storage.objects where bucket_id = 'avatars'
              and (storage.foldername(name))[1] in (alice::text, bob::text, carol::text, casey::text, dana::text))
     into leftovers;

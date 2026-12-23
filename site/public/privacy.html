@@ -33,7 +33,7 @@
 </div></header>
 
 <!-- Written from the code (supabase/migrations, supabase/functions, HOW-IT-WORKS.md) on 2026-12-20,
-     calendar links added 2026-12-22.
+     calendar links and plans added 2026-12-22.
      If a feature changes what's stored or who handles it, change this page in the same step. -->
 <main class="wrap"><article class="doc">
   <h1>privacy.</h1>
@@ -45,6 +45,7 @@
       <li>den. keeps what it needs to show your suite who's home, and nothing else.</li>
       <li>Only the people in your suite see your status, name and photo.</li>
       <li>Your location is shared only while you switch it on, and only your latest spot is kept.</li>
+      <li>Only the people invited to a plan can see it.</li>
       <li>Your calendar is shared only for the calendars you pick, and den. never changes it.</li>
       <li>No ads. Nothing is sold. This website has no trackers or cookies.</li>
       <li>You can delete your account any time, from the app or by email.</li>
@@ -93,8 +94,14 @@
         <span class="aside">Remove the calendar, or delete your account, and the link is deleted. If you made a calendar public to get its link, turn that off in your calendar app too.</span></dd>
     </div>
     <div>
+      <dt>Plans</dt>
+      <dd>For each plan: its name, when it is and in which time zone, who made it, who's invited, and what each of them answered. Only the people invited can see it. Everyone else in the suite just sees "Busy" for whoever is in.
+        <!-- True because of the nightly job in 0030_plan_pings.sql: ended over 7 days ago = deleted. -->
+        <span class="aside">Plans are deleted about a week after they end, or straight away if whoever made them cancels, leaves the suite or deletes their account.</span></dd>
+    </div>
+    <div>
       <dt>Notifications</dt>
-      <dd>A token that lets den. send pings to your phone, and your notification settings (which statuses ping you, quiet hours, your time zone for quiet hours, who you've muted).</dd>
+      <dd>A token that lets den. send pings to your phone, and your notification settings (what pings you, quiet hours, your time zone for quiet hours, who you've muted).</dd>
     </div>
     <div>
       <dt>Safety records</dt>
@@ -104,7 +111,7 @@
   <p class="aside">On your own device, den. also remembers small things like whether vibration is on and that you're signed in. Those stay on the device.</p>
 
   <h2 id="who">who sees it.</h2>
-  <p>Your suite, and only your suite. Your roommates see your name, colour, photo, status, the calendar events you share (not hidden ones), and, while you share it, your spot on the map. Nobody outside the suite can look you up, and den. has no public profiles.</p>
+  <p>Your suite, and only your suite. Your roommates see your name, colour, photo, status, the calendar events you share (not hidden ones), the plans you're both in, and, while you share it, your spot on the map. Nobody outside the suite can look you up, and den. has no public profiles.</p>
   <p>When you open an invite link, you see the suite's name and who's in it before you join. Every account can only do that a few times an hour.</p>
 
   <h2 id="services">services that handle it.</h2>
@@ -131,7 +138,7 @@
     </div>
     <div>
       <dt>Expo and Firebase</dt>
-      <dd>Deliver notifications to Android phones. They see the notification's text, like "Maya's home."</dd>
+      <dd>Deliver notifications to Android phones. They see the notification's text, like "Maya's home." or "Dinner tonight?"</dd>
     </div>
     <div>
       <dt>OpenFreeMap</dt>
@@ -152,7 +159,7 @@
   </ul>
 
   <h2 id="keep">how long it's kept.</h2>
-  <p>As long as you have an account. When you delete it, your profile, photo, status, location, calendar, notification settings and suite membership are deleted straight away. Things you added to the shared list stay for your roommates, shown as added by "Someone". If you were the last one in your suite, the suite and its list go too.</p>
+  <p>As long as you have an account. When you delete it, your profile, photo, status, location, calendar, the plans you made, your answers to others, notification settings and suite membership are deleted straight away. Things you added to the shared list stay for your roommates, shown as added by "Someone". If you were the last one in your suite, the suite and its list go too.</p>
   <!-- Upper bound: Supabase Pro keeps 7 days of daily backups (the free plan keeps none we can restore).
        If the plan or its backup length changes, change this line and the same one on /delete-account. -->
   <p>Backups can keep a copy for up to 7 days before it's gone everywhere.</p>

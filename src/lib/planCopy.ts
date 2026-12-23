@@ -13,7 +13,7 @@ export const planCopy = {
   cancel: 'Cancel plan',
   cancelConfirm: 'Tap again',
   cancelling: 'Cancelling…',
-  cancelled: 'Plan cancelled.',
+  cancelled: 'Plan cancelled. Everyone gets told',
   gone: "That plan's gone.",
   change: 'Change it',
 };

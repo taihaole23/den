@@ -800,7 +800,7 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
   - **Tests:** 11 new checks in `test-calendar-merge.mts`, plus a browser run with a pretend server at phone and desktop
     width: every error, one dead link of two, server down, reset, removing mid-import, keyboard only, reduced motion.
 
-### Plans (in progress, started 2026-12-22)
+### Plans (built 2026-12-22)
 Pick roommates, find a time on a shared calendar, ask them, see who's in.
 - **Task 1 written: the database** (`supabase/migrations/0029_plans.sql`; run on the real database 2026-12-22, all checks PASS). No new libraries.
   - **Invite-only reading.** The rules on `plans` and `plan_people` would each need to read the other table and loop
@@ -862,6 +862,27 @@ Pick roommates, find a time on a shared calendar, ask them, see who's in.
   - **Gotcha: black on black.** A picked plan gets a white ring inside, and the "now" line has a thin white edge.
   - **Tests:** `scripts/test-calendar-schedule.mts` (17 new checks), plus a browser run at 393 and 1280 wide: the same
     evening seen invited and not invited, changing live on an open page, and people with no calendar.
+- **Task 5 built 2026-12-22: pings** (`0030_plan_pings.sql`, `send-pings/planPings.ts` + `gather.ts`, `PingTapOpener`, a
+  "Plans" switch). No new libraries, no new app build. Needs 0030 run, then `send-pings` deployed, then the app pushed.
+  - **An outbox, filled by triggers ★.** The ping is saved in the same transaction as the change itself, so both happen or
+    neither does. If the app called a function instead, closing den. at the wrong moment would lose the ping.
+  - **Take, then read ★.** `claim_due_plan_pings` first deletes the due rows, then reads the plans in a second statement.
+    In Postgres each statement sees the data as it was when that statement started, so one combined statement could ask
+    someone for a time the host had just changed.
+  - **Waiting on the sender.** If a row is being sent while the host moves or cancels, the trigger waits (`for update`), then
+    knows that person was told the old thing and queues "moved" or "cancelled".
+  - **At most once.** A claimed ping that Expo can't take is lost, not retried (same choice as status pings).
+  - **Two kinds, one run.** `gather.ts` collects each kind on its own, so one failing never stops the other.
+  - **Mute and quiet hours count for plans too,** so those settings only grey out when status pings *and* Plans are off.
+  - **Gotcha: time zones.** Days and times are worked out in the plan's zone. Postgres accepts a few zone names JavaScript
+    doesn't; such a ping is skipped, so it can't break everyone else's.
+  - **Gotcha: a missing channel is loud.** If the phone doesn't have a ping's Android channel, expo-notifications uses a
+    fallback with sound and a pop-up. So silent plan pings use `pokes-quiet`, which every version of den. already has.
+  - **Started isn't over.** You can still be asked to, or told about, a plan that's under way (found in review: a tap one
+    minute late said "Asked" and sent nothing).
+  - **Known limit:** plan names pass through Expo and Google in the ping's text (`/privacy` says so).
+  - **Tests:** `plan_pings_check.mjs` (22), `rls_check.sql` 627–676, and on a practice Postgres: every queue rule, the undo,
+    and host and sender acting at the same moment. Taps and the switch in a browser at 393 and 1280 wide.
 
 ### Dev tools
 1. **Pretend I'm offline** (`src/lib/devNetwork.ts`): Supabase gets its own `fetch`. When switched on, every
@@ -891,12 +912,13 @@ Pick roommates, find a time on a shared calendar, ask them, see who's in.
 | `locations` | person | `lat`, `lng` (both or neither), `updated_at` (latest only) |
 | `push_tokens` | phone | `token` (primary key, Expo format), `user_id`, `created_at`, `updated_at` (0017; no grants, only 3 functions) |
 | `ping_queue` | person | `status` + `ends_at` (waiting to be announced), `send_after` (null = nothing waiting), `sent_status` + `sent_ends_at` (last actually pinged), `last_sent_at` (when, for the cooldown, 0024), `updated_at` (0018; app: no grants; `service_role`: none since 0023, it only gets in through 0019's `claim_due_pings`) |
-| `notification_prefs` | person who changed a setting | `pings_on`, `ping_home` … `ping_hang`, `sleep_time`, `quiet_on`, `quiet_from` / `quiet_until` (`time`, from ≠ until), `quiet_nights` (`smallint[]`, 0 = Sunday), `time_zone` (IANA name Postgres knows) (0021; only my own row: read, insert, update; no row = defaults) |
+| `notification_prefs` | person who changed a setting | `pings_on`, `ping_home` … `ping_hang`, `ping_plans` (0030, not under `pings_on`), `sleep_time`, `quiet_on`, `quiet_from` / `quiet_until` (`time`, from ≠ until), `quiet_nights` (`smallint[]`, 0 = Sunday), `time_zone` (IANA name Postgres knows) (0021; only my own row: read, insert, update; no row = defaults) |
 | `calendar_sources` | (person, phone calendar) | `calendar_key` (the phone's id, ≤ 200), `name` (≤ 80), `color` (`#RRGGBB`), `mode` (`off`/`titles`/`busy`/`team`) (0027; owner-only, even for reading) |
 | `calendar_events` | shared calendar event | `user_id`, `calendar_key`, `source_key` (phone's event id; unique per person), `starts_at` < `ends_at`, `title` (≤ 80, null = "Busy" only), `kind` (`busy`/`free`/`team`), `title_override`, `kind_override`, `removed` (tombstone) (0027; suitemates read non-removed rows; 500 per person) |
 | `calendar_links` | pasted calendar link | `user_id` + `calendar_key` (starts `link:`; also the foreign key to `calendar_sources`, cascade), `url` (1–2000), `created_at` (0028; no grants for anyone, only 2 server functions; 10 per person, no repeats) |
 | `plans` | plan | `suite_id`, `host_id` (both cascade), `title` (1–40, trimmed), `starts_at` / `ends_at` (30 min to 6 h apart), `time_zone` (the host's), `created_at` (0029; only invited people read it; no direct writes) |
 | `plan_people` | (plan, person) | `answer` (`in` / `no` / null = hasn't answered); the host has a row too, always `in` (0029; same rules) |
+| `plan_pings` | waiting plan ping | `kind` (`asked` / `moved` / `answered` / `cancelled`), `plan_id` (no link: "cancelled" outlives the plan), `to_user`, `from_user` (cascade), `title`, `starts_at`, `time_zone`, `send_after`; key = all four of plan, kind, to, from (0030; no grants for anyone, only `claim_due_plan_pings`) |
 | `plan_changes` | suite | `changed_at`: "some plan here changed" (0029; the suite reads it, only triggers write it) |
 | `ping_mutes` | (muter, muted) pair | `user_id` (who muted), `muted_id`, `created_at` (0021; only the muter can read / add / delete; only suitemates; cleared when either leaves) |
 | `private.join_attempts` | wrong code guess | `user_id`, `attempted_at` (unreachable from the app) |
@@ -936,6 +958,7 @@ Each one is pasted into the SQL Editor and run once. Already-run files are never
 | 0027 | Calendar import: `calendar_sources` (owner-only) + `calendar_events` (suitemates read non-removed rows), trigger `calendar_events_limit_size` (500 per person). |
 | 0028 | Calendar by link: `calendar_links` (no grants, no policies) + `add_calendar_link` / `calendar_links_to_read`, `service_role` only. |
 | 0029 | Plans: `plans` + `plan_people` (invited people read, nobody writes), `plan_changes` (live stamp), `create_plan` / `update_plan` / `answer_plan` / `cancel_plan` / `suite_plan_busy`, trigger `suite_members_drop_plans`. |
+| 0030 | Plan pings: `plan_pings` + 5 triggers that fill it, `claim_due_plan_pings` (`service_role` only), `notification_prefs.ping_plans`, `kick_send_pings` looks at both queues, nightly cron job `plans-cleanup`. |
 
 ### The RLS + GRANT approach ★
 The app talks **straight to the database**, so the database itself is the bouncer. There are two locks,
@@ -967,7 +990,7 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `private.my_avatar_file_count()` | How many files are in *my* `avatars` folder (0016). Used by the "fewer than 3" upload rule. `security definer`, only ever counts the asker's folder. |
 | `public.claim_due_pings(max_rows)` | `service_role` only (0019). Locks due `ping_queue` rows (`for update skip locked`), marks them handled, skips `no_suite` / `ran_out` / `stale`, returns name + status + recipients' tokens. Since 0024 also stamps `last_sent_at` on sent (not skipped) pings. |
 | `public.forget_dead_push_tokens(dead, checked_before)` | `service_role` only (0019). Deletes tokens Expo called `DeviceNotRegistered`, or (since B7) refused as another Expo project's, unless re-saved after `checked_before`. |
-| `private.kick_send_pings()` | Run by Cron every 5 s (0020; 5 s since 0022). Nothing due → nothing. Else `net.http_post` to `send-pings` with the `x-den-secret` header. |
+| `private.kick_send_pings()` | Run by Cron every 5 s (0020; 5 s since 0022). Nothing due in `ping_queue` or `plan_pings` (0030) → nothing. Else `net.http_post` to `send-pings` with the `x-den-secret` header. |
 | `private.in_quiet_hours(at, zone, from, until, nights)` | (0021) Is `at` inside these quiet hours, read in that time zone? Handles hours that wrap past midnight ("the night it starts") and the week wrapping (Sun 3 am = Saturday night). Unknown zone / no nights → never quiet. Used by `claim_due_pings`. |
 | `private.is_time_zone(zone)` | (0021) Does Postgres know this zone name? The `time_zone` column's check rule; `authenticated` may run it because check rules run as the person saving. |
 | `private.reschedule_send_pings()` | (0022) Trigger function on `private.ping_timing`: when `tick_seconds` is set, `cron.alter_job` re-times job `send-pings` to `'<n> seconds'`. |
@@ -979,6 +1002,7 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `public.answer_plan(plan, answer, seen_starts, seen_ends)` | (0029) Invited people only, not the host. Different time than the one you saw → `plan_moved`. |
 | `public.cancel_plan(plan)` | (0029) Host only. Deletes it. |
 | `public.suite_plan_busy()` | (0029) Who's busy when, from plans you're *not* invited to. No names, no plan ids. |
+| `public.claim_due_plan_pings(max_rows)` | `service_role` only (0030). Takes and deletes due `plan_pings`, drops the ones that are old news, and gives back the words' ingredients, `quiet`, and the phones (none if muted or Plans is off). |
 | `private.my_plan_ids()` | (0029) The plans you're in. Used by both read rules. |
 | `private.hold_my_suite()` / `private.check_plan(…)` | (0029) Shared checks for the functions above: you're in a suite (and stay in it until the save is done), the name, zone and people are fine. |
 
@@ -997,6 +1021,8 @@ joining, creating, removing, resetting the code, setting home, renaming the suit
 | `calendar_events_limit_size` → `private.limit_calendar_size` | before each new calendar event | refuses event 501 for that person (0027) |
 | `plans_stamp_change`, `plan_people_stamp_change` → `private.stamp_plan_change` | after any change to a plan or its people | stamps `plan_changes`, once per save (0029) |
 | `suite_members_drop_plans` → `private.drop_plans_on_leave` | after a leave | deletes the plans they host, takes them off the others (0029) |
+| `plan_people_ping_asked`, `plan_people_ping_answered`, `plans_ping_moved`, `plans_ping_cancelled` | someone is added, answers; a plan's time changes; a plan is deleted | add to `plan_pings`, only when the person themself did it in the app (0030) |
+| `plan_people_drop_pings` | after someone is taken off a plan | forgets pings waiting about them (0030) |
 | `ping_timing_reschedule` → `private.reschedule_send_pings` | after `private.ping_timing`'s tick is set | re-times the `send-pings` cron job (0022) |
 
 **Realtime publication** (`supabase_realtime`): `statuses`, `shopping_items` (0004), `suite_removals`
@@ -1864,6 +1890,13 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Why:** den. knows nothing about the rest of their time, and "free" would be a guess. It also keeps the "Connect
   calendar" button on my own Home.
 - **Revisit if:** people without calendars make lots of plans and their pages feel empty.
+
+**Plan pings: silent when you're asleep, not skipped**, decided 2026-12-22
+- **Context:** status pings are dropped while you sleep. A plan needs an answer, so dropping it could mean missing dinner.
+- **Options:** skip it, save it for the morning, or deliver it silently.
+- **Choice:** deliver it silently, like a poke.
+- **Why:** it's there when you wake up, and wakes nobody. Saving it means a second timer, and it could arrive too late.
+- **Revisit if:** people miss asks because they never made a sound.
 
 **Private Realtime channels, listen-only** ★
 - **Context:** finding 7. Strangers could use den-dev's Realtime as a free message relay (proven live).
