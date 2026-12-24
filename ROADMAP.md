@@ -82,7 +82,7 @@ Tick things off as you go (`- [x]`).
 - [ ] CAPTCHA on sign-in (Cloudflare Turnstile, via a web view)
 - [ ] Encrypted session storage on the phone (instead of AsyncStorage)
 - [ ] Remaining "before public release" items in docs/security-review.md (info leaks, bigger email limit, usage alerts)
-- [ ] Separate production Supabase project (`den`), apart from `den-dev`. Same region (us-east-2) or update `/privacy`
+- [ ] Separate production Supabase project (`den`), apart from `den-dev`. Same region (us-east-2) or update `/privacy`. Steps: `docs/production-setup.md`
 - [ ] Backups for the production database: a free weekly copy (decide how first), or Supabase Pro if den. ever
       earns money. Keep `/privacy`'s "up to 7 days" line true for whichever is picked
 - [x] Privacy policy + delete-account pages (2026-12-20): `/privacy`, `/delete-account`; Play developer name still to confirm

@@ -1248,6 +1248,18 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   migrations live in git.
 - **Revisit if:** we need offline-first sync, or Supabase's free-tier limits stop fitting.
 
+**A separate project for real users (`den`)** ★ (guide written 2026-12-23, project not made yet)
+- **Context:** one Supabase project (`den-dev`) held both testing and the live website.
+- **Options:** keep one project; or a second one for real people.
+- **What mattered:** a test mistake must not touch real people's data, and accounts are hard to move later.
+- **Choice:** a second project, set up by hand from `docs/production-setup.md`. `den-dev` accounts don't move.
+- **Checked first:** all 31 migrations were replayed from empty on local Postgres (PGlite, with stand-ins for
+  Supabase's own parts), then `rls_check.sql`: 682 of 682 pass. With "Automatically expose new tables" ON,
+  test 285 fails, because the default grants let `service_role` read `push_tokens`. So it must be OFF.
+  *Interview line:* "The same SQL can be safe or unsafe depending on the project's default privileges."
+- **Also decided (2026-12-23):** Free plan only; everyone signs up again on `den`.
+- **Still open:** how to back up on Free, and whether to add a daily timer so neither project gets paused.
+
 **Deleting your account: an Edge Function** ★ (2026-12-09, your decision)
 - **Context:** the app can't delete a Supabase login with the publishable key, and the secret key must
   never be in the app.
