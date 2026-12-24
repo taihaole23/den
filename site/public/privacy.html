@@ -164,7 +164,7 @@
 
   <h2 id="keep">how long it's kept.</h2>
   <p>As long as you have an account. When you delete it, your profile, photo, status, location, calendar, the plans you made, your answers to others, notification settings and suite membership are deleted straight away. Things you added to the shared list stay for your roommates, shown as added by "Someone". If you were the last one in your suite, the suite and its list go too.</p>
-  <!-- Upper bound: Supabase Pro keeps 7 days of daily backups (the free plan keeps none we can restore).
+  <!-- Upper bound: scripts/backup-den.ps1 (run weekly) deletes its copies after 7 days. Supabase Pro would keep 7 days too.
        If the plan or its backup length changes, change this line and the same one on /delete-account. -->
   <p>Backups can keep a copy for up to 7 days before it's gone everywhere.</p>
   <p><a href="/delete-account">How to delete your account</a></p>

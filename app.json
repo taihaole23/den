@@ -16,6 +16,7 @@
     },
     "android": {
       "package": "ca.ericzhong.den",
+      "allowBackup": false,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
@@ -36,7 +37,7 @@
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
       ],
-      "blockedPermissions": ["android.permission.WRITE_CALENDAR"]
+      "blockedPermissions": ["android.permission.WRITE_CALENDAR", "android.permission.SYSTEM_ALERT_WINDOW"]
     },
     "web": {
       "favicon": "./assets/favicon.png"

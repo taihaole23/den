@@ -50,3 +50,7 @@ scripts/icons/preview.png
 site/public/app/
 site/.wrangler/
 .wrangler/
+
+# EAS signing key details (docs/android-release.md, part 4)
+credentials.json
+*.keystore

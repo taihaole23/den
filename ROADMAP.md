@@ -52,8 +52,7 @@ Tick things off as you go (`- [x]`).
 - [ ] Photos offline: confirm a roommate's photo still shows from the phone's cache with no internet
 - [x] Settings help section, privacy + terms links, Open source page, mute on the roommate page (2026-12-23)
 - [x] Location sharing page: Precise / Approximate / Off, chosen once in Settings (2026-12-23; run `0031` before pushing)
-- [ ] Decide how den. reaches roommates' phones: Google Play (internal testing), a direct APK link,
-      and/or EAS Update for over-the-air fixes (deliberately undecided so far)
+- [x] How den. reaches phones: a direct APK link, plus over-the-air updates (2026-12-23)
 
 ## 🎨 Polish (when you feel like it)
 - [ ] Fewer nested boxes / more confident layouts (the email lesson, applied to the app)
@@ -78,33 +77,46 @@ Tick things off as you go (`- [x]`).
 - [x] Google sign-in (2026-12-19): phone + web, same Gmail links to the existing email account
 - [ ] iOS (needs an Apple Developer account)
 
-## 🔒 Before public release
-- [ ] CAPTCHA on sign-in (Cloudflare Turnstile, via a web view)
-- [ ] Encrypted session storage on the phone (instead of AsyncStorage)
-- [ ] Remaining "before public release" items in docs/security-review.md (info leaks, bigger email limit, usage alerts)
-- [ ] Separate production Supabase project (`den`), apart from `den-dev`. Same region (us-east-2) or update `/privacy`. Steps: `docs/production-setup.md`
-- [ ] Backups for the production database: a free weekly copy (decide how first), or Supabase Pro if den. ever
-      earns money. Keep `/privacy`'s "up to 7 days" line true for whichever is picked
-- [x] Privacy policy + delete-account pages (2026-12-20): `/privacy`, `/delete-account`; Play developer name still to confirm
-- [ ] Run `scripts/make-licenses.mjs` again if libraries changed since 2026-12-23
-- [ ] Google Play data safety form (fill it from `/privacy`). Include **Calendar events**: collected, shared
-      with suitemates only (not third parties), optional (only if you connect), deletable (Not shared / delete account).
-      Since 2026-12-22 calendars can also come from a pasted link: den.'s server saves and opens it
-      (`/privacy` → Calendar links). Plans too: names, times and answers, seen only by who's invited (`/privacy` → Plans)
-- [ ] Add the **Play App Signing** key's SHA-1 as a second Android OAuth client in Google Cloud (Play re-signs
-      the app, so Google sign-in from a Play install fails with DEVELOPER_ERROR until this is done)
-- [ ] Add the **Play App Signing** key's SHA-256 to `site/public/.well-known/assetlinks.json` (second entry
-      in the list) and redeploy, or invite links open the browser instead of a Play-installed den.
-- [x] Background location switched OFF in `app.json` (2026-12-20, in the calendar build): Map v2 dropped
-- [ ] Google sign-in: publish the consent screen (out of Testing mode) so anyone can sign in, not just test users
-- [ ] Google Play's "delete your account" web link (a page that lets people ask for deletion without the app)
+## 🔒 Release (decided 2026-12-23: the finish line is the APK download on den.ericzhong.ca)
+Google Play isn't part of it: no 12 testers, no store listing. Steps: `docs/android-release.md`.
+
+**Done**
+- [x] Production Supabase project `den`, apart from `den-dev` (2026-12-23)
+- [x] Encrypted saved login on the phone, no copies in Google Drive backups, no draw-over-apps permission (2026-12-23)
+- [x] Release build settings: APK, numbers itself, always the production database (2026-12-23)
+- [x] Weekly backup script (`scripts/backup-den.ps1`, 2026-12-23)
+- [x] Privacy policy, terms and delete-account pages
+
+**To do, in order**
+- [ ] Two-step sign-in on Expo, GitHub, Supabase, Cloudflare, Resend and Google
+- [ ] Google sign-in: publish the consent screen (out of Testing)
+- [ ] First backup of `den`
+- [ ] Save the signing key somewhere safe, and check its SHA-256 matches `assetlinks.json`
+- [ ] Release build, then the phone checklist
+- [ ] `den-releases` repository with `den.apk`
+- [ ] Website: connect the Download button, add GitHub to `/privacy`. **= released**
+
+**Soon after**
+- [ ] Register `ca.ericzhong.den` in Play Console as an app outside Play, before Android requires it (2027)
+- [ ] An "update den." card for when a new APK is needed (over-the-air updates can't change phone code)
+- [ ] With the next development build: `react-native-worklets` to 0.13.3 (it must match the installed build)
+- [ ] CAPTCHA on sign-in (Cloudflare Turnstile, via a web view): bots could use up the emails
+- [ ] Changing your email: two-code screen, then turn "Secure email change" on (both addresses confirm)
 - [ ] Decide whether deleting your account should ask for a fresh sign-in code first
-- [ ] Changing your email: turn "Secure email change" back on (both addresses confirm), or ask for a code to the current email first
+- [ ] Remaining items in docs/security-review.md (info leaks, bigger email limit, usage alerts)
 - [ ] SPF / DMARC for the main ericzhong.ca domain (Cloudflare's suggestion)
-- [ ] Consider (optional; B7 #3 recommends doing it): move den. into a free Expo organization and send pings
-      with a low-role robot user's token instead of my personal one, so a leaked token could only send pings
-      (the personal one can also publish over-the-air updates to every phone)
-- [ ] In the release build: code signing for over-the-air updates (B7 #3), so phones refuse unsigned updates
+- [ ] Consider (B7 #3 recommends it): move den. into a free Expo organization and send pings with a low-role
+      robot user's token, so a leaked token could only send pings (mine can also publish updates to every phone)
+- Signed over-the-air updates (B7 #3): not possible for free, Expo only has them on paid plans
+
+**Only if den. ever goes on Google Play**
+- [ ] Closed test: 12 testers for 14 days in a row
+- [ ] Use **our own** signing key in Play App Signing at the first upload, so Play and APK copies can update each
+      other. With a Google-made key instead: add its SHA-1 as a second Android OAuth client, and its SHA-256 to `assetlinks.json`
+- [ ] Play wants an app bundle, not an APK: add a build profile for it
+- [ ] Data safety form (fill it from `/privacy`). Include **Calendar events**: collected, shared with suitemates only
+      (not third parties), optional, deletable. Calendar links and Plans too
+- [ ] Developer name must match `/delete-account`
 
 ## 📚 Learning (so you can explain every layer)
 - [ ] Catch-up walkthrough: folders, components, routing, shared state, one animation

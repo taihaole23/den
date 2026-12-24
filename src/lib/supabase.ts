@@ -1,12 +1,12 @@
-// The one shared connection to our Supabase backend (project "den-dev").
+// The one shared connection to our Supabase backend ("den-dev" while building, "den" for real people).
 // Every screen/state file that needs real data imports `supabase` from here,
 // so there's only ever one client and one signed-in session.
 
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { AppState, Platform } from 'react-native';
 
 import { devFetch } from './devNetwork';
+import { sessionStorage } from './sessionStorage';
 
 // Read from .env.local (never committed). EXPO_PUBLIC_ means "bake into the app",
 // which is fine for these two: the URL and the *publishable* key are meant to be
@@ -24,8 +24,8 @@ if (!url || !key) {
 export const supabase = createClient(url, key, {
   auth: {
     // Where the sign-in session is saved so you stay signed in after closing the app.
-    // On a phone this is the app's private storage; on web it's the browser's localStorage.
-    storage: AsyncStorage,
+    // On a phone it's encrypted (sessionStorage.ts); on web it's the browser's localStorage.
+    storage: sessionStorage,
     autoRefreshToken: true, // quietly swap the short-lived login token for a fresh one
     persistSession: true, // remember the session between app launches
     // Web only: after "Continue with Google" the page comes back from Google with a one-time

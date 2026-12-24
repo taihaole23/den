@@ -62,5 +62,23 @@ check('DEN_WEB_BASE_URL on an EAS build → refuses', threw, true);
 const easJson = readFileSync(new URL('../eas.json', import.meta.url), 'utf8');
 check('eas.json does not mention DEN_WEB_BASE_URL', easJson.includes('DEN_WEB_BASE_URL'), false);
 
+// ─── The release build (the APK people download) ───
+const eas = JSON.parse(easJson);
+const release = eas.build.production;
+check('release build is an APK', release.android?.buildType, 'apk');
+check('release build names the production environment itself', release.environment, 'production');
+check('release build numbers itself', release.autoIncrement, true);
+check('Expo remembers the build number', eas.cli?.appVersionSource, 'remote');
+for (const name of ['development', 'preview']) {
+  check(`${name} build stays off the real database`, eas.build[name].environment, name);
+}
+check("Android doesn't copy den.'s files to Google Drive", appJson.expo.android.allowBackup, false);
+
+check(
+  'den. never asks to draw over other apps',
+  appJson.expo.android.blockedPermissions.includes('android.permission.SYSTEM_ALERT_WINDOW'),
+  true,
+);
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed.');
 process.exit(failed ? 1 : 0);

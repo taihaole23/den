@@ -20,11 +20,11 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 ### App framework
 | Library | Version | What it does | Why this one |
 |---|---|---|---|
-| `expo` | ~58.1.2 | The toolkit around React Native: dev server, builds, device APIs. | Android first, iOS later from the same code. |
+| `expo` | ~58.1.5 | The toolkit around React Native: dev server, builds, device APIs. | Android first, iOS later from the same code. |
 | `react-native` | 0.88.2 | Writes real phone apps in JavaScript/TypeScript. | Comes with Expo. |
 | `react` | 19.3.0 | Components and state (`useState`, Context). | Comes with React Native. |
-| `expo-router` | ~58.0.35 | Screens are files: `src/app/status.tsx` becomes the `/status` screen. Tabs, stacks, `<Redirect>`. | Expo's standard router. |
-| `expo-dev-client` | ~58.0.22 | Turns den. into its own "Expo Go" (a **development build**) that can include native code. | Needed for the phone map (MapLibre). Expo Go can't load new native code. |
+| `expo-router` | ~58.1.2 | Screens are files: `src/app/status.tsx` becomes the `/status` screen. Tabs, stacks, `<Redirect>`. | Expo's standard router. |
+| `expo-dev-client` | ~58.0.23 | Turns den. into its own "Expo Go" (a **development build**) that can include native code. | Needed for the phone map (MapLibre). Expo Go can't load new native code. |
 | `react-native-web` + `react-dom` | ^0.21.4 / 19.3.0 | Runs the same app in a browser. `react-dom`'s `createPortal` also draws our pins inside MapLibre's markers on web (`DenMap.web.tsx`). | Most testing happens in the browser view. |
 | `typescript` | ~6.0.3 | Type checking: catches mistakes before running. | Expo default. Check with `npx tsc --noEmit`. |
 
@@ -55,13 +55,13 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 |---|---|---|---|
 | `@supabase/supabase-js` | ^2.120.0 | Talks to Supabase: database, RPC functions, sign-in, Realtime. One shared client in `src/lib/supabase.ts`. | Supabase decision, section 7. |
 | `@react-native-google-signin/google-signin` | ^17.0.0 | Android's own "choose an account" sheet for Google sign-in; hands back a Google ID token (`src/lib/googleSignIn.ts`). | The free, MIT "Original" API. The paid "Universal" one adds a nonce and web support; we don't need it (section 7). Native code: needs a new build, and doesn't run in Expo Go. Its `app.json` plugin entry has no options, which means "Firebase mode": it reuses our `google-services.json`. iOS will need an `iosUrlScheme` option. |
-| `@react-native-async-storage/async-storage` | 2.2.0 | Simple key → text storage on the device (`localStorage` on web). Holds the sign-in session and den.'s copies of your data. | Supabase's default for Expo. Encrypted storage was deferred (section 7). |
+| `@react-native-async-storage/async-storage` | 2.2.0 | Simple key → text storage on the device (`localStorage` on web). Holds the sign-in session (encrypted on phones) and den.'s copies of your data. | Supabase's default for Expo. |
 | `expo-haptics` | ~58.0.8 | Small vibrations on taps, saves and errors. | The design rules ask for it. |
 | `expo-clipboard` | ~58.0.4 | Copies the invite code/link. | |
-| `expo-crypto` | ~58.0.9 | `randomUUID()`: the phone makes a new list item's id itself (`src/lib/list.ts`). | So an optimistic row keeps the same id after it's saved. |
+| `expo-crypto` | ~58.0.9 | `randomUUID()`: the phone makes a new list item's id itself (`src/lib/list.ts`). Also AES-256-GCM for the saved login (`src/lib/sessionStorage.ts`). | So an optimistic row keeps the same id after it's saved. |
 | `expo-location` | ~58.0.24 | Asks for location permission and follows you while den. is open (`src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts`). | Foreground only in the code (section 7). Background location was in one earlier build (for Map v2) and is switched **off** again since the calendar build (2026-12-20): Map v2 was dropped (see section 7, "Background location (Map v2)"). |
-| `expo-task-manager` | ~58.0.16 | Runs code when the app is closed (e.g. "a new location arrived"). Not used yet. | Installed early for Map v2's background sharing (Map v2 dropped 2026-12-20). Kept: no permissions of its own, and background-task libraries build on it. Its `app.json` plugin only changes iOS. Native code. |
-| `expo-secure-store` | ~58.0.4 | Encrypted key → value storage on the phone (Android Keystore). Not used yet. | Installed early for "encrypted session storage" (before public release). Native code. |
+| `expo-task-manager` | ~58.0.17 | Runs code when the app is closed (e.g. "a new location arrived"). Not used yet. | Installed early for Map v2's background sharing (Map v2 dropped 2026-12-20). Kept: no permissions of its own, and background-task libraries build on it. Its `app.json` plugin only changes iOS. Native code. |
+| `expo-secure-store` | ~58.0.4 | Encrypted key → value storage on the phone (Android Keystore). Holds the key that locks the saved login (`src/lib/sessionStorage.ts`). | Only meant for short values, so the login itself (longer) is stored encrypted in AsyncStorage. Native code. |
 | `expo-calendar` | ~58.0.8 | Reads the phone's calendars and events, read only (`src/lib/calendar/device.ts`): `getCalendars(EntityTypes.EVENT)`, `listEvents(ids, from, to)`, `event.getAttendees()`. Its `app.json` plugin sets the permission question; `android.blockedPermissions` strips `WRITE_CALENDAR`, so den. *can't* change your calendar. | Calendar import, approach A (spec 2026-12-20): Android's calendar store already holds Google Calendar etc., so no extra sign-in or Google review. Native code: in the calendar build. SDK 58 moved to a new API: the old `getEventsAsync`-style names now throw unless imported from `expo-calendar/legacy`. |
 | `react-native-webview` | 14.0.1 | Shows a web page inside the app. Not used yet. | Installed early for the sign-in CAPTCHA (Cloudflare Turnstile runs in a web page). Native code; no `app.json` plugin needed. |
 | `expo-image-picker` | ~58.0.10 | Opens the camera or the photo picker for a profile photo, with Android's square crop screen (`src/lib/avatarPhoto.ts`). Its `app.json` plugin sets the camera question's text and blocks the microphone permission (we never record). | Expo's standard picker. On the web it opens a file picker. Native code: needs a new development build. |
@@ -85,6 +85,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `wrangler` | ^4.176 | Cloudflare's command-line tool (added 2026-12-20, hosting phase). `npm run site:dev` runs the website locally exactly like Cloudflare does; Cloudflare's own build runs `wrangler deploy` to publish it. Settings: `site/wrangler.jsonc`. |
 | `scripts/build-site.mjs` | ours | Builds the website: `expo export -p web` into `site/public/app` with `DEN_WEB_BASE_URL=/app` set for that one run, then fails if the page doesn't load its files from `/app/_expo/`. |
 | `scripts/make-og-image.mjs` | ours | Screenshots `site/og/og-image.html` into `site/public/og.png` (1200×630, the link-preview picture) using Edge through `playwright-core`. `playwright-core` is **not** in `package.json`: install it with `npm install --no-save playwright-core` just for the run, like the icon script's tools. |
+| `scripts/test-encrypted-storage.mts` | ours | The saved login is never readable on disk, and key problems never crash den. Real AES, pretend storage. |
 | `scripts/test-site-worker.mts`, `scripts/test-app-config.mts` | ours | Tests the Worker's link rules with a fake file list, and that the `/app` prefix is only switched on by `DEN_WEB_BASE_URL` (and refused on an EAS build). |
 | `scripts/push-test.ps1` | ours | **Temporary (Part A5).** Sends ONE test ping ("Jordan's asleep." / "Tiptoe mode.", channel `status`, data `{ userId: "test" }`, optional `-Image` as `richContent.image`) to one Expo push token, then prints Expo's ticket. Run it yourself: `.\scripts\push-test.ps1 -To "ExponentPushToken[...]"`. Reads the Expo access token only from `$env:EXPO_ACCESS_TOKEN` (never a file, never printed); without it, it warns and sends anyway, which works only while Enhanced Security for Push is off. Kept plain ASCII because Windows PowerShell 5.1 reads BOM-less files as ANSI. |
 
@@ -142,7 +143,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 ### Sign-in (email code)
 1. Welcome → `src/app/onboarding/email.tsx`: you type your email. `sendCode()` (`src/lib/auth.ts`) calls `signInWithOtp`.
 2. Supabase makes the account the first time it sees that email, and Resend emails a 6-digit code.
-3. `onboarding/code.tsx` → `checkCode()` → `verifyOtp`. On success the session is saved in AsyncStorage.
+3. `onboarding/code.tsx` → `checkCode()` → `verifyOtp`. On success the session is saved on the device (encrypted on phones, `src/lib/sessionStorage.ts`).
 4. `src/state/Session.tsx` listens with `onAuthStateChange`. `src/state/startRoute.ts` decides where you go:
    no profile → Profile, no suite → Find your suite, otherwise → Home.
 5. Sign out = `signOut({ scope: 'local' })`. On `SIGNED_OUT`, `clearDeviceCache()` wipes every `den.*` key.
@@ -1111,7 +1112,7 @@ treat it as public) and their own normal account. They have no secret key.
 | 8 🟠 | A member can permanently delete the whole list | Fixed: 0005 revokes DELETE |
 | 9 🟡 | Members can reword others' items, rename the suite | **Half fixed:** 0013 makes renaming the suite owner-only (the app now has a Rename button). Rewording items is still accepted (no edit button). |
 | 10 🟡 | Database accepts things the app never sends (notes, odd times) | Accepted (only to your own status) |
-| 11 🟡 | Tokens unencrypted on the device | **Deferred**: encrypted storage before public release |
+| 11 🟡 | Tokens unencrypted on the device | Fixed on phones 2026-12-23 (AES-256-GCM, key in the Android Keystore; no Google Drive backup). Browsers keep localStorage: nowhere safe for a key. den.'s copies of suite data stay unencrypted in the app's private storage. |
 | 12 🟡 | `.gitignore` missed a plain `.env` | Fixed |
 | 13 ⚪ | Small leaks (deleted ids, table names, "full" vs "bad code", `den://`) | Avoided deletes. The rest is before public release. |
 | 14 ⚪ | `npm audit`: 3 moderate, developer tools only | Accepted. **Never** `npm audit fix --force` (it downgrades Expo). |
@@ -1303,7 +1304,7 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Context:** the login has to survive closing the app.
 - **Options:** AsyncStorage (Supabase's Expo default), or LargeSecureStore (`expo-secure-store` + AES).
 - **What mattered:** web testing, time, risk of getting crypto subtly wrong.
-- **Choice:** AsyncStorage for now.
+- **Choice then:** AsyncStorage. **Replaced 2026-12-23**, see "Encrypted saved login" under Build and tooling.
 - **Why:** LargeSecureStore doesn't work on web (where we test), and the docs warn that hand-modified
   crypto is easy to get wrong. Switching later only means everyone signs in once more.
 - **Revisit if:** before public release (it's on the list), or if den. ever stores something more
@@ -2319,6 +2320,37 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **Not converted:** press-shrink, chip pop, status word swap and similar small ones. Short, and they play
   while nothing else is busy.
 - **Revisit if:** a new big animation feels choppy on the website: use the same `webTransition` pattern.
+
+**Release = an APK on our own website, not Google Play** (2026-12-23, your decision)
+- **Context:** a new personal Play account must run a closed test with 12 testers for 14 days before going public.
+- **Choice:** the release is the website's download button. The file lives in a public GitHub `den-releases` repository.
+- **Cost:** people see Android's "unknown apps" warning, and phone-code updates mean downloading again. Android's
+  developer verification (worldwide in 2027) means registering the app in Play Console, which needs no listing or testers.
+- **Revisit if:** 12 testers ever turn up. ROADMAP has the Play-only list.
+
+**Encrypted saved login** ★ (2026-12-23)
+- **Options:** keep AsyncStorage; put the login in `expo-secure-store` (meant for short values, a session is too long);
+  or keep the key in the Keystore and the encrypted login in AsyncStorage (Supabase's "LargeSecureStore" idea).
+- **Choice:** the last one, with AES-256-GCM from `expo-crypto` instead of the AES-CTR library in Supabase's example.
+- **Why:** GCM also notices tampering, runs as native code, and both libraries were already in the installed build.
+- **When things go wrong:** key lost or text changed → signed out. Keystore error while reading → the login is kept for
+  next time. Keystore error while saving → signed in until den. closes, never saved readable.
+- **Limit:** protects copied files, not a phone that's unlocked or fully taken over.
+
+**Release build settings** (2026-12-23)
+- `eas.json` production: an APK, `autoIncrement` with `appVersionSource: remote` (Expo remembers the number), 32 + 64-bit
+  ARM only (x86 is mostly emulators). Every profile names its `environment`, so none can end up on the wrong database by default.
+- `app.json`: `allowBackup: false`, and `SYSTEM_ALERT_WINDOW` (draw over other apps, from Expo's template) is blocked.
+- **Signed over-the-air updates: no.** Expo only offers them on paid plans. Two-step sign-in on Expo stands in for them.
+- **`react-native-worklets` stays at 0.13.0** although Expo suggests 0.13.3: it stops the app if its JavaScript doesn't
+  match the installed build. Move it together with the next development build.
+- **`npm audit` (9 warnings, 2 high) accepted:** minimatch comes with Expo's build tools; css-select/css-what/domutils come with
+  `react-native-svg`, which only gets den.'s own drawings, never people's input. Never `npm audit fix --force`.
+
+**Backups: our own script, weekly** (2026-12-23)
+- **Why:** the free Supabase plan has none, and `supabase db dump` needs Docker. `scripts/backup-den.ps1` uses `pg_dump`,
+  checks the file really holds profiles and logins, then deletes its own copies older than 7 days (`/privacy` promises that).
+- **Limit:** by hand, on one computer, without photos.
 
 **No Prettier.** **Why:** the files were never Prettier-formatted, and running it would rewrite everything.
 TypeScript + ESLint are the checks.

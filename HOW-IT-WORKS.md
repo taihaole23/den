@@ -398,8 +398,8 @@ for each. It then undoes everything, so no test data is left behind.
 **How the app connects: `src/lib/supabase.ts`.** One shared Supabase "client" that every part of
 the app imports. It reads the URL and publishable key from `.env.local`, so after editing that file
 restart Expo with `npx expo start -c`.
-- **Staying signed in:** the login "session" is saved with **AsyncStorage**, the app's own private
-  storage on the phone (localStorage in the browser). That's why you won't have to sign in every time.
+- **Staying signed in:** the login "session" is saved in the app's own private storage on the
+  phone, **encrypted** (localStorage in the browser). See "The release version" at the end of section 12. That's why you won't have to sign in every time.
 - **Fresh tokens:** the login token is short-lived. The client quietly swaps it for a new one while
   the app is open, and pauses that when the app goes to the background.
 **Sign-in: email + one-time code (Step 4).**
@@ -1663,6 +1663,17 @@ detailed week, on their page and in your own week on Home.
 - **Where:** `supabase/migrations/0030_plan_pings.sql` (the pile), `supabase/functions/send-pings/planPings.ts` (the words),
   `src/components/PingTapOpener.tsx` (the tap).
 - **Test it:** `node supabase/tests/plan_pings_check.mjs`. In a development build, Settings → developer → "…about a plan".
+
+### The release version (the APK people download)
+- **The saved login is locked.** `src/lib/encryptedStorage.ts` scrambles it before saving. The key sits in Android's
+  Keystore, a separate safe, so copying den.'s files gets you nothing readable. The website still uses
+  localStorage: a browser has nowhere safe to put a key.
+- **If the key is ever lost, you're just signed out.** An old, unscrambled login gets scrambled the first time den. opens.
+- **Android doesn't copy den. to Google Drive** (`allowBackup: false` in `app.json`).
+- **Three kinds of build** (`eas.json`): development and preview use `den-dev`, production uses the real database, comes
+  out as an APK, and numbers itself.
+- **The database is backed up by a script you run**, `scripts/backup-den.ps1`. *Test it all:*
+  `node scripts/test-encrypted-storage.mts` and `node scripts/test-app-config.mts`. Steps: `docs/android-release.md`.
 
 ## 13. The Map tab
 
