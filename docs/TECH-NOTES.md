@@ -2330,6 +2330,13 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   while nothing else is busy.
 - **Revisit if:** a new big animation feels choppy on the website: use the same `webTransition` pattern.
 
+**README demo = one animated WebP** (2026-12-23)
+- **Choice:** `docs/readme/demo.webp`: 24 seconds, 60 frames a second, about 12 MB (it was 25 a second and 6.6 MB; you asked for smoother). It's the real web app with made-up
+  roommates, filmed one frame at a time, then placed in phone frames with zooms and captions.
+- **Why not a GIF or a video:** a GIF only has 256 colours. GitHub doesn't play a video file from the repository
+  in a README; it has to be uploaded through GitHub's own editor.
+- **Cost:** it's a recording, so it goes out of date when the screens change.
+
 **Release = an APK on our own website, not Google Play** (2026-12-23, your decision)
 - **Context:** a new personal Play account must run a closed test with 12 testers for 14 days before going public.
 - **Choice:** the release is the website's download button. The file lives in the releases of the public GitHub `den` repository (one repository for code and downloads, decided 2026-12-23; it has to stay public for the download to work).

@@ -34,7 +34,7 @@ Tick things off as you go (`- [x]`).
 - [ ] Ping faces + Poke (built 2026-12-18; `0025` run, rls_check PASS, send-pings + poke deployed). Phone test still to do:
       photo on a status ping · loud poke when awake · silent poke when asleep / quiet hours · muted = nothing · tap opens the poker
 - [ ] Get your real roommates using it for a week; note what annoys you
-- [ ] README with screenshots / GIF, tech stack, and a security section
+- [x] README with an animated demo, feature pictures, tech stack and a security section (2026-12-23)
 - [ ] 30–60s demo video: two phones, live status change, list item dropping in
 
 ## 🧪 Built but not fully tested / come back to
