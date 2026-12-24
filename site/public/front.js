@@ -246,12 +246,12 @@ addEventListener('resize', onScroll, { passive: true });
 parallax();
 updatePokes();
 
-// ─── Download for Android (not out yet) ──────────────────────────────────────
-// Tapping it shows the "almost ready" note under the buttons. When the real app file exists,
-// the button becomes a link to it and this goes.
-for (const btn of document.querySelectorAll('.android')) {
-  btn.addEventListener('click', () => {
-    document.getElementById(btn.getAttribute('aria-describedby'))?.classList.add('show');
+// ─── Download for Android ────────────────────────────────────────────────────
+// The button is a plain link to the newest den.apk, so it works without this script.
+// Tapping it also shows how to install, under the buttons.
+for (const link of document.querySelectorAll('.pill.android')) {
+  link.addEventListener('click', () => {
+    document.getElementById(link.getAttribute('aria-describedby'))?.classList.add('show');
   });
 }
 

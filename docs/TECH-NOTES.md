@@ -1793,7 +1793,16 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
   parallax, poke buzz/swipe/reset, touch swipe at 390 px, reduced motion, nav landings with Lenis on and off, no console
   errors, no requests leaving the site.
 
-**Download for Android button (placeholder)** (2026-12-20)
+**Download for Android button: now the real download** (2026-12-23)
+- **What:** both buttons are links to `https://github.com/taihaole23/den/releases/latest/download/den.apk`. GitHub sends
+  that address to the newest release, so a new APK needs no website change. It breaks if the file gets another
+  name, the repository goes private or is renamed, or the newest release has no `den.apk`.
+- **On Android it's the black button and comes first** (`data-place="android"` in `site.css`), like Add to iPhone on an iPhone.
+- **The note under it** now says how to install (tapping Download shows it), because Android's "unknown apps"
+  question looks alarming if nobody warned you.
+- **Privacy page:** GitHub has its own row, since it sees who downloads.
+
+**Download for Android button (placeholder)** (2026-12-20, replaced by the entry above)
 - **What:** a white "Download for Android" pill next to both "Open in your browser" buttons (called
   "Open den. in your browser" until the iPhone work added a third button, "Add to iPhone"). It's a `<button>`,
   not a link, until a real app file exists; a tap fades in an "almost ready" note (`front.js`, the `.android` loop).
@@ -2323,7 +2332,7 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 
 **Release = an APK on our own website, not Google Play** (2026-12-23, your decision)
 - **Context:** a new personal Play account must run a closed test with 12 testers for 14 days before going public.
-- **Choice:** the release is the website's download button. The file lives in a public GitHub `den-releases` repository.
+- **Choice:** the release is the website's download button. The file lives in the releases of the public GitHub `den` repository (one repository for code and downloads, decided 2026-12-23; it has to stay public for the download to work).
 - **Cost:** people see Android's "unknown apps" warning, and phone-code updates mean downloading again. Android's
   developer verification (worldwide in 2027) means registering the app in Play Console, which needs no listing or testers.
 - **Revisit if:** 12 testers ever turn up. ROADMAP has the Play-only list.

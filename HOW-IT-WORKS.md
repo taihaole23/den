@@ -1277,7 +1277,7 @@ open like an app:
 
 ### den. on an iPhone's home screen (part 2: "Add to iPhone" on the front page)
 - **Three buttons:** Open in your browser, Add to iPhone, Download for Android. The black one comes first and
-  fits the visitor: Add to iPhone on an iPhone, Open in your browser everywhere else.
+  fits the visitor: Add to iPhone on an iPhone, Download for Android on Android, Open in your browser on a computer.
 - **`site/public/place.js`** reads the browser's description of itself and decides: computer, iPhone Safari,
   the home-screen app, another iPhone browser, or Android. The app has the same rules in `src/lib/place.ts`.
 - **On an iPhone** the button slides up "put den. on your iPhone.": three steps with a picture that plays them
@@ -1330,9 +1330,9 @@ open like an app:
   "get your suite in sync." with the three big buttons again · the footer (Privacy, Delete your account,
   Contact).
 - **Download for Android** is one of the three big buttons (white, with a black Android robot head). Google asks for a credit line wherever the robot appears,
-  so the footer ends with one in small print. The app file isn't out yet, so tapping it just fades in "The Android app is almost ready.
-  Use den. in your browser for now." (if scripts are blocked, that line simply always shows). When the
-  real file exists, the button becomes a link to it.
+  so the footer ends with one in small print. It's a link to `den.apk` in the newest GitHub release, so a new release needs no
+  website change, as long as the file keeps that name. Tapping it also fades in how to install it (if scripts are
+  blocked, that line simply always shows).
 - **Every Open den. button goes to `/app`**, the real web app. The names are made up (Jordan, Sam,
   Priya, Alex, Maya); the sentences are the app's real ones ("Jordan's asleep. Tiptoe mode.", "Boop.").
 - **Where the files are** (all in `site/public/`): `index.html` (the page and its own styles),

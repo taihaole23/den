@@ -94,8 +94,8 @@ Google Play isn't part of it: no 12 testers, no store listing. Steps: `docs/andr
 - [ ] Turn on the Sunday backup: run `scripts/schedule-backup.ps1` once
 - [ ] Save the signing key somewhere safe, and check its SHA-256 matches `assetlinks.json`
 - [ ] Release build, then the phone checklist
-- [ ] `den-releases` repository with `den.apk`
-- [ ] Website: connect the Download button, add GitHub to `/privacy`. **= released**
+- [x] Make the `den` repository public, and add a release with `den.apk` (v1.0.0, 2026-12-23)
+- [x] Website: connect the Download button, add GitHub to `/privacy` (2026-12-23). Live once pushed. **= released**
 
 **Soon after**
 - [ ] Register `ca.ericzhong.den` in Play Console as an app outside Play, before Android requires it (2027)

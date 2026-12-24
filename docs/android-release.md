@@ -106,12 +106,13 @@ With a second phone:
 ## 7. Put it online
 
 1. In the Expo build page, press **Download**. Rename the file to exactly **`den.apk`**.
-2. github.com → **New repository** → name `den-releases` → **Public** → tick "Add a README". Only the APK goes
-   in there, never den.'s code.
+2. Make the `den` repository public: github.com → `den` → **Settings** → **General** → **Danger Zone** →
+   **Change visibility** → **Make public**. Keep it public: if it goes private, the download stops working.
 3. In it: **Releases** → **Create a new release** → tag `v1.0.0` → drag `den.apk` in → **Publish release**.
+   Never commit the APK itself; it only goes in the release.
 4. Open this on a phone. It should download den.:
 
-   `https://github.com/taihaole23/den-releases/releases/latest/download/den.apk`
+   `https://github.com/taihaole23/den/releases/latest/download/den.apk`
 
 That address always gives the newest release, as long as the file is always called `den.apk`.
 

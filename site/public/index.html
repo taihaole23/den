@@ -56,11 +56,11 @@
     .lede { font-size: 21px; color: var(--muted); font-weight: 500; max-width: 40ch; margin: 28px auto 0; line-height: 1.45; text-wrap: balance; }
     /* Three buttons in a row; they wrap when the window is too narrow. Which is black: site.css. */
     .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 34px; }
-    .soon { flex-basis: 100%; font-size: 14px; color: var(--muted); font-weight: 600; margin-top: 2px; }
-    /* The Android download isn't out yet: with the script running, the note stays hidden until
-       someone taps the button (space is kept, so nothing jumps). Without it, the note just shows. */
-    .js .soon { opacity: 0; transform: translateY(-4px); transition: opacity .25s var(--ease), transform .25s var(--ease); }
-    .js .soon.show { opacity: 1; transform: none; }
+    .apknote { flex-basis: 100%; font-size: 14px; color: var(--muted); font-weight: 600; margin-top: 2px; }
+    /* How to install the Android app: with the script running, the note stays hidden until someone
+       taps Download (space is kept, so nothing jumps). Without it, the note just shows. */
+    .js .apknote { opacity: 0; transform: translateY(-4px); transition: opacity .25s var(--ease), transform .25s var(--ease); }
+    .js .apknote.show { opacity: 1; transform: none; }
     /* Stacked on phones: same width, so they read as a set. */
     @media (max-width: 600px) { .ctas .pill.big { width: 100%; max-width: 340px; } }
 
@@ -321,11 +321,11 @@
         <svg width="20" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="1.5" width="14" height="21" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>
         Add to iPhone
       </button>
-      <button class="pill white big android" type="button" aria-describedby="soon1">
+      <a class="pill white big android" href="https://github.com/taihaole23/den/releases/latest/download/den.apk" aria-describedby="apk1">
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.6 10.4 5.9 7.5M16.4 10.4l1.7-2.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M2.8 18.5a9.2 9.2 0 0 1 18.4 0z" fill="currentColor"/><circle cx="8.3" cy="14.6" r="1.15" fill="#fff"/><circle cx="15.7" cy="14.6" r="1.15" fill="#fff"/></svg>
         Download for Android
-      </button>
-      <p class="soon" id="soon1" aria-live="polite">The Android app is almost ready. Use den. in your browser for now.</p>
+      </a>
+      <p class="apknote" id="apk1" aria-live="polite">Open den.apk once it lands. Android will ask to allow installs from your browser. That's normal outside Google Play.</p>
     </div>
 
     <div class="stagewrap">
@@ -425,11 +425,11 @@
         <svg width="20" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="1.5" width="14" height="21" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>
         Add to iPhone
       </button>
-      <button class="pill white big android" type="button" aria-describedby="soon2">
+      <a class="pill white big android" href="https://github.com/taihaole23/den/releases/latest/download/den.apk" aria-describedby="apk2">
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.6 10.4 5.9 7.5M16.4 10.4l1.7-2.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M2.8 18.5a9.2 9.2 0 0 1 18.4 0z" fill="currentColor"/><circle cx="8.3" cy="14.6" r="1.15" fill="#fff"/><circle cx="15.7" cy="14.6" r="1.15" fill="#fff"/></svg>
         Download for Android
-      </button>
-      <p class="soon" id="soon2" aria-live="polite">The Android app is almost ready. Use den. in your browser for now.</p>
+      </a>
+      <p class="apknote" id="apk2" aria-live="polite">Open den.apk once it lands. Android will ask to allow installs from your browser. That's normal outside Google Play.</p>
     </div>
   </section>
 </main>

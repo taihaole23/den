@@ -89,13 +89,17 @@ button, a { font: inherit; color: inherit; border: 0; background: none; cursor: 
 .pill svg { flex: none; }
 
 /* The front page's three buttons. "Open in your browser" is black and first, except on an iPhone,
-   where "Add to iPhone" is. place.js writes data-place on <html>; without JavaScript there's no
-   data-place, and Add to iPhone hides because its popup couldn't open.
-   When the Android app file exists, add html[data-place="android"] .pill.android / .pill.browser here. */
+   where "Add to iPhone" is, and on Android, where "Download for Android" is. place.js writes
+   data-place on <html>; without JavaScript there's no data-place, and Add to iPhone hides because
+   its popup couldn't open. */
 html:not([data-place]) .pill.iphone { display: none; }
 html[data-place^="iphone"] .pill.iphone { order: -2; background: var(--ink); color: #fff; box-shadow: none; }
 html[data-place^="iphone"] .pill.android { order: -1; }
 html[data-place^="iphone"] .pill.browser { background: var(--card); color: var(--ink); box-shadow: var(--soft); }
+html[data-place="android"] .pill.big.android { order: -2; background: var(--ink); color: #fff; box-shadow: none; }
+html[data-place="android"] .pill.big.browser { order: -1; background: var(--card); color: var(--ink); box-shadow: var(--soft); }
+/* The robot's eyes are holes showing the button's colour. */
+html[data-place="android"] .pill.big.android svg circle { fill: var(--ink); }
 
 footer.site { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--muted); font-size: 14px; font-weight: 600; }
 footer.site .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }

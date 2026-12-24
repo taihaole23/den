@@ -69,7 +69,11 @@ function checkPage(name: string) {
 const front = checkPage('index.html');
 check('front: 3 links into the app (top bar and both button groups)', count(front, /href="\/app"/g), 3);
 check('front: 2 "Download for Android" buttons', count(front, /Download for Android/g), 2);
-check('front: each Android button has its own note', ['soon1', 'soon2'].every((id) => front.includes(`aria-describedby="${id}"`) && front.includes(`id="${id}"`)), true);
+// "latest" always gives the newest release, as long as the file is called den.apk.
+const APK = 'https://github.com/taihaole23/den/releases/latest/download/den.apk';
+check('front: both Android buttons download den.apk', front.split(`<a class="pill white big android" href="${APK}"`).length - 1, 2);
+check('front: no "almost ready" left', /almost ready/i.test(front), false);
+check('front: each Android button has its own note', ['apk1', 'apk2'].every((id) => front.includes(`aria-describedby="${id}"`) && front.includes(`id="${id}"`)), true);
 check('front: no draft notes left', /draft/i.test(front), false);
 check('front: board has 4 roommate rows in the HTML', count(front, /class="mate s-/g), 4);
 check('front: rows are m0..m3', ['m0', 'm1', 'm2', 'm3'].every((id) => front.includes(`id="${id}"`)), true);
@@ -180,6 +184,10 @@ check('privacy.html: links to /delete-account',
   existsSync(`${ROOT}/privacy.html`) && readFileSync(`${ROOT}/privacy.html`, 'utf8').includes('href="/delete-account"'), true);
 check('privacy.html: has a "last updated" date',
   existsSync(`${ROOT}/privacy.html`) && /last updated/i.test(readFileSync(`${ROOT}/privacy.html`, 'utf8')), true);
+
+// The Android app comes from GitHub, so the page has to say so.
+check('privacy.html: has a "GitHub" row',
+  existsSync(`${ROOT}/privacy.html`) && readFileSync(`${ROOT}/privacy.html`, 'utf8').includes('<dt>GitHub</dt>'), true);
 
 // Calendars added by pasting a link: den.'s server opens and keeps the link, so the page has to say so.
 const privacy = existsSync(`${ROOT}/privacy.html`) ? readFileSync(`${ROOT}/privacy.html`, 'utf8') : '';
