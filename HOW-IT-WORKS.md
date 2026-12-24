@@ -1716,7 +1716,9 @@ title, card and island.
   and the page say why (`locationProblemLine` in `mapCopy.ts`).
 - **Approximate** rounds to 2 decimal places (about 1 km). The database rounds again (`0031_approx_locations.sql`),
   and the Map draws a wide circle under the pin (`src/lib/roughCircles.ts`).
-- While it's on and den. is in front, `watchPositionAsync` calls back each time you move about 10 m.
+- While it's on and den. is in front, `followMe` (`src/lib/followMe.ts`) calls back as you move. Browsers get their
+  own version (`followMe.web.ts`), because the library's web version never finds you in Safari. If a browser can't
+  find you within 20 seconds, the "can't find you" card shows, and it keeps trying.
   When den. (or the browser tab) goes to the background, `AppState` notices and we stop following.
 - Precise spots are rounded to 4 decimal places (about 10 m) straight away, so a more exact one never travels further.
 - Turning it off forgets your spot at once. The choice itself is remembered on the device

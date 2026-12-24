@@ -59,7 +59,7 @@ Versions are what `package.json` asks for (`~` = patch updates only, `^` = minor
 | `expo-haptics` | ~58.0.8 | Small vibrations on taps, saves and errors. | The design rules ask for it. |
 | `expo-clipboard` | ~58.0.4 | Copies the invite code/link. | |
 | `expo-crypto` | ~58.0.9 | `randomUUID()`: the phone makes a new list item's id itself (`src/lib/list.ts`). Also AES-256-GCM for the saved login (`src/lib/sessionStorage.ts`). | So an optimistic row keeps the same id after it's saved. |
-| `expo-location` | ~58.0.24 | Asks for location permission and follows you while den. is open (`src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts`). | Foreground only in the code (section 7). Background location was in one earlier build (for Map v2) and is switched **off** again since the calendar build (2026-12-20): Map v2 was dropped (see section 7, "Background location (Map v2)"). |
+| `expo-location` | ~58.0.24 | Asks for location permission and follows you while den. is open (`src/lib/followMe.ts`, `src/lib/findMeOnce.ts`). Browsers skip it for following (`followMe.web.ts`): its web version breaks in Safari (section 7). | Foreground only in the code (section 7). Background location was in one earlier build (for Map v2) and is switched **off** again since the calendar build (2026-12-20): Map v2 was dropped (see section 7, "Background location (Map v2)"). |
 | `expo-task-manager` | ~58.0.17 | Runs code when the app is closed (e.g. "a new location arrived"). Not used yet. | Installed early for Map v2's background sharing (Map v2 dropped 2026-12-20). Kept: no permissions of its own, and background-task libraries build on it. Its `app.json` plugin only changes iOS. Native code. |
 | `expo-secure-store` | ~58.0.4 | Encrypted key → value storage on the phone (Android Keystore). Holds the key that locks the saved login (`src/lib/sessionStorage.ts`). | Only meant for short values, so the login itself (longer) is stored encrypted in AsyncStorage. Native code. |
 | `expo-calendar` | ~58.0.8 | Reads the phone's calendars and events, read only (`src/lib/calendar/device.ts`): `getCalendars(EntityTypes.EVENT)`, `listEvents(ids, from, to)`, `event.getAttendees()`. Its `app.json` plugin sets the permission question; `android.blockedPermissions` strips `WRITE_CALENDAR`, so den. *can't* change your calendar. | Calendar import, approach A (spec 2026-12-20): Android's calendar store already holds Google Calendar etc., so no extra sign-in or Google review. Native code: in the calendar build. SDK 58 moved to a new API: the old `getEventsAsync`-style names now throw unless imported from `expo-calendar/legacy`. |
@@ -132,7 +132,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | Crypto | Random ids for new list items | `expo-crypto` in `src/lib/list.ts` | Library |
 | Camera / photo picker | Taking or choosing a profile photo | `expo-image-picker` in `src/lib/avatarPhoto.ts` | Library over a device API |
 | Camera (live) | Scanning an invite QR, phones only | `expo-camera` in `src/app/scan.tsx` | Library over a device API |
-| Location | Your spot on the Map, foreground only | `expo-location` in `src/state/MyLocation.tsx`, `src/lib/findMeOnce.ts` | Library over a device API |
+| Location | Your spot on the Map, foreground only | `expo-location` in `src/lib/followMe.ts`, `src/lib/findMeOnce.ts`; `navigator.geolocation` in `src/lib/followMe.web.ts` | Library over a device API |
 | AppState | Knows when den. goes to the background: pauses token refresh, restarts the live channel, stops location; re-checks notification permission on return | `src/lib/supabase.ts`, `src/lib/realtime.ts`, `src/state/MyLocation.tsx`, `src/components/home/PingsCard.tsx` | Built into React Native |
 | Screen reader check | Hold-to-confirm swaps to tap-twice for screen readers (phones only) | `HoldToConfirmRow.tsx` / `ConfirmRow.tsx` | Built into React Native |
 
@@ -2058,6 +2058,16 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 
 **Idle marker = hollow grey ring, not yellow**
 - **Why:** yellow already means Studying ("pastel colour only where it means something").
+
+**Following you in browsers: our own few lines, not expo-location** (2026-12-24)
+- **Problem:** on a real iPhone, sharing stuck on "finding you…" forever.
+- **Cause:** expo-location 58's web version looks its callback up by the browser's watch number, but stores it under its own
+  (1, 2, 3…). Chrome's numbers happen to match. Safari's come from a counter shared with `setTimeout`, so they don't: the first
+  spot is dropped and the watch cancelled. It also passes no error callback, so failures were silent.
+- **How it was found:** read the library and WebKit's `Geolocation.cpp`, then reproduced it in Chrome by shifting the watch numbers.
+- **Decision:** `followMe.web.ts` calls `navigator.geolocation` directly, with a 20-second timeout that shows the "can't find you"
+  card. Phones keep expo-location (`followMe.ts`). Patching the library was the alternative; it would need redoing on each update.
+- ⚠️ Not yet confirmed on a real iPhone.
 
 ### Profile pictures
 

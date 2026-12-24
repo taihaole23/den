@@ -29,9 +29,8 @@
 // Turning it off wipes your spot on the server. If that fails (offline), we keep trying every
 // 30 seconds until it works, and remember to on this device in case den. is closed first.
 //
-// How the following works: expo-location's watchPositionAsync() calls us back every
-// time you move about 10 m (in the browser it uses the browser's own location feature).
-// It hands back a "subscription"; calling its remove() stops the following.
+// How the following works: followMe() (src/lib/followMe.ts, and followMe.web.ts for browsers)
+// calls us back as you move. It hands back a function; calling that stops the following.
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -40,6 +39,7 @@ import * as Location from 'expo-location';
 
 import type { LngLat } from '../data/mockMap';
 import { readCache, writeCache } from '../lib/deviceCache';
+import { followMe } from '../lib/followMe';
 import { saveMySpot, wipeMySpot } from '../lib/locations';
 import { useSession } from './Session';
 import { useSuite } from './Suite';
@@ -200,25 +200,13 @@ export function MyLocationProvider({ children }: { children: ReactNode }) {
   // Follow your position while sharing is on AND den. is in front.
   useEffect(() => {
     if (!userId || !sharing || !appActive) return;
-    let subscription: Location.LocationSubscription | null = null;
-    let stopped = false;
-    Location.watchPositionAsync(
-      { accuracy: Location.Accuracy.Balanced, distanceInterval: 10 },
+    return followMe(
       (fix) => {
-        const at: LngLat = [round(fix.coords.longitude, rough), round(fix.coords.latitude, rough)];
+        const at: LngLat = [round(fix.longitude, rough), round(fix.latitude, rough)];
         update(userId, { problem: null, spot: { at, updatedAt: fix.timestamp } });
       },
       () => update(userId, { problem: 'unavailable' }),
-    )
-      .then((sub) => {
-        if (stopped) sub.remove(); // switched off before following had even started
-        else subscription = sub;
-      })
-      .catch(() => update(userId, { problem: 'unavailable' }));
-    return () => {
-      stopped = true;
-      subscription?.remove();
-    };
+    );
   }, [userId, sharing, rough, appActive, update]); // rough: start over, so the next spot is rounded the new way
 
   // --- Sending my spot to the server (step 4) ---
@@ -246,7 +234,7 @@ export function MyLocationProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [canSend, spot, suiteId, rough]);
 
-  // Standing still: watchPositionAsync stays quiet, so re-send every 2 minutes to say "still here".
+  // Standing still: followMe stays quiet, so re-send every 2 minutes to say "still here".
   useEffect(() => {
     if (!canSend) return;
     const timer = setInterval(() => {
