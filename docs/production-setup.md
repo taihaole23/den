@@ -211,6 +211,6 @@ is back on `den-dev`, and nothing there was touched.
   is typically enough to stay on, and emails about a week before pausing. If you get that email, open the
   project in the dashboard and use the app that's connected to it. A paused project keeps its data and can
   be resumed from the dashboard for up to 1 year.
-- **Backups:** the Free plan has none, so run `scripts/backup-den.ps1` once a week and before any new SQL on
-  `den` (steps: `docs/android-release.md`, part 3). It deletes its own copies after 7 days, because the
+- **Backups:** the Free plan has none, so this computer makes one every Sunday. Run `scripts/backup-den.ps1` yourself before
+  any new SQL on `den` (steps: `docs/android-release.md`, part 3). It deletes its own copies after 7 days, because the
   privacy page promises that.

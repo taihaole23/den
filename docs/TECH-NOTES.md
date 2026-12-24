@@ -2347,10 +2347,15 @@ The format for each: **Context** (the problem) · **Options** · **What mattered
 - **`npm audit` (9 warnings, 2 high) accepted:** minimatch comes with Expo's build tools; css-select/css-what/domutils come with
   `react-native-svg`, which only gets den.'s own drawings, never people's input. Never `npm audit fix --force`.
 
-**Backups: our own script, weekly** (2026-12-23)
+**Backups: our own script, every Sunday** (2026-12-23)
 - **Why:** the free Supabase plan has none, and `supabase db dump` needs Docker. `scripts/backup-den.ps1` uses `pg_dump`,
   checks the file really holds profiles and logins, then deletes its own copies older than 7 days (`/privacy` promises that).
-- **Limit:** by hand, on one computer, without photos.
+- **Automatic:** a Windows task runs it daily just after midnight (or once the computer is on), and it only makes a backup
+  if there's none since Sunday. Daily, so a missed Sunday is caught up and old copies go on time.
+- **Password:** saved with PowerShell's `Export-Clixml`, which Windows encrypts for this account only (DPAPI). Trade-off:
+  any program running as you could open it. Typing it weekly was safer, but easy to forget.
+- **Limit:** one computer, without photos. If it stays off for over a week, old copies are deleted late.
+- **Test it:** `scripts/test-backup.ps1` (pretend database tools).
 
 **No Prettier.** **Why:** the files were never Prettier-formatted, and running it would rewrite everything.
 TypeScript + ESLint are the checks.

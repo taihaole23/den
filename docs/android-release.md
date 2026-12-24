@@ -23,30 +23,39 @@ Anyone who gets into these can change den. for everybody, so turn on two-step si
 
 While the Google project is in "Testing", only people on your test list are sure to get in.
 
-1. console.cloud.google.com → project **den-app** → **Google Auth Platform** → **Audience**.
-2. Under Publishing status, press **Publish app** → Confirm. It should say **In production**.
-3. **Data Access:** only `openid`, `email` and `profile` should be listed. den. needs nothing else.
-4. **Branding:** don't upload a logo. A logo can start a Google review.
+1. console.cloud.google.com → project **den-app** → **Google Auth Platform** → **Branding**. Google won't let you
+   publish until these are filled in:
+   - **App name:** `den.` · **User support email:** pick yours (people signing in may see it)
+   - **Home page:** `https://den.ericzhong.ca` · **Privacy policy:** `https://den.ericzhong.ca/privacy` ·
+     **Terms:** `https://den.ericzhong.ca/terms`
+   - **Authorized domains:** `ericzhong.ca`, and keep any `supabase.co` ones already there
+   - **Developer contact email:** one you read
+   - **Logo:** leave empty. A logo can start a Google review.
+2. **Data Access:** leave it empty. Basic sign-in (email, name, picture) works without being listed. If anything is
+   under "sensitive" or "restricted", remove it: den. needs neither, and they start a long Google review.
+3. **Audience** → under Publishing status, press **Publish app** → Confirm. It should say **In production**.
 
-## 3. The first backup
+## 3. Backups, every Sunday by themselves
 
-The free Supabase plan keeps no backups, so this file is the only undo.
+The free Supabase plan keeps no backups, so these files are the only undo.
 
 1. supabase.com/dashboard → **den** (not `den-dev`) → **Connect** → **Session pooler**. Note the host
    (`aws-…pooler.supabase.com`) and the user (`postgres.…`).
 2. In a terminal in the project folder:
 
    ```
-   .\scripts\backup-den.ps1 -PoolerHost "<host>" -User "<user>"
+   .\scripts\schedule-backup.ps1 -PoolerHost "<host>" -User "<user>"
    ```
 
-3. Paste the database password when it asks. Nothing appears as you type; that's normal.
+3. When it asks for the database password, **right-click** to paste (Ctrl+V may not work there). You should see a
+   long row of stars, one per character. Then press Enter.
 
-**You should see:** `Backup saved and checked`. If PowerShell says scripts are disabled, run it as
-`powershell -ExecutionPolicy Bypass -File .\scripts\backup-den.ps1 -PoolerHost "<host>" -User "<user>"`.
+**You should see:** `Backup saved and checked`, then `All set`.
 
-Do it once a week, and before running any new SQL on `den`. After a good backup it deletes its own files
-older than 7 days, because the privacy page promises that. Photos aren't included.
+- It backs up when you first use this computer on a Sunday, or the next day it's on. A pop-up tells you if it fails.
+- Before running new SQL on `den`, make an extra one: `.\scripts\backup-den.ps1` (no password needed any more).
+- Copies older than 7 days are deleted, because the privacy page promises that. Photos aren't included.
+- **Run the setup again** if you reset the database password, or move or rename the project folder.
 
 ## 4. Save the signing key
 

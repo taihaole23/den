@@ -84,13 +84,14 @@ Google Play isn't part of it: no 12 testers, no store listing. Steps: `docs/andr
 - [x] Production Supabase project `den`, apart from `den-dev` (2026-12-23)
 - [x] Encrypted saved login on the phone, no copies in Google Drive backups, no draw-over-apps permission (2026-12-23)
 - [x] Release build settings: APK, numbers itself, always the production database (2026-12-23)
-- [x] Weekly backup script (`scripts/backup-den.ps1`, 2026-12-23)
+- [x] Backup every Sunday by itself (`scripts/schedule-backup.ps1`, 2026-12-23)
 - [x] Privacy policy, terms and delete-account pages
 
 **To do, in order**
 - [ ] Two-step sign-in on Expo, GitHub, Supabase, Cloudflare, Resend and Google
 - [ ] Google sign-in: publish the consent screen (out of Testing)
-- [ ] First backup of `den`
+- [x] First backup of `den` (2026-12-23)
+- [ ] Turn on the Sunday backup: run `scripts/schedule-backup.ps1` once
 - [ ] Save the signing key somewhere safe, and check its SHA-256 matches `assetlinks.json`
 - [ ] Release build, then the phone checklist
 - [ ] `den-releases` repository with `den.apk`

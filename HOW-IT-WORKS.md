@@ -1672,7 +1672,8 @@ detailed week, on their page and in your own week on Home.
 - **Android doesn't copy den. to Google Drive** (`allowBackup: false` in `app.json`).
 - **Three kinds of build** (`eas.json`): development and preview use `den-dev`, production uses the real database, comes
   out as an APK, and numbers itself.
-- **The database is backed up by a script you run**, `scripts/backup-den.ps1`. *Test it all:*
+- **The database backs itself up every Sunday** to this computer: Windows checks once a day whether there's been a
+  backup since Sunday (`scripts/backup-den.ps1`, switched on by `scripts/schedule-backup.ps1`). *Test it all:*
   `node scripts/test-encrypted-storage.mts` and `node scripts/test-app-config.mts`. Steps: `docs/android-release.md`.
 
 ## 13. The Map tab
