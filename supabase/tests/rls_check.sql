@@ -169,7 +169,9 @@ begin
     ---------------------------------------------------------------
     -- SETUP (as postgres, the admin, who ignores RLS)
     ---------------------------------------------------------------
-    -- Real plan pings waiting right now would make the "nothing due" tests lie. (Rolled back too.)
+    -- Real pings waiting right now would make the "nothing due" tests lie (280, 284, 308). Rolled back too,
+    -- so they still get sent.
+    delete from public.ping_queue;
     delete from public.plan_pings;
 
     insert into auth.users (id, email, aud, role) values
