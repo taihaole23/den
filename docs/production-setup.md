@@ -126,6 +126,7 @@ In a terminal in the project folder, with your new project ref in place of `<pro
 npx supabase@3.5.0 login
 npx supabase@3.5.0 functions deploy delete-account --use-api --remote=<project-ref>
 npx supabase@3.5.0 functions deploy calendar-link --use-api --remote=<project-ref>
+npx supabase@3.5.0 functions deploy google-calendar --use-api --remote=<project-ref>
 npx supabase@3.5.0 functions deploy poke --use-api --remote=<project-ref>
 npx supabase@3.5.0 functions deploy send-pings --no-verify-jwt --use-api --remote=<project-ref>
 ```
@@ -134,12 +135,25 @@ npx supabase@3.5.0 functions deploy send-pings --no-verify-jwt --use-api --remot
 - **Only `send-pings` gets `--no-verify-jwt`.** The database calls it, not a signed-in person, and it
   checks its own secret instead.
 
-Then **Edge Functions → Secrets**, add two:
+Then **Edge Functions → Secrets**, add five:
 
 | Name | Value |
 |---|---|
 | `SEND_PINGS_SECRET` | Run the line below in the SQL Editor and copy the answer |
 | `EXPO_ACCESS_TOKEN` | A new token from expo.dev, named `den send-pings` |
+| `GOOGLE_WEB_CLIENT_ID` | The Web client ID from part 5 |
+| `GOOGLE_WEB_CLIENT_SECRET` | Its client secret, the same one as in part 5 |
+| `GOOGLE_CALENDAR_KEY` | A new random key: run the PowerShell line below, then paste. Never reuse `den-dev`'s |
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) | Set-Clipboard
+```
+
+It copies the key without showing it. If the key is ever lost, make a new one: people on the website then connect Google
+Calendar again.
+
+For Google Calendar on the website, the Web client in Google Cloud also needs these under **Authorized redirect URIs**:
+`https://den.ericzhong.ca/app/calendar` and `http://localhost:8081/calendar`.
 
 ```sql
 select decrypted_secret from vault.decrypted_secrets where name = 'send_pings_secret';

@@ -14,6 +14,8 @@
     "android",
     "ios",
     "supabase/functions",
+    // What `eas update` leaves behind: the finished app bundle, not our source.
+    "dist",
     // Website build output (npm run build:site): huge bundled JS, not our source.
     "site/public/app",
     "site/.wrangler",

@@ -1507,6 +1507,18 @@ A phone's own calendar storage can miss events that Google Calendar shows. So th
 - **Your email stays private:** Google names calendars after your email, so den. saves a scrambled version instead.
 - **Test it:** `node scripts/test-calendar-google.mts` and `node scripts/test-calendar-merge.mts` → all PASS.
 
+### Google Calendar on the website (the server's part)
+A browser may only read Google Calendar for about an hour. So den.'s server keeps the long-lasting permission, and gives
+the browser a short pass each time. The website's button comes next; nothing uses this yet.
+- **Where:** `supabase/functions/google-calendar/`. `seal.ts` locks the permission, `google.ts` talks to Google,
+  `request.ts` decides what the website may ask, `index.ts` checks who's signed in.
+- **Three things it can do:** *connect* (save the permission, locked), *access* (a new pass), *disconnect* (forget it and
+  tell Google).
+- **It never sees your events:** the browser asks Google for those itself, with the pass.
+- **Two halves, two places:** the locked permission is in the database (`0032`), the key is a Supabase secret. One without the
+  other is useless.
+- **Test it:** `node supabase/tests/google_calendar_check.mjs` → every line says PASS.
+
 ### Calendar schedules (part 5: reading your phone's calendar)
 **An event isn't showing up?** In a dev build, Settings → developer → **What's on my phone's calendar?** lists what
 Android has for today and tomorrow. Not in there = it never reached den. (check Google Calendar's sync).

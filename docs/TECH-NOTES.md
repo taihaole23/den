@@ -107,7 +107,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | **Supabase database (REST)** | Read and write tables: `from('statuses').upsert(...)`, `.select()`, `.update()` | `src/lib/profile.ts`, `status.ts`, `members.ts`, `list.ts`, `suite.ts`, `locations.ts` | API, through the supabase-js SDK |
 | **Supabase RPC** (database functions) | `create_suite`, `join_suite`, `remove_member`, `reset_suite_code`, `set_suite_home` | `src/lib/suite.ts` (`supabase.rpc(...)`) | API, through the SDK |
 | **Supabase Auth** | Email code sign-in (`signInWithOtp`, `verifyOtp`), changing your email (`updateUser({ email })` + `verifyOtp` type `email_change`), session refresh, sign-out | `src/lib/auth.ts`, `src/state/Session.tsx`, `src/lib/supabase.ts` | API, through the SDK |
-| **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers. `send-pings` (B3b): sends the due status pings through Expo. `poke` (2026-12-18): one roommate pokes another. `calendar-link` (2026-12-22): opens a pasted calendar link and answers with its events | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts`; `send-pings` is called by Supabase Cron only (`supabase/functions/send-pings/`); `src/lib/poke.ts` → `supabase/functions/poke/`. Both push functions share `supabase/functions/_shared/expo.ts` | Our own server code (Deno) |
+| **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers. `send-pings` (B3b): sends the due status pings through Expo. `poke` (2026-12-18): one roommate pokes another. `calendar-link` (2026-12-22): opens a pasted calendar link and answers with its events. `google-calendar` (2026-12-25): keeps Google's calendar permission for the website, locked, and hands out short passes (nothing calls it yet) | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts`; `send-pings` is called by Supabase Cron only (`supabase/functions/send-pings/`); `src/lib/poke.ts` → `supabase/functions/poke/`. Both push functions share `supabase/functions/_shared/expo.ts` | Our own server code (Deno) |
 | **Supabase Cron + pg_net + Vault** (B3b) | Cron (`pg_cron`) runs `private.kick_send_pings()` every 5 s (0022; was 30 s); it calls `send-pings` over the web with `pg_net` only when a ping is due. Vault keeps `project_url` and `send_pings_secret` encrypted in the database | `supabase/migrations/0020_send_pings_cron.sql` | Database extensions |
 | **Expo Push Service** (B3b) | Takes our pings and hands them to Firebase: `POST https://exp.host/--/api/v2/push/send`, one request per ping since B7 (≤ 100 per request) | `supabase/functions/_shared/expo.ts` (moved from `send-pings/` 2026-12-18, now shared with `poke`; and `scripts/push-test.ps1` by hand) | API (plain `fetch`) |
 | **Supabase Realtime** | Live updates over one WebSocket: Postgres Changes on a private channel | `src/lib/realtime.ts`, `src/state/LiveUpdates.tsx` | API (WebSocket), through the SDK |
@@ -742,7 +742,26 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
     so the server never sees an event. Turned down: browser-only (reconnecting all the time).
     - **Step 1, `0032_google_calendar.sql`:** `google_calendar_access`, locked like `calendar_links`: no permissions for
       anyone, three service_role-only functions (`save_` / `google_access` / `forget_`). rls_check 686–708.
-    - **Next:** step 2 the server function, step 3 the website's button, then the privacy page (it still says Android only).
+    - **Step 2, the server function `google-calendar`** (`supabase/functions/google-calendar/`, JWT verification on).
+      `connect` swaps Google's one-time code (with PKCE) for the lasting permission; `access` answers with a pass of about
+      an hour; `disconnect` deletes the saved permission, then cancels it at Google. `seal.ts` locks, `google.ts` asks
+      Google, `request.ts` decides. The lasting permission never goes into an answer or a log.
+      - **Locked with AES-256-GCM** (Web Crypto, no library). The owner's id is mixed in, so a locked permission copied to
+        another person's row doesn't open. The key is the secret `GOOGLE_CALENDAR_KEY`, different per project. Lost or
+        replaced key = everyone on the website connects again.
+      - **Disconnecting on the website also cuts off Android.** Google cancels a permission for the whole `den-app`
+        project ("all clients registered under that project"). So connecting again, or connecting without a suite, never cancels
+        the old permission: it's only dropped.
+      - **`notAllowed` only when Google really says so** (`invalid_grant`, `admin_policy_enforced`, a missing permission).
+        Google being down is `retry`, so a bad minute never asks people to reconnect.
+      - **Return addresses are a fixed list of two** (`REDIRECTS` in `request.ts`): `https://den.ericzhong.ca/app/calendar`
+        and `http://localhost:8081/calendar`. Google Cloud must list the same two.
+      - ⚠️ Google's web-server guide doesn't mention PKCE for this kind of client. The first real connection (step 3) proves it.
+    - **Next:** step 3 the website's button. It must ask Google for `openid email` + both calendar permissions, with
+      `access_type=offline` and `prompt=consent` (or Google sends no lasting permission), and check `state` itself. Watch out:
+      supabase-js also looks for `?code=` in the address (`detectSessionInUrl`) and could grab Google's if a sign-in was
+      left half-done. Then the privacy page (it still says Android only).
+    - **Not done:** deleting your account deletes the saved permission, but doesn't cancel it at Google yet.
   - **Before the review:** the privacy page describes Google Calendar (Android, done 2026-12-25); then list both scopes under Data Access.
   - **Test:** `node scripts/test-calendar-google.mts`.
   - Screen state comes from one `Access` value: `checking` / `granted` / `ask` / `denied` / `web`. It's re-checked
@@ -1126,6 +1145,8 @@ treat it as public) and their own normal account. They have no secret key.
 - **`supabase/tests/calendar_link_check.mjs`** (2026-12-22): run `node supabase/tests/calendar_link_check.mjs`. No
   internet or database needed: it gives the `calendar-link` code a pretend internet (private addresses, redirects,
   slow and huge sites) and made-up calendar files, some built to keep a server busy forever.
+- **`supabase/tests/google_calendar_check.mjs`** (2026-12-25): run `node supabase/tests/google_calendar_check.mjs`. No
+  internet or database needed: real locking and unlocking, a pretend Google (says no, is down, answers half) and a pretend database.
 - **`supabase/tests/realtime_check.mjs`**: run `node --env-file=.env.local supabase/tests/realtime_check.mjs`.
   It acts as a signed-out stranger, joins a public and a private channel, and tries to echo a message to
   itself. "Refused / no echo" = PASS.
