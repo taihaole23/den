@@ -132,7 +132,7 @@ export function AvatarSheet({ ref, person, onPick, onPhoto, onClosed }: Props) {
   // The photo picker opens right away, while the sheet slides off. (Straight from the tap on
   // purpose: a browser only opens a file picker during a tap, not after an animation.)
   const photo = (from: 'camera' | 'library') => {
-    onPhoto(from); // (PressableScale already gave the tap its haptic)
+    onPhoto(from); // (ifTap already gave the tap its haptic)
     sheet.current?.close();
   };
 
@@ -147,6 +147,13 @@ export function AvatarSheet({ ref, person, onPick, onPhoto, onClosed }: Props) {
     if (!start) return true;
     return Math.abs(e.nativeEvent.pageX - start.x) < TAP_SLOP && Math.abs(e.nativeEvent.pageY - start.y) < TAP_SLOP;
   }, []);
+
+  // The other buttons in the drag area: buzz and act on a real tap only (so haptic={false} on them).
+  const ifTap = (e: GestureResponderEvent, act: () => void) => {
+    if (!wasTap(e)) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    act();
+  };
 
   // The emoji cells' tap, kept the same function between draws so rows on screen don't re-draw.
   const pickRef = useRef(pick);
@@ -229,7 +236,8 @@ export function AvatarSheet({ ref, person, onPick, onPhoto, onClosed }: Props) {
             <View style={styles.photoCell}>
               <PressableScale
                 onPressIn={onPressIn}
-                onPress={(e) => wasTap(e) && photo('camera')}
+                onPress={(e) => ifTap(e, () => photo('camera'))}
+                haptic={false}
                 style={styles.photoButton}
                 accessibilityRole="button"
                 accessibilityLabel="Take a photo"
@@ -241,7 +249,8 @@ export function AvatarSheet({ ref, person, onPick, onPhoto, onClosed }: Props) {
             <View style={styles.photoCell}>
               <PressableScale
                 onPressIn={onPressIn}
-                onPress={(e) => wasTap(e) && photo('library')}
+                onPress={(e) => ifTap(e, () => photo('library'))}
+                haptic={false}
                 style={styles.photoButton}
                 accessibilityRole="button"
                 accessibilityLabel="Choose a photo"
@@ -254,7 +263,8 @@ export function AvatarSheet({ ref, person, onPick, onPhoto, onClosed }: Props) {
 
           <PressableScale
             onPressIn={onPressIn}
-            onPress={(e) => wasTap(e) && pick(null)}
+            onPress={(e) => ifTap(e, () => pick(null))}
+            haptic={false}
             style={styles.initialRow}
             accessibilityRole="button"
             accessibilityLabel="Use my initial"
@@ -271,7 +281,8 @@ export function AvatarSheet({ ref, person, onPick, onPhoto, onClosed }: Props) {
               <PressableScale
                 key={j.title}
                 onPressIn={onPressIn}
-                onPress={(e) => wasTap(e) && jumpTo(i)}
+                onPress={(e) => ifTap(e, () => jumpTo(i))}
+                haptic={false}
                 style={styles.jump}
                 accessibilityRole="button"
                 accessibilityLabel={`Jump to ${j.title}`}

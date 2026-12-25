@@ -250,11 +250,13 @@ function CentreButton({ onPress }: { onPress: () => void }) {
 
   return (
     <Pressable
-      onPress={onPress}
-      onPressIn={() => {
-        scale.set(withTiming(0.9, { duration: motion.fast }));
+      onPress={() => {
         // Medium = a firmer thump than the tabs' light tick.
         buzz(Haptics.ImpactFeedbackStyle.Medium);
+        onPress();
+      }}
+      onPressIn={() => {
+        scale.set(withTiming(0.9, { duration: motion.fast }));
       }}
       onPressOut={() => {
         scale.set(withTiming(1, settle));

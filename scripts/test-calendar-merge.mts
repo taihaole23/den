@@ -4,7 +4,7 @@
 // Run it:  node scripts/test-calendar-merge.mts
 //   → every line should say PASS.
 
-import { isLinkKey, linkRowsToCompare, phoneKeysToRead, phoneRows, planSync, titlesToClear, toRow } from '../src/lib/calendar/merge.ts';
+import { hasPhoneCalendar, isLinkKey, linkRowsToCompare, modeForNew, newSources, phoneKeysToRead, phoneRows, planSync, titlesToClear, toRow } from '../src/lib/calendar/merge.ts';
 import type { PhoneEvent, SourceSetting } from '../src/lib/calendar/merge.ts';
 import type { CalendarEventRow } from '../src/lib/calendar/types.ts';
 
@@ -242,6 +242,26 @@ const aBusy = [source('busy', 'link:a'), source('titles', 'link:b')];
 check('unreadable link shared as "Busy" → its saved names go', titlesToClear([rowA, rowB, phone7], aBusy, new Set()), ['row-a1']);
 check('readable link → planSync does it instead', titlesToClear([rowA], aBusy, new Set(['link:a'])), []);
 check('no name saved → nothing to do', titlesToClear([inCal('row-x', 'link:a', { title: null })], aBusy, new Set()), []);
+
+// ─── New calendars copy how I share now; ones den. already knows keep their setting ───
+const onPhone = [
+  { key: '7', name: 'Classes', color: '#4A90F0' },
+  { key: '8', name: 'Personal', color: '#F06A9E' },
+];
+check('first connect → every calendar starts shared with titles', newSources(onPhone, []).map((s) => [s.calendar_key, s.mode]), [['7', 'titles'], ['8', 'titles']]);
+check('a calendar already listed (even Not shared) is left alone', newSources(onPhone, [source('off', '7')]).map((s) => s.calendar_key), ['8']);
+check('modeForNew: nothing listed yet → titles', modeForNew([]), 'titles');
+check('modeForNew: all titles → titles', modeForNew([source('titles', '1'), source('titles', '2')]), 'titles');
+check('modeForNew: all busy → busy', modeForNew([source('busy', '1'), source('busy', 'link:a')]), 'busy');
+check('modeForNew: all Not shared → Not shared', modeForNew([source('off', '1'), source('off', '2')]), 'off');
+check('modeForNew: mixed → what most have', modeForNew([source('off', '1'), source('titles', '2'), source('titles', '3')]), 'titles');
+check('modeForNew: tie → the more private one', modeForNew([source('titles', '1'), source('busy', '2')]), 'busy');
+check('modeForNew: tie with Not shared → Not shared', modeForNew([source('titles', '1'), source('off', '2')]), 'off');
+check('modeForNew: team counts as titles (a new calendar is not a team one)', modeForNew([source('team', '1')]), 'titles');
+check('a new phone calendar copies the current choice', newSources(onPhone, [source('busy', '7')]).map((s) => [s.calendar_key, s.mode]), [['8', 'busy']]);
+check('hasPhoneCalendar: nothing listed (new, or just reset) → not connected', hasPhoneCalendar([]), false);
+check('hasPhoneCalendar: only pasted links → not connected', hasPhoneCalendar([source('titles', 'link:abc')]), false);
+check('hasPhoneCalendar: a phone calendar, shared or not → connected', hasPhoneCalendar([source('off', '7')]), true);
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed.');
 process.exit(failed ? 1 : 0);

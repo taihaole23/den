@@ -6,7 +6,7 @@
 //                              difference. Answers with counts, or why it couldn't.
 //   importAfterChange(userId) → the same, but never reuses an import that started earlier: it
 //                              might have missed the change you just made.
-//   resetCalendar(userId)    → forget every den. edit (renames, hidden events), then import.
+//   resetCalendar(userId)    → forget everything: the calendar list, pasted links, events and edits.
 //   maybeAutoImport(userId)  → importNow, but quietly and at most every 10 minutes. Runs when
 //                              den. opens or comes back to the front (_layout.tsx). Never asks
 //                              for permission.
@@ -68,19 +68,16 @@ export async function importAfterChange(userId: string): Promise<ImportResult> {
   return importNow(userId);
 }
 
-// Clears the edits instead of deleting the rows: an import already makes everything else match
-// the real calendar, and this way a link that isn't working right now doesn't lose its events.
-// Phone calendars are only included where this device can import them again.
+// Back to before anything was connected. Nothing is imported afterwards: with no calendars listed,
+// there's nothing to read until you connect (or paste a link) again.
+// The list goes first (the database deletes each pasted link with it). If deleting the events then
+// fails, trying again works, and so does the next import (it clears events whose calendar is gone).
 export async function resetCalendar(userId: string): Promise<boolean> {
   await running?.catch(() => {}); // let an import that's halfway through finish first
-  const edits = supabase
-    .from('calendar_events')
-    .update({ title_override: null, kind_override: null, removed: false })
-    .eq('user_id', userId);
-  const { error } = await ((await hasCalendarPermission()) ? edits : edits.like('source_key', 'link:%'));
-  if (error) return false;
-  await importNow(userId); // if this one fails, the next automatic import fills it in
-  return true;
+  const sources = await supabase.from('calendar_sources').delete().eq('user_id', userId);
+  if (sources.error) return false;
+  const events = await supabase.from('calendar_events').delete().eq('user_id', userId);
+  return !events.error;
 }
 
 export function maybeAutoImport(userId: string): void {

@@ -14,8 +14,7 @@
 // Each choice shows one example row, drawn like the roommate page's Tomorrow list, so the four
 // are easy to tell apart. Picking one hands it back (onPick) and the sheet slides away.
 //
-// A calendar added by link (onRemove is given) also gets "Remove calendar", tapped twice, and its
-// "Busy" line differs: den.'s server does see those names, it just never saves them.
+// A calendar added by link (onRemove is given) also gets "Remove calendar", tapped twice.
 
 import type { Ref } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -63,7 +62,7 @@ export function ModeSheet({ ref, name, mode, sampleTitle, onPick, onRemove, onCl
               key={option.mode}
               selected={option.mode === mode}
               label={option.label}
-              line={onRemove && option.mode === 'busy' ? calendarLinkCopy.busyLine : option.line}
+              line={option.line}
               example={
                 option.example && {
                   title: option.example.title === 'real' ? (sampleTitle ?? copy.exampleFallbackTitle) : 'Busy',

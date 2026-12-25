@@ -699,7 +699,8 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
     imports racing can't fail on the unique key). Over 500 → keeps the soonest. Only one import runs at a time
     (a second call shares the first one's answer). `maybeAutoImport` runs it at most every 10 min
     (`den.calendarImportedAt` in `deviceCache`), from `<CalendarAutoImport />` in `_layout.tsx` on open and on
-    each return to the front. `resetCalendar` waits for a running import, deletes all my rows, imports again.
+    each return to the front. `resetCalendar` waits for a running import, then deletes all my
+    calendars, links and events (since 2026-12-25; no import after).
   - Settings → developer → **Import calendar now** (dev builds, phones): asks permission, shares every phone
     calendar as `titles` if none is shared yet, imports, shows "3 new, 0 changed, 0 gone." Task 6 replaces it.
   - **Test:** `node scripts/test-calendar-device.mts` (23 checks; also run with `TZ=America/Toronto` and
@@ -2450,7 +2451,7 @@ from an Android phone: ones added by link are imported by the website itself, so
   just deleted the row, the next import would see the event on the phone and add it straight back.
 - **Choice:** the row stays with `removed = true`. Roommates can't see it (the read rule checks `not removed`);
   you can (so the app knows not to re-add it). When the event is deleted from the real calendar, the next
-  import deletes the row for good. "Hold to reset" deletes every row.
+  import deletes the row for good. "Hold to reset" deletes every row, and the calendar list.
 - **Term:** a *tombstone* is a row that only exists to say "this was deleted on purpose".
 
 **Your calendar list is private, even from suitemates**, decided 2026-12-20 (spec; built in Task 3)
@@ -2584,7 +2585,7 @@ lives on Profile, with a preview" above)
 - **Choice:** no `END:VCALENDAR`, a line that makes no sense, or too much work → `retry` for that calendar.
 - **Cost:** one broken line in a calendar stops that whole calendar from updating. Better than losing edits.
 
-**Reset clears the edits instead of deleting the events**, decided 2026-12-22
+**Reset clears the edits instead of deleting the events**, decided 2026-12-22, replaced 2026-12-25 (below)
 - **Context:** "Hold to reset calendar" used to delete every event, then import them again. With links, the second half
   can fail (a dead link, den.'s server down), and those events would be gone.
 - **Choice:** set the rename, the kind and "hidden" back to empty, then import as usual.
@@ -2603,6 +2604,35 @@ lives on Profile, with a preview" above)
 - **Choice:** 3 or 4 short steps each, using the companies' own button names, in one file (`calendarLinkCopy.ts`).
 - **Why not screenshots:** they'd go out of date faster than words, and make the website heavier.
 - **Cost:** when a company renames a button, the steps are wrong until someone changes them.
+
+**Reset forgets the calendars too**, decided 2026-12-25
+- **Context:** Reset only undid edits, so on a phone every calendar was still listed afterwards and it looked broken
+  (your report).
+- **Choice:** delete all my `calendar_sources` (pasted links go with them, `on delete cascade`), then all my
+  `calendar_events`. No import afterwards.
+- **"Connected" now means** access is allowed **and** a phone calendar is listed (`hasPhoneCalendar`). Android's
+  permission survives a reset, so going by permission alone would list everything again the next moment.
+- **Cost:** pasted links have to be pasted again. The hold warning says so.
+
+**New calendars copy how you share now; the first ones show event names**, decided 2026-12-25 (your call; replaces
+"starts as Not shared")
+- **Context:** connecting a calendar and then seeing nothing made the feature look useless.
+- **Choice:** nothing listed yet → `FIRST_MODE = 'titles'`. Otherwise `modeForNew` in `merge.ts` copies the current
+  choice, for phone calendars and pasted links alike: all titles → titles, all "Busy" → "Busy", all Not shared →
+  Not shared. Calendars already listed keep their setting.
+- **Mixed settings (my call):** there's no single "current choice", so it takes what most have, and a tie goes to the
+  more private one. Team counts as titles.
+- **Where:** the app sets it. The database's `add_calendar_link` still saves links as `off`, then the app switches
+  them, so no migration was needed. If the switch fails, the calendar just stays Not shared.
+- **Cost (privacy):** on the first connect, event names reach roommates before you've looked through your calendars. The connect card
+  says so first. `'busy'` (times only) would be the more private first choice: a one-word change.
+
+**Buttons buzz on a finished tap**, decided 2026-12-25
+- **Context:** `PressableScale` buzzed in `onPressIn`, which also fires when a scroll starts on a button.
+- **Choice:** buzz in `onPress`, which a scroll cancels. The shrink stays on finger-down. `HoldToConfirmRow` has no
+  tap to wait for, so it starts 150 ms later (React Native's `unstable_pressDelay`).
+- **Cost:** the buzz comes when the finger lifts, a moment later than before. The delay prop has "unstable" in its
+  name, so check it when upgrading React Native.
 
 ## 8. Decisions in progress (undecided)
 

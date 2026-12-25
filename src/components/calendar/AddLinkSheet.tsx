@@ -34,7 +34,7 @@ const noFocusRing = { outlineStyle: 'none' } as unknown as TextStyle;
 type Props = {
   ref?: Ref<SheetHandle>;
   link: string; // what was copied, '' if nothing (yet)
-  onAdded: (source: SourceSetting) => void;
+  onAdded: (source: SourceSetting) => Promise<void>; // the button stays busy until it's done
   onHelp: () => void; // "Where's my link?"
   onClosed: () => void;
 };
@@ -80,9 +80,11 @@ export function AddLinkSheet({ ref, link, onAdded, onHelp, onClosed }: Props) {
     setProblem(null);
     const chosen = name.trim() || found.name;
     const answer = await addLink(text.trim(), chosen);
-    setBusy(false);
-    if (!answer.ok) return fail(answer.reason);
-    onAdded({ calendar_key: answer.key, name: chosen, color: found.color, mode: 'off' });
+    if (!answer.ok) {
+      setBusy(false);
+      return fail(answer.reason);
+    }
+    await onAdded({ calendar_key: answer.key, name: chosen, color: found.color, mode: 'off' });
   };
 
   const startOver = () => {

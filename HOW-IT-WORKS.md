@@ -262,6 +262,8 @@ npx expo lint        # code style check
   phone setting shows next time. Settings → feel → Motion says which one you're getting.
 - **Haptics go through `src/lib/haptics.ts`,** never straight to `expo-haptics`, so Settings → feel →
   Haptics can switch every buzz off at once. Same three functions, so files just import it instead.
+- **Buttons buzz on the finished tap, not on finger-down** (`onPress`, not `onPressIn`), so starting a scroll on
+  a button stays quiet. Hold-to-confirm rows wait 150 ms before they react, for the same reason.
 - **Web quirks:** in the browser, animations share time with everything else, so heavy work at the same moment can make them stutter. That's why tabs are all built at startup (`lazy: false`). Usually, though, a glitch has turned out to be our code, not "just the web".
 - **On the website, the big moves are CSS transitions** (`src/lib/webMotion.ts`). On a phone, Reanimated
   animates on its own thread. In a browser it works out every frame in JavaScript, on the same thread that
@@ -1434,7 +1436,8 @@ For iPhone roommates, who will paste a calendar link on the website. This part i
   `calendar_sources`, same as a phone calendar.
 - **Locked:** a link can open your whole calendar, so it's treated like a password. The app can't read it back,
   not even for you. Only den.'s server can, through two small functions.
-- **Limits:** 10 links each, no repeats, and only while you're in a suite. New ones start as "Not shared".
+- **Limits:** 10 links each, no repeats, and only while you're in a suite. The server saves new ones as "Not shared", then the
+  Calendar page sets them to match your other calendars (part 3).
 - **Removing:** deleting the calendar or your account deletes the link with it.
 - **Test it:** run `0028`, then `rls_check.sql` (523–553 PASS).
 
@@ -1455,7 +1458,8 @@ A web page isn't allowed to open files on other sites, so a small program on Sup
 
 ### Calendar by link (part 3: adding one on the website)
 On the website, Profile → **Calendar** now has **Paste calendar link**. The calendar you add works like a phone one:
-pick what it shares, and den. keeps it up to date.
+it starts out shared like your other calendars (titles if it's
+your first), you can change that, and den. keeps it up to date.
 - **Where:** `src/components/calendar/AddLinkSheet.tsx` (paste it → name it), `src/lib/calendar/links.ts` (talks to the
   server), `src/lib/calendar/sync.ts` (the import), `src/lib/calendarLinkCopy.ts` (all the words, errors too).
 - **Importing:** den. asks the server for your links' events, compares them with what's saved, and saves only the
@@ -1511,13 +1515,17 @@ page has a **Connect calendar** button too, when it's empty.
 - **Where:** `src/app/calendar.tsx` (the page), `src/components/calendar/` (a calendar's row, the two sheets),
   `src/lib/calendarCopy.ts` (all the words).
 - **Connect calendar:** asks Android for calendar access, then lists every calendar on the phone as
-  **Not shared**. Nothing is shared until you pick. Calendars you add to the phone later show up the same way.
+  **Shared · titles** and imports them, so your week shows up straight away. The card says so before you tap.
+  Calendars you add to the phone later join the next time you open this page, and **copy how you share the
+  others**: all "Busy" → "Busy", all Not shared → Not shared. Mixed → what most have; a tie → the more private.
 - **Per calendar:** tap it to choose Not shared / Shared · titles / Shared · "Busy" / Shared · team. Each
   choice shows an example row ("they see 10:00 Chem lab Busy"), using a real event name from that calendar
   when den. has one. Picking one saves it and imports straight away.
 - **Editing an event** isn't on this page any more: it's in your detailed week (part 9).
 - **Import updates** checks your phone calendar now (den. also does it by itself when opened).
-  **Hold to reset calendar** clears every den. edit (renames, hidden events) and imports fresh.
+  **Hold to reset calendar** forgets everything: the calendar list, pasted links, events and den. edits. You're
+  back at **Connect calendar**, and nothing is shared until you tap it. To undo the edits on just one event, use
+  "Use my calendar's version" in its Edit sheet.
 - **Said no to calendar access?** The page says so, with **Open settings**. Allow it there, come back, and
   the page notices by itself.
 - **On the website:** you add calendars by pasting a link instead (see "Calendar by link (part 3)"). Calendars from

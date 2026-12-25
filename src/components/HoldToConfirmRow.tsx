@@ -35,6 +35,7 @@ import { ConfirmRow } from './ConfirmRow';
 import { SwapText } from './SwapText';
 
 const HOLD_MS = 3000; // how long to hold
+const HOLD_STARTS_MS = 150; // finger down this long before anything happens, so scrolling past does nothing
 const TICK_SLOW = 320; // ms between haptic ticks at the start…
 const TICK_FAST = 60; // …and right before it fills
 const MAX_SHAKE = 3; // px the row shakes side to side when nearly full
@@ -197,6 +198,7 @@ function HoldRow({ icon: Icon, title, busyTitle, subtitle, warning, onConfirm, d
 
   return (
     <Pressable
+      unstable_pressDelay={HOLD_STARTS_MS} // a scroll that starts here cancels the press before this
       onPressIn={pressIn}
       onPressOut={pressOut}
       accessibilityRole="button"

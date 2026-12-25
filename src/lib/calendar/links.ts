@@ -2,7 +2,8 @@
 // server function does it (supabase/functions/calendar-link). These are the app's questions to it.
 //
 //   checkLink(link)        → what's in it: name, colour, how many events. Saves nothing.
-//   addLink(link, name)    → saves it. The calendar starts as "Not shared". Answers with its key.
+//   addLink(link, name)    → saves it. The server saves it as "Not shared";
+//                            the Calendar page then sets it to match your other calendars. Answers with its key.
 //   readLinks()            → the events of my saved, shared links (sync.ts imports them).
 //                            null = den. itself couldn't be reached.
 //   removeLink(userId, key) → forget one: its settings row (the database deletes the link with

@@ -41,6 +41,38 @@ export function isLinkKey(key: string): boolean {
   return key.startsWith('link:');
 }
 
+// How the very first calendars start out: shared, with event names. (Picked on purpose:
+// connecting a calendar that then shows nothing felt broken.)
+const FIRST_MODE: CalendarMode = 'titles';
+
+// How a new calendar starts out: the way I share my others now. All "Busy" → "Busy"; all
+// Not shared → Not shared. Mixed → what most of them have, and a tie goes to the more private one.
+// Team counts as titles: it shows the same things, and a new calendar isn't a team one until I say so.
+export function modeForNew(listed: SourceSetting[]): CalendarMode {
+  if (listed.length === 0) return FIRST_MODE;
+  const count = (mode: CalendarMode) => listed.filter((s) => (s.mode === 'team' ? 'titles' : s.mode) === mode).length;
+  const privateFirst: CalendarMode[] = ['off', 'busy', 'titles'];
+  return privateFirst.reduce((best, mode) => (count(mode) > count(best) ? mode : best));
+}
+
+// Has this person connected a phone calendar? Not before the first connect, and not after a reset.
+export function hasPhoneCalendar(sources: SourceSetting[]): boolean {
+  return sources.some((s) => !isLinkKey(s.calendar_key));
+}
+
+// The phone's calendars that aren't listed yet, as new settings rows (modeForNew). Listed ones
+// keep their setting.
+export function newSources(
+  phone: { key: string; name: string; color: string }[],
+  listed: SourceSetting[]
+): SourceSetting[] {
+  const mode = modeForNew(listed);
+  const known = new Set(listed.map((s) => s.calendar_key));
+  return phone
+    .filter((c) => !known.has(c.key))
+    .map((c) => ({ calendar_key: c.key, name: c.name, color: c.color, mode }));
+}
+
 export function phoneRows(stored: CalendarEventRow[]): CalendarEventRow[] {
   return stored.filter((row) => !isLinkKey(row.calendar_key));
 }

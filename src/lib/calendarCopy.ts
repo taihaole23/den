@@ -15,13 +15,22 @@ export const modeOptions: {
 }[] = [
   { mode: 'off', label: 'Not shared', line: 'Roommates see nothing from this calendar.', example: null },
   { mode: 'titles', label: 'Shared · titles', line: 'Event names and times.', example: { title: 'real', kind: 'busy' } },
-  { mode: 'busy', label: 'Shared · "Busy"', line: 'Just the times. Names never leave your phone.', example: { title: 'Busy', kind: 'busy' } },
+  { mode: 'busy', label: 'Shared · "Busy"', line: 'Just the times. Event names stay hidden.', example: { title: 'Busy', kind: 'busy' } },
   { mode: 'team', label: 'Shared · team', line: 'Names and times, tagged Team. For practice, clubs, group work.', example: { title: 'real', kind: 'team' } },
 ];
 
 export const modeLabel = (mode: CalendarMode) => modeOptions.find((o) => o.mode === mode)?.label ?? '';
 
 export const kindLabels: Record<EventKind, string> = { busy: 'Busy', free: 'Free', team: 'Team' };
+
+// The end of both "Bring your week in." cards: how the calendar you're about to add starts out
+// (modeForNew in merge.ts).
+export const startsAsLine = (mode: CalendarMode) =>
+  mode === 'off'
+    ? 'It starts as Not shared, like your other calendars.'
+    : mode === 'busy'
+      ? "They'll see just the times, like your other calendars."
+      : "They'll see event names and times until you change what it shares.";
 
 export const calendarCopy = {
   title: 'your calendar.',
@@ -34,8 +43,8 @@ export const calendarCopy = {
 
   // Not connected yet (phone).
   connectTitle: 'Bring your week in.',
-  connectLine:
-    "den. reads the calendar on your phone so roommates can see when you're free. You pick what each calendar shares, and den. never changes it.",
+  connectLine: (mode: CalendarMode) =>
+    `den. reads the calendar on your phone so roommates can see when you're free. ${startsAsLine(mode)}`,
   connect: 'Connect calendar',
   connecting: 'Connecting…',
 
@@ -50,7 +59,7 @@ export const calendarCopy = {
   // Calendars.
   calendarsLabel: 'calendars',
   calendarsNote: 'tap to choose what shows',
-  allOff: 'Everything starts as Not shared. Tap a calendar to pick what roommates see.',
+  allOff: 'Nothing is shared right now. Tap a calendar to pick what roommates see.',
   noPhoneCalendars: 'No calendars on this phone yet. Add one in your calendar app.',
   modeSheetTitle: (name: string) => name,
   modeSheetLine: 'What roommates see from this calendar.',
@@ -73,11 +82,11 @@ export const calendarCopy = {
   importing: 'Checking your calendar…',
   resetTitle: 'Hold to reset calendar',
   resetBusy: 'Resetting…',
-  resetSubtitle: 'Undo every den. edit and import fresh',
-  resetWarning: 'Renamed and hidden events go back to how your calendar has them.',
+  resetSubtitle: 'Forget every calendar and start over',
+  resetWarning: 'Your week leaves den., with your edits and pasted links. Your real calendar stays as it is.',
   resetScreenReaderTitle: 'Reset calendar',
   resetScreenReaderConfirm: 'Tap again to reset',
-  resetDone: "Fresh start. It's just your calendar now.",
+  resetDone: "Fresh start. Nothing is shared now.",
   resetFailed: "Couldn't reset. Try again in a bit.",
 
   footer: 'Only your suite sees what you share. All-day events stay off den.',

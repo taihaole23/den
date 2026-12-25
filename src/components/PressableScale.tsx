@@ -15,7 +15,7 @@ type Props = Omit<PressableProps, 'style' | 'children'> & {
   children: ReactNode;
   style?: StyleProp<ViewStyle>; // applied to the part that shrinks
   scaleTo?: number; // how small it gets while pressed (1 = no shrink)
-  haptic?: boolean; // light tap on press (default on)
+  haptic?: boolean; // light buzz on a finished tap (default on)
 };
 
 export function PressableScale({
@@ -23,6 +23,7 @@ export function PressableScale({
   style,
   scaleTo = motion.pressScale,
   haptic = true,
+  onPress,
   onPressIn,
   onPressOut,
   ...rest
@@ -38,12 +39,18 @@ export function PressableScale({
       {...rest}
       onPressIn={(e) => {
         scale.set(withTiming(scaleTo, { duration: motion.fast, easing: Easing.out(Easing.quad) }));
-        if (haptic) {
-          // Haptics aren't available everywhere (e.g. web), so failures are ignored.
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-        }
         onPressIn?.(e);
       }}
+      // The buzz waits for the finished tap. On finger-down it also went off when a scroll
+      // happened to start on a button.
+      onPress={
+        onPress &&
+        ((e) => {
+          // Haptics aren't available everywhere (e.g. web), so failures are ignored.
+          if (haptic) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          onPress(e);
+        })
+      }
       onPressOut={(e) => {
         scale.set(withTiming(1, { duration: motion.normal, easing: Easing.out(Easing.cubic) }));
         onPressOut?.(e);

@@ -4,7 +4,9 @@
 // Top to bottom:
 //   - A card, depending on where things stand:
 //       not connected  → "Bring your week in." + black "Connect calendar" (asks Android for
-//                        calendar access, then lists the phone's calendars, all Not shared)
+//                        calendar access, then lists the phone's calendars and
+//                        imports them. New ones copy how you share the others; the very
+//                        first ones show event names)
 //       said no        → "den. can't see your calendar." + "Open settings"
 //       website, no link added yet → "Bring your week in." + black "Paste calendar link", then
 //                        "where's your calendar?": how to find the link (LinkHelpSheet)
@@ -12,7 +14,7 @@
 //     titles / "Busy" / team, each with an example of what roommates see). Picking one saves it
 //     (calendar_sources) and imports straight away, so the change shows at once.
 //   - Import updates: check the calendars now (den. also does it by itself when opened).
-//   - Hold to reset calendar: forget every den. edit and import fresh.
+//   - Hold to reset calendar: forget every calendar, link, event and edit. Back to the first card.
 //
 // Two kinds of calendar (isLinkKey tells them apart):
 //   - from the phone: read and changed only in the Android app. The website lists them, that's all.
@@ -50,7 +52,7 @@ import { useToast } from '../components/Toast';
 import { askCalendarPermission, hasCalendarPermission, listPhoneCalendars } from '../lib/calendar/device';
 import { loadEvents } from '../lib/calendar/events';
 import { removeLink, type LinkState } from '../lib/calendar/links';
-import { isLinkKey, type SourceSetting } from '../lib/calendar/merge';
+import { hasPhoneCalendar, isLinkKey, modeForNew, newSources, type SourceSetting } from '../lib/calendar/merge';
 import {
   addSources,
   importAfterChange,
@@ -71,7 +73,8 @@ import { useSession } from '../state/Session';
 import { colors, fonts, motion, radius, shadow, space, touchTarget, type } from '../theme';
 
 // Where things stand with the phone's calendar.
-//   checking → finding out; granted → allowed; ask → not allowed yet (or taken back);
+//   checking → finding out; granted → allowed and connected; ask → not connected yet (or access
+//   was taken back, or you reset);
 //   denied → said no just now; web → the website, where calendars are added by link.
 type Access = 'checking' | 'granted' | 'ask' | 'denied' | 'web';
 
@@ -107,30 +110,49 @@ function CalendarPage({ userId }: { userId: string }) {
     return rows !== null;
   }, [userId]);
 
-  // Phone: is calendar access allowed? If so, give any calendar den. hasn't seen yet a
-  // settings row (Not shared), so new calendars show up here. Then load everything.
+  // Waits for an import, then shows what it brought in.
+  const finishImport = useCallback(
+    async (running: Promise<ImportResult>) => {
+      setImporting(true);
+      const result = await running;
+      if (result.ok) setLinkStates(result.links);
+      await reloadEvents();
+      setImporting(false);
+      return result;
+    },
+    [reloadEvents]
+  );
+
+  // Load everything. Phone, once connected: any calendar den. hasn't seen yet joins the list,
+  // shared the way the others are, and gets imported. Android's permission alone doesn't count as connected: it's still
+  // there after a reset, and then the calendars must stay gone until you tap Connect again.
+  const tappedConnect = useRef(false);
   const refresh = useCallback(async () => {
-    if (!IS_WEB) {
-      if (await hasCalendarPermission()) {
-        setAccess('granted');
+    const allowed = !IS_WEB && (await hasCalendarPermission());
+    const [listed, loaded] = await Promise.all([loadSources(userId), reloadEvents()]);
+    let loadedSources = listed;
+    if (!IS_WEB && !allowed) setAccess((was) => (was === 'denied' ? 'denied' : 'ask'));
+    if (allowed && listed) {
+      if (tappedConnect.current || hasPhoneCalendar(listed)) {
         const phone = await listPhoneCalendars().catch(() => null);
         if (phone) {
           setPhoneKeys(new Set(phone.map((c) => c.key)));
-          await addSources(
-            userId,
-            phone.map((c) => ({ calendar_key: c.key, name: c.name, color: c.color, mode: 'off' as const }))
-          );
+          const fresh = newSources(phone, listed);
+          if (fresh.length > 0) {
+            loadedSources = (await addSources(userId, fresh)) ? await loadSources(userId) : null;
+            if (loadedSources) void finishImport(importAfterChange(userId));
+          }
         }
+        setAccess('granted');
       } else {
-        setAccess((was) => (was === 'denied' ? 'denied' : 'ask'));
+        setAccess('ask');
       }
     }
-    const [loadedSources, loaded] = await Promise.all([loadSources(userId), reloadEvents()]);
     if (loadedSources) setSources(loadedSources);
     // Waits for an import that's running (den. just opened, say), so nothing waits for this.
     void lastLinkStates(userId).then(setLinkStates);
     if (!loadedSources || !loaded) showToast("Couldn't reach den. Try again in a bit.");
-  }, [userId, reloadEvents, showToast]);
+  }, [userId, reloadEvents, finishImport, showToast]);
 
   // When the page opens, and again when you come back to den. (from the phone's settings, say).
   useFocusEffect(
@@ -171,19 +193,10 @@ function CalendarPage({ userId }: { userId: string }) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
       return;
     }
+    tappedConnect.current = true;
     await refresh();
     setConnecting(false);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-  };
-
-  // ── importing ──
-  const finishImport = async (running: Promise<ImportResult>) => {
-    setImporting(true);
-    const result = await running;
-    if (result.ok) setLinkStates(result.links);
-    await reloadEvents();
-    setImporting(false);
-    return result;
   };
 
   // ── adding by link (website) ──
@@ -203,11 +216,16 @@ function CalendarPage({ userId }: { userId: string }) {
     else open();
   };
 
-  // Saved as Not shared. Straight on to choosing what it shares.
-  const added = (source: SourceSetting) => {
+  // The server saves it as Not shared, so set it to match the others, then on to the sheet where you can
+  // change that. Saved BEFORE the sheet opens, so it can't land on top of a choice made there.
+  const added = async (source: SourceSetting) => {
+    const mode = modeForNew(sources ?? []);
+    const shared = mode !== 'off' && (await setSourceMode(userId, source.calendar_key, mode));
+    const saved = shared ? { ...source, mode } : source; // failed? It says Not shared, which is true.
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    setSources((list) => [...(list ?? []), source]);
-    addSheet.current?.close(() => setModeFor(source));
+    setSources((list) => [...(list ?? []), saved]);
+    addSheet.current?.close(() => setModeFor(saved));
+    if (shared) void finishImport(importAfterChange(userId));
   };
 
   const remove = async (source: SourceSetting) => {
@@ -247,7 +265,11 @@ function CalendarPage({ userId }: { userId: string }) {
 
   const reset = async () => {
     if (!(await resetCalendar(userId))) return copy.resetFailed;
-    await reloadEvents();
+    tappedConnect.current = false;
+    setSources([]);
+    setEvents([]);
+    setLinkStates({});
+    if (!IS_WEB) setAccess((was) => (was === 'denied' ? 'denied' : 'ask'));
     toast.show(copy.resetDone);
   };
 
@@ -314,7 +336,7 @@ function CalendarPage({ userId }: { userId: string }) {
           <NoteCard
             icon={CalendarDays}
             title={linkCopy.cardTitle}
-            line={linkCopy.cardLine}
+            line={linkCopy.cardLine(modeForNew(sources))}
             button={{ label: linkCopy.paste, onPress: openAddLink }}
           />
         </Animated.View>
@@ -330,7 +352,7 @@ function CalendarPage({ userId }: { userId: string }) {
           <NoteCard
             icon={CalendarDays}
             title={copy.connectTitle}
-            line={copy.connectLine}
+            line={copy.connectLine(modeForNew(sources ?? []))}
             button={{ label: connecting ? copy.connecting : copy.connect, onPress: connecting ? undefined : () => void connect() }}
           />
         </Animated.View>

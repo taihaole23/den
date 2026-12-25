@@ -52,10 +52,12 @@ function CloseButton({ onPress }: { onPress: () => void }) {
 
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        onPress();
+      }}
       onPressIn={() => {
         scale.set(withTiming(motion.pressScale, { duration: motion.fast }));
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       }}
       onPressOut={() => {
         scale.set(withTiming(1, { duration: motion.normal, easing: Easing.out(Easing.cubic) }));

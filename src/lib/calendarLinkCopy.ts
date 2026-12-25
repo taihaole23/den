@@ -2,11 +2,13 @@
 // The rest of that page's words are in calendarCopy.ts.
 
 import type { LinkProblem, LinkState } from './calendar/links';
+import type { CalendarMode } from './calendar/types';
+import { startsAsLine } from './calendarCopy';
 
 export const calendarLinkCopy = {
   // The website's card, with nothing added yet.
   cardTitle: 'Bring your week in.',
-  cardLine: "Paste a calendar link and roommates can see when you're free. You pick what it shares.",
+  cardLine: (mode: CalendarMode) => `Paste a calendar link and roommates can see when you're free. ${startsAsLine(mode)}`,
   paste: 'Paste calendar link',
   addAnother: 'Add another link',
 
@@ -35,7 +37,6 @@ export const calendarLinkCopy = {
   helpBack: 'Somewhere else',
 
   // One linked calendar's sharing sheet.
-  busyLine: 'Just the times. Names are never saved.',
   remove: 'Remove calendar',
   removeConfirm: 'Tap again to remove',
   removing: 'Removing…',
