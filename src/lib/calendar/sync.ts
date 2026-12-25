@@ -9,8 +9,9 @@
 //   importAfterChange(userId) → the same, but never reuses an import that started earlier: it
 //                              might have missed the change you just made.
 //   resetCalendar(userId)    → forget everything: the calendar list, pasted links, events and edits.
-//   maybeAutoImport(userId)  → importNow, but quietly (pasted links: at most every 10 minutes, they're
-//                              slow). Runs when den. opens or comes back to the front, and every
+//   maybeAutoImport(userId)  → importNow, but quietly. On launch it checks everything (`everything`);
+//                              after that, pasted links at most every 10 minutes, they're slow.
+//                              Runs when den. opens or comes back to the front, and every
 //                              30 seconds while it's open in the Android app (_layout.tsx). Never asks for permission.
 //   connectGoogle(userId)    → Google's screens, then lists its calendars. Import afterwards.
 //   refreshGoogleList(userId) → list any calendar made on Google since. null = not connected here.
@@ -147,8 +148,9 @@ async function matchGoogleList(userId: string, email: string): Promise<GooglePro
   return null;
 }
 
-export function maybeAutoImport(userId: string): void {
+export function maybeAutoImport(userId: string, everything = false): void {
   void (async () => {
+    if (everything) return void (await importNow(userId));
     const last = await readCache<number>(LAST_IMPORT_KEY, userId);
     if (last && Date.now() - last < AUTO_EVERY_MS) return;
     const links = await readCache<number>(LAST_LINKS_KEY, userId);

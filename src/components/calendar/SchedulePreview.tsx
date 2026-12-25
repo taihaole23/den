@@ -37,14 +37,17 @@ type Props = {
   now: Date;
   delay?: number; // when the rows and cells start arriving, in ms
   onConnect?: () => void; // nothing shared yet: a button into "your calendar."
+  connected?: boolean; // a calendar is shared, so no events means "nothing on", not "no calendar"
 };
 
-export function SchedulePreview({ userId, rows, now, delay = 0, onConnect }: Props) {
+export function SchedulePreview({ userId, rows, now, delay = 0, onConnect, connected = false }: Props) {
   const router = useRouter();
   const { plans, busy } = usePlans();
   const schedule = toSchedule(rows, now, planSlots(userId, plans ?? [], busy));
   if (schedule === null) return null;
-  const noCalendar = (
+  const noCalendar = connected ? (
+    <SuiteNoteCard title={calendarCopy.connectedEmptyTitle} line={calendarCopy.connectedEmpty} />
+  ) : (
     <SuiteNoteCard
       title={noCalendarCopy.title}
       line={calendarCopy.previewEmpty}

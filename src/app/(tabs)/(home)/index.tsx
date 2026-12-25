@@ -49,6 +49,7 @@ import { PressableScale } from '../../../components/PressableScale';
 import { PullToRefresh } from '../../../components/PullToRefresh';
 import { lastPanelTab } from '../../../lib/boardPanelTab';
 import { useRoommateEvents } from '../../../lib/calendar/events';
+import { importNow, loadSources } from '../../../lib/calendar/sync';
 import { TIP_HEIGHT, useIphoneTip } from '../../../lib/iphoneTip';
 import { getDayLine, getHeadcount, homeCopy } from '../../../lib/suiteCopy';
 import { useIsBoard } from '../../../lib/useIsBoard';
@@ -124,7 +125,10 @@ function HomeScreen() {
   // If it didn't work, the rows stay as they were and the pull message says so.
   const [refreshCount, setRefreshCount] = useState(0);
   const handleRefresh = async () => {
-    const [ok] = await Promise.all([refreshMembers(), refreshPlans()]);
+    // My calendars too. A slow one doesn't hold up the page: "Your week" redraws when it's in.
+    const calendars = userId ? importNow(userId).catch(() => {}) : undefined;
+    const patience = new Promise((resolve) => setTimeout(resolve, 4000));
+    const [ok] = await Promise.all([refreshMembers(), refreshPlans(), Promise.race([calendars, patience])]);
     if (!ok) return homeCopy.refreshFailed;
     setRefreshCount((n) => n + 1);
   };
@@ -217,11 +221,23 @@ function HomeScreen() {
 function MyWeekSection({ userId, now }: { userId: string; now: Date }) {
   const router = useRouter();
   const rows = useRoommateEvents(userId);
-  if (rows === null) return null; // still loading: nothing, rather than a jump
+  const [connected, setConnected] = useState<boolean | null>(null); // is any calendar shared? null = not known yet
+  useFocusEffect(
+    useCallback(() => {
+      let current = true;
+      void loadSources(userId).then((sources) => {
+        if (current) setConnected((was) => (sources ? sources.some((s) => s.mode !== 'off') : (was ?? false)));
+      });
+      return () => {
+        current = false;
+      };
+    }, [userId])
+  );
+  if (rows === null || connected === null) return null; // still loading: nothing, rather than a jump
   return (
     <Animated.View entering={enter(ROWS_START + 120)} style={styles.week}>
       <Text style={[styles.sectionTitle, styles.weekTitle]}>Your week</Text>
-      <SchedulePreview userId={userId} rows={rows} now={now} delay={ROWS_START + 220} onConnect={() => router.push('/calendar')} />
+      <SchedulePreview userId={userId} rows={rows} now={now} delay={ROWS_START + 220} connected={connected} onConnect={() => router.push('/calendar')} />
     </Animated.View>
   );
 }

@@ -732,8 +732,18 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
     - Auto-import: on open, on every return, and every 30 s while open on a phone (was: at most every 10 min). Pasted links still every 10 min. `eventsChanged()` makes open screens reload.
     - `phoneMissed`: Import no longer says "Up to date." when the phone's calendar couldn't be read but a link could.
     - The connected email is kept in `deviceCache`, on this phone only. Another phone or a reset = connect again.
+    - Home says "Nothing on yet." (not "No calendar yet.") when a calendar is shared but has no timed events (`connected` on `SchedulePreview`). Roommates still see "No calendar yet.": they can't read my calendar list.
     - Skipped: all-day, declined, cancelled and "working location" events.
-  - **Before the review:** the privacy page describes Google Calendar (done 2026-12-25); then list both scopes under Data Access.
+  - **Checked on every launch and refresh:** opening den. (or reloading the website) and pulling down on Home run a full
+    import, pasted links included. Pull-to-refresh waits at most 4 s for it; the week redraws when it's in.
+  - **Google Calendar on the website (2026-12-25, user's decision; the review waits for it).** A browser's permission lasts
+    about an hour, so den.'s server keeps the long-lasting one (a refresh token), encrypted with a key that isn't in the
+    database, and gives the browser a short-lived access token. The browser asks Google itself with the same `googleRead.ts`,
+    so the server never sees an event. Turned down: browser-only (reconnecting all the time).
+    - **Step 1, `0032_google_calendar.sql`:** `google_calendar_access`, locked like `calendar_links`: no permissions for
+      anyone, three service_role-only functions (`save_` / `google_access` / `forget_`). rls_check 686–708.
+    - **Next:** step 2 the server function, step 3 the website's button, then the privacy page (it still says Android only).
+  - **Before the review:** the privacy page describes Google Calendar (Android, done 2026-12-25); then list both scopes under Data Access.
   - **Test:** `node scripts/test-calendar-google.mts`.
   - Screen state comes from one `Access` value: `checking` / `granted` / `ask` / `denied` / `web`. It's re-checked
     on focus and on every `AppState` → `active`, so allowing Calendar in the phone's settings and coming back

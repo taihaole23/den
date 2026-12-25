@@ -1501,6 +1501,7 @@ A phone's own calendar storage can miss events that Google Calendar shows. So th
   on your phone (`src/lib/calendar/google.ts`; `googleRead.ts` turns Google's answers into events).
 - **Staying up to date:** den. checks each time you open it, and every 30 seconds while it's open (pasted links: every 10 minutes). When an
   import saves something, Home and your week redraw by themselves (`eventsChanged` in `events.ts`).
+- **Refreshing:** opening den., reloading the website and pulling down on Home all check every calendar.
 - **Taking over:** if the phone's copy of the same calendar was shared, Google's replaces it. Each calendar keeps its
   sharing choice, and events you hid or renamed stay that way (`planGoogleList` and `carryEdits` in `merge.ts`).
 - **Your email stays private:** Google names calendars after your email, so den. saves a scrambled version instead.

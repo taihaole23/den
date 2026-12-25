@@ -84,6 +84,10 @@
 -- sleeping makes it silent. Run 0030 BEFORE this script (it needs the new table, or it stops with an error).
 -- Tests 677–685 are approximate spots (0031_approx_locations.sql): an approximate spot is always stored
 -- rounded to ~1 km, whatever the app sends, and nobody else can switch it. Before 0031 they FAIL.
+-- Tests 686–708 are Google Calendar on the website (0032_google_calendar.sql): nobody can read, add, change
+-- or delete the saved Google permission, not even its owner; only the server can, through three functions;
+-- connecting again replaces it; deleting the account deletes it. Run 0032 BEFORE this script (it needs the
+-- new table, or it stops with an error).
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -1077,7 +1081,33 @@ begin
         (682, 'finn',  'an older app moves his pin without saying approximate or not', 'ok', $q$update public.locations set lat = 43.66987654, lng = -79.39123456 where user_id = {finn}$q$),
         (683, 'casey', 'it stays rounded to ~1 km',               'count:1', $q$select count(*) from public.locations where user_id = {finn} and approx and lat = 43.67 and lng = -79.39$q$),
         (684, 'finn',  'goes back to precise',                    'ok',      $q$update public.locations set lat = 43.66123456, lng = -79.39654321, approx = false where user_id = {finn}$q$),
-        (685, 'casey', 'sees it rounded to ~10 m again',          'count:1', $q$select count(*) from public.locations where user_id = {finn} and not approx and lat = 43.6612 and lng = -79.3965$q$)
+        (685, 'casey', 'sees it rounded to ~10 m again',          'count:1', $q$select count(*) from public.locations where user_id = {finn} and not approx and lat = 43.6612 and lng = -79.3965$q$),
+
+        -- AK. Google Calendar on the website (0032_google_calendar.sql). Google's permission is treated
+        --     like a password: only the server gets at it, and only through its three functions.
+        (686, 'sender', 'saves Google access for Casey', 'count:1', $q$select count(*) from public.save_google_access({casey}, 'casey@gmail.test', 'sealed-1') r where r = 'ok'$q$),
+        (687, 'sender', 'asks for it back', 'count:1', $q$select count(*) from public.google_access({casey}) a where a.email = 'casey@gmail.test' and a.sealed = 'sealed-1'$q$),
+        (688, 'sender', 'reads the table directly', 'refused', $q$select count(*) from public.google_calendar_access$q$),
+        (689, 'casey', 'reads her own', 'refused', $q$select count(*) from public.google_calendar_access$q$),
+        (690, 'casey', 'adds one straight into the table', 'refused', $q$insert into public.google_calendar_access (user_id, email, sealed) values ({casey}, 'x@gmail.test', 'x')$q$),
+        (691, 'casey', 'changes hers', 'refused', $q$update public.google_calendar_access set sealed = 'x' where user_id = {casey}$q$),
+        (692, 'casey', 'deletes hers directly', 'refused', $q$delete from public.google_calendar_access where user_id = {casey}$q$),
+        (693, 'casey', 'calls the server''s "save" herself', 'refused', $q$select public.save_google_access({casey}, 'x@gmail.test', 'x')$q$),
+        (694, 'casey', 'calls the server''s "read" herself', 'refused', $q$select count(*) from public.google_access({casey})$q$),
+        (695, 'casey', 'calls the server''s "forget" herself', 'refused', $q$select count(*) from public.forget_google_access({casey})$q$),
+        (696, 'finn', 'suitemate reads Casey''s', 'refused', $q$select count(*) from public.google_calendar_access where user_id = {casey}$q$),
+        (697, 'finn', 'calls "read" for Casey', 'refused', $q$select count(*) from public.google_access({casey})$q$),
+        (698, 'finn', 'calls "forget" for Casey', 'refused', $q$select count(*) from public.forget_google_access({casey})$q$),
+        (699, 'anon', 'reads everyone''s', 'refused', $q$select count(*) from public.google_calendar_access$q$),
+        (700, 'anon', 'calls "read" for Casey', 'refused', $q$select count(*) from public.google_access({casey})$q$),
+        (701, 'sender', 'connects again: the new one replaces the old', 'count:1', $q$select count(*) from public.save_google_access({casey}, 'other@gmail.test', 'sealed-2') r where r = 'ok'$q$),
+        (702, 'admin', '...so there''s still one row', 'count:1', $q$select count(*) from public.google_calendar_access where user_id = {casey} and email = 'other@gmail.test' and sealed = 'sealed-2'$q$),
+        (703, 'sender', 'saves access for Bob, who''s in no suite', 'count:1', $q$select count(*) from public.save_google_access({bob}, 'bob@gmail.test', 'sealed') r where r = 'no_suite'$q$),
+        (704, 'sender', 'disconnects Casey and gets the old one back', 'count:1', $q$select count(*) from public.forget_google_access({casey}) f where f.sealed = 'sealed-2'$q$),
+        (705, 'sender', '...and it''s gone', 'count:0', $q$select count(*) from public.google_access({casey})$q$),
+        (706, 'sender', 'saves it again (setup)', 'count:1', $q$select count(*) from public.save_google_access({casey}, 'casey@gmail.test', 'sealed-3') r where r = 'ok'$q$),
+        (707, 'admin', 'Casey''s account is deleted (setup)', 'ok', $q$delete from auth.users where id = {casey}$q$),
+        (708, 'admin', '...and her Google access with it', 'count:0', $q$select count(*) from public.google_calendar_access where user_id = {casey}$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop
@@ -1199,6 +1229,7 @@ begin
        + (select count(*) from public.calendar_events where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from public.calendar_sources where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from public.calendar_links where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
+       + (select count(*) from public.google_calendar_access where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from public.plans where host_id in (alice, bob, carol, casey, dana, erin, finn, gus) or suite_id in (suite_a, suite_b, suite_d))
        + (select count(*) from public.plan_people where user_id in (alice, bob, carol, casey, dana, erin, finn, gus))
        + (select count(*) from public.plan_changes where suite_id in (suite_a, suite_b, suite_d))

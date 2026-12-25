@@ -262,7 +262,7 @@ function CalendarAutoImport() {
   const { userId } = useSession();
   useEffect(() => {
     if (!userId) return;
-    maybeAutoImport(userId);
+    maybeAutoImport(userId, true); // den. just opened (or the page was refreshed): check everything
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') maybeAutoImport(userId);
     });

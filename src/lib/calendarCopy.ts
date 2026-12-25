@@ -38,6 +38,9 @@ export const calendarCopy = {
   // The preview of my week as roommates see it (SchedulePreview), at the bottom of Home.
   profileLabel: 'calendar', // Profile's section label above the row
   previewEmpty: "Roommates see this for now. Share a calendar and your week shows up here.",
+  // Connected and shared, but there's nothing to draw.
+  connectedEmptyTitle: 'Nothing on yet.',
+  connectedEmpty: "Your calendar's connected. Events with a start and end time show up here.",
   rowTitle: 'Calendar', // Profile's row into this page
   rowSubtitle: 'Choose what each calendar shares',
 
