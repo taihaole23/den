@@ -12,13 +12,13 @@
 //   2. What do they want? connect, access or disconnect, with exactly the expected fields
 //      (request.ts). Anything else → 400.
 //   3. Asks Google (google.ts), and locks or unlocks the lasting permission (seal.ts).
-//   4. The database keeps it (0032), through its three server-only functions.
+//   4. The database keeps one per Google account (0032 + 0033), through three server-only functions.
 //
 // Something Google or the person said no to is a normal answer: status 200, { ok: false, reason }.
 //
 // LOGS HOLD CODES ONLY: never a token, a code from Google, an email or an error's message.
 //
-// Needs 0032, and three secrets (Edge Functions → Secrets):
+// Needs 0032 and 0033, and three secrets (Edge Functions → Secrets):
 //   GOOGLE_WEB_CLIENT_ID      the Web client's ID (the same as EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID)
 //   GOOGLE_WEB_CLIENT_SECRET  its secret, from Google Cloud
 //   GOOGLE_CALENDAR_KEY       32 random bytes as base64; a different one for each project
@@ -119,8 +119,9 @@ async function googleCalendar(req: Request): Promise<Response> {
     seal: (text) => seal(lockKey, owner, text),
     unseal: (sealed) => unseal(lockKey, owner, sealed),
     save: (email, sealed) => call('save_google_access', { owner, new_email: email, new_sealed: sealed }),
-    load: async () => (await call('google_access', { owner }))?.[0] ?? null,
-    forget: async () => (await call('forget_google_access', { owner }))?.[0]?.sealed ?? null,
+    load: async (email) => (await call('google_access', { owner, for_email: email }))?.[0]?.sealed ?? null,
+    forget: async (email) =>
+      ((await call('forget_google_access', { owner, for_email: email })) ?? []).map((row: { sealed: string }) => row.sealed),
   };
   const result = await answer(request, server);
 

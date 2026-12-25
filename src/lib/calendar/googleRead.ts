@@ -7,6 +7,7 @@
 //                                     events: null = that one calendar couldn't be read. One that's
 //                                     missing from the answer isn't on the account any more.
 //   googleKey(id)                   → what den. calls a Google calendar
+//   googleGet(token)                → the `get` for an access token
 //
 // KEYS ARE SCRAMBLED ON PURPOSE. A Google calendar's id is often someone's email address, and
 // roommates' phones receive each event's calendar_key. So den. only ever saves a hash of it.
@@ -17,13 +18,20 @@
 import type { GoogleListed, PhoneEvent } from './merge.ts';
 import { normalizeColor } from './phoneRead.ts';
 
+// Read only: den. asks for two "readonly" permissions, so it can't change anything.
+export const GOOGLE_SCOPES = [
+  'https://www.googleapis.com/auth/calendar.calendarlist.readonly', // which calendars there are
+  'https://www.googleapis.com/auth/calendar.events.readonly', // their events
+];
+
 export type GoogleCalendar = { key: string; events: PhoneEvent[] | null };
 
 // Why Google can't be read:
 //   notAllowed → calendar access wasn't given, or was taken back
+//   notConnected → this account is connected on another device, not here or on the website
 //   apiOff     → the Google Calendar API isn't switched on in the den-app Google project
 //   offline    → no connection · unknown → anything else
-export type GoogleProblem = 'notAllowed' | 'apiOff' | 'offline' | 'unknown';
+export type GoogleProblem = 'notAllowed' | 'notConnected' | 'apiOff' | 'offline' | 'unknown';
 export class GoogleReadError extends Error {
   problem: GoogleProblem;
   constructor(problem: GoogleProblem) {
@@ -34,6 +42,21 @@ export class GoogleReadError extends Error {
 
 // Fetches one address and hands back its JSON, or throws GoogleReadError.
 export type GoogleGet = (url: string) => Promise<unknown>;
+export type GoogleAnswer<T> = { ok: true; data: T } | { ok: false; reason: GoogleProblem };
+
+export const googleGet =
+  (accessToken: string): GoogleGet =>
+  async (url) => {
+    // no-cache: always a fresh answer, never one kept from last time. (Not fetch's own
+    // `cache` option: React Native adds a made-up parameter to the address for it.)
+    const headers = { Authorization: `Bearer ${accessToken}`, 'Cache-Control': 'no-cache' };
+    const res = await fetch(url, { headers }).catch(() => {
+      throw new GoogleReadError('offline');
+    });
+    const body: unknown = await res.json().catch(() => null);
+    if (!res.ok) throw new GoogleReadError(problemFrom(res.status, body));
+    return body;
+  };
 
 const API = 'https://www.googleapis.com/calendar/v3';
 const NAME_MAX = 80; // the database's limit for names and titles (0027_calendar.sql)

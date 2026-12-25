@@ -1,6 +1,7 @@
 // Importing: copy my calendars into den.'s database, so suitemates see my week.
 // Three kinds of calendar:
-//   - straight from Google (Android app: google.ts). The phone asks Google itself.
+//   - straight from Google. This device asks Google itself, with its own permission (Android app:
+//     google.ts) or with a pass from den.'s server (connected on the website: googleServer.ts).
 //   - the phone's own storage (Android app, with permission: device.ts). For Samsung, Outlook…
 //   - added by pasting a link (everywhere: den.'s server opens the link, see links.ts).
 //
@@ -12,9 +13,11 @@
 //   maybeAutoImport(userId)  → importNow, but quietly. On launch it checks everything (`everything`);
 //                              after that, pasted links at most every 10 minutes, they're slow.
 //                              Runs when den. opens or comes back to the front, and every
-//                              30 seconds while it's open in the Android app (_layout.tsx). Never asks for permission.
-//   connectGoogle(userId)    → Google's screens, then lists its calendars. Import afterwards.
-//   refreshGoogleList(userId) → list any calendar made on Google since. null = not connected here.
+//                              30 seconds while it's open (_layout.tsx). Never asks for permission.
+//   connectGoogle(userId)    → Google's screens, then lists its calendars. Import afterwards. The website
+//                              leaves for Google's page; finishGoogleConnect picks up when it's back.
+//   disconnectGoogle(userId, email) → forget one Google account, its calendars and its events.
+//   refreshGoogleList(userId) → list any calendar made on Google since, and say how each account is doing.
 //   lastLinkStates(userId)   → how each pasted link and Google calendar did in the last import on this device.
 //   loadSources / addSources → my calendar settings (which phone calendars are shared, and how).
 //   setSourceMode            → change how one calendar is shared (the Calendar screen's sheet).
@@ -33,11 +36,14 @@ import { readCache, writeCache } from '../deviceCache';
 import { supabase } from '../supabase';
 import { hasCalendarPermission, listPhoneCalendars, readPhoneEvents } from './device';
 import { eventsChanged, loadEvents } from './events';
-import { connectGoogleCalendar, listGoogleCalendars, readGoogleEvents, type ConnectResult } from './google';
-import type { GoogleProblem } from './googleRead';
+import { askOnPhone, connectGoogleCalendar, type ConnectResult } from './google';
+import { listGoogle, readGoogle, type GoogleGet, type GoogleProblem } from './googleRead';
+import { leaveForGoogle, takeGoogleReturn } from './googleReturn';
+import { askThroughServer, connectOnServer, disconnectOnServer, type ServerProblem } from './googleServer';
 import { readLinks, type LinkState } from './links';
 import {
   carryEdits,
+  googleAccounts,
   googleKeysToRead,
   isPhoneKey,
   leftoverPhoneRows,
@@ -80,6 +86,8 @@ function inLine<T>(job: () => Promise<T>): Promise<T> {
 // A second importNow while one is waiting or running gets the same answer.
 let running: Promise<ImportResult> | null = null;
 
+let readsGoogle = false; // did the last import have Google calendars to read?
+
 export function importNow(userId: string): Promise<ImportResult> {
   if (running) return running;
   const mine = inLine(() => runImport(userId, true)).finally(() => {
@@ -100,6 +108,8 @@ export function importAfterChange(userId: string): Promise<ImportResult> {
 // fails, trying again works, and so does the next import (it clears events whose calendar is gone).
 export function resetCalendar(userId: string): Promise<boolean> {
   return inLine(async () => {
+    // Google first: if den.'s server can't be reached, nothing has changed yet and you can try again.
+    if (!(await disconnectOnServer(null))) return false;
     const sources = await supabase.from('calendar_sources').delete().eq('user_id', userId);
     if (sources.error) return false;
     await writeCache(GOOGLE_EMAIL_KEY, userId, null);
@@ -109,40 +119,106 @@ export function resetCalendar(userId: string): Promise<boolean> {
 }
 
 // ── Google ──
-export type GoogleConnect = { ok: true } | { ok: false; reason: Exclude<ConnectResult, { ok: true }>['reason'] | GoogleProblem };
+// Each Google account is its own list of calendars. This phone's own account is asked straight away
+// (google.ts); one connected on the website goes through a pass from den.'s server (googleServer.ts).
+export type GoogleConnect =
+  | { ok: true }
+  | { ok: false; reason: Exclude<ConnectResult, { ok: true }>['reason'] | ServerProblem | 'leaving' };
+export type GoogleAccounts = Record<string, GoogleProblem | null>; // by email. null = working
 
-export function connectGoogle(userId: string): Promise<GoogleConnect> {
+// email = an account to connect again. On the website this leaves for Google's page ('leaving');
+// finishGoogleConnect does the rest when you're back.
+export async function connectGoogle(userId: string, email?: string): Promise<GoogleConnect> {
+  if (Platform.OS === 'web') return { ok: false, reason: (await leaveForGoogle(userId, email)) ? 'leaving' : 'notSetUp' };
   return inLine(async () => {
     const connected = await connectGoogleCalendar();
     if (!connected.ok) return connected;
-    const problem = await matchGoogleList(userId, connected.email);
+    const problem = await matchGoogleList(userId, connected.email, true);
     if (problem) return { ok: false, reason: problem };
+    const before = await phoneAccount(userId);
     await writeCache(GOOGLE_EMAIL_KEY, userId, connected.email);
+    // A phone holds one account. The one before goes, unless the website still has it.
+    if (before && before !== connected.email) {
+      const still = await askThroughServer(userId, before, listGoogle);
+      if (!still.ok && still.reason === 'notConnected') await forgetAccount(userId, before);
+    }
     return { ok: true };
   });
 }
 
-export const googleAccount = (userId: string) => readCache<string>(GOOGLE_EMAIL_KEY, userId);
-
-export async function refreshGoogleList(userId: string): Promise<{ problem: GoogleProblem | null } | null> {
-  if (!(await googleAccount(userId))) return null;
+// Website: back from Google's page? null = no.
+export function finishGoogleConnect(userId: string): Promise<GoogleConnect> | null {
+  const back = takeGoogleReturn(userId);
+  if (!back) return null;
   return inLine(async () => {
-    const email = await googleAccount(userId); // asked again: a reset may have been in line before this
-    return email ? { problem: await matchGoogleList(userId, email) } : null;
+    if (!back.ok) return back;
+    const connected = await connectOnServer(userId, back.swap);
+    if (!connected.ok) return connected;
+    const problem = await matchGoogleList(userId, connected.email, false);
+    return problem ? { ok: false, reason: problem } : { ok: true };
   });
 }
 
-// Makes my calendar list match the Google account (planGoogleList). null = done.
-async function matchGoogleList(userId: string, email: string): Promise<GoogleProblem | null> {
-  const google = await listGoogleCalendars(email);
+// Disconnect one account: its calendars and events leave den. The server goes first: if it can't be
+// reached, the account is still listed, so you can try again.
+export function disconnectGoogle(userId: string, email: string): Promise<boolean> {
+  return inLine(async () => {
+    if (!(await disconnectOnServer(email))) return false;
+    if (!(await forgetAccount(userId, email))) return false;
+    if ((await phoneAccount(userId)) === email) await writeCache(GOOGLE_EMAIL_KEY, userId, null);
+    return true;
+  });
+}
+
+async function forgetAccount(userId: string, email: string): Promise<boolean> {
+  const mine = (await loadSources(userId))?.filter((s) => s.account === email).map((s) => s.calendar_key);
+  if (!mine) return false;
+  if (mine.length === 0) return true;
+  const events = await supabase.from('calendar_events').delete().eq('user_id', userId).in('calendar_key', mine);
+  if (events.error) return false;
+  eventsChanged();
+  const sources = await supabase.from('calendar_sources').delete().eq('user_id', userId).in('calendar_key', mine);
+  return !sources.error;
+}
+
+// The account connected on this phone (never on the website).
+export async function phoneAccount(userId: string): Promise<string | null> {
+  return (await readCache<string>(GOOGLE_EMAIL_KEY, userId))?.toLowerCase() ?? null;
+}
+
+const askGoogle = <T>(userId: string, email: string, onPhone: boolean, question: (get: GoogleGet) => Promise<T>) =>
+  onPhone ? askOnPhone(email, question) : askThroughServer(userId, email, question);
+
+// Checks every account for calendars made or deleted on Google since. null = den. couldn't be reached.
+export function refreshGoogleList(userId: string): Promise<GoogleAccounts | null> {
+  return inLine(async () => {
+    const sources = await loadSources(userId);
+    if (!sources) return null;
+    const phone = await phoneAccount(userId);
+    const accounts: GoogleAccounts = {};
+    for (const email of new Set([...(phone ? [phone] : []), ...googleAccounts(sources)])) {
+      accounts[email] = await matchGoogleList(userId, email, email === phone);
+    }
+    return accounts;
+  });
+}
+
+// Makes my calendar list match one Google account (planGoogleList). null = done.
+async function matchGoogleList(userId: string, email: string, onPhone: boolean): Promise<GoogleProblem | null> {
+  const google = await askGoogle(userId, email, onPhone, listGoogle);
   if (!google.ok) return google.reason;
   const listed = await loadSources(userId);
   if (!listed) return 'offline';
   const phone = (await hasCalendarPermission()) ? await listPhoneCalendars().catch(() => null) : null;
-  const { add, remove } = planGoogleList(google.data, phone, listed, email);
+  const { add, remove, adopt } = planGoogleList(google.data, phone, listed, email);
   if (!(await addSources(userId, add))) return 'offline';
+  const mine = () => supabase.from('calendar_sources');
+  if (adopt.length > 0) {
+    const { error } = await mine().update({ account: email }).eq('user_id', userId).in('calendar_key', adopt);
+    if (error) return 'offline';
+  }
   if (remove.length > 0) {
-    const { error } = await supabase.from('calendar_sources').delete().eq('user_id', userId).in('calendar_key', remove);
+    const { error } = await mine().delete().eq('user_id', userId).in('calendar_key', remove);
     if (error) return 'offline';
   }
   return null;
@@ -154,7 +230,9 @@ export function maybeAutoImport(userId: string, everything = false): void {
     const last = await readCache<number>(LAST_IMPORT_KEY, userId);
     if (last && Date.now() - last < AUTO_EVERY_MS) return;
     const links = await readCache<number>(LAST_LINKS_KEY, userId);
-    if (links && Date.now() - links < LINKS_EVERY_MS) await inLine(() => runImport(userId, false));
+    const linksFresh = !!links && Date.now() - links < LINKS_EVERY_MS;
+    if (Platform.OS === 'web' && !readsGoogle && linksFresh) return; // nothing else to check there
+    if (linksFresh) await inLine(() => runImport(userId, false));
     else await importNow(userId);
   })().catch(() => {}); // quiet: the next one tries again
 }
@@ -167,7 +245,7 @@ export async function lastLinkStates(userId: string): Promise<Record<string, Lin
 export async function loadSources(userId: string): Promise<SourceSetting[] | null> {
   const { data, error } = await supabase
     .from('calendar_sources')
-    .select('calendar_key, name, color, mode')
+    .select('calendar_key, name, color, mode, account')
     .eq('user_id', userId);
   if (error || !data) return null;
   return data as SourceSetting[];
@@ -215,11 +293,12 @@ async function runImport(userId: string, withLinks: boolean): Promise<ImportResu
 
   // 1. Read every kind at the same time. null = couldn't, so that kind's rows stay as they are.
   const linkKeys = withLinks ? linkKeysToRead(sources) : [];
-  const googleKeys = Platform.OS === 'web' ? [] : googleKeysToRead(sources); // the website can't ask Google
+  const googleKeys = googleKeysToRead(sources);
+  readsGoogle = googleKeys.length > 0;
   const [phone, linked, google] = await Promise.all([
     readPhone(phoneKeysToRead(sources)),
     linkKeys.length > 0 ? readLinks() : [], // no shared links: don't bother the server
-    readGoogleFor(userId, googleKeys),
+    readGoogleFor(userId, sources.filter((s) => googleKeys.includes(s.calendar_key))),
   ]);
 
   // Reading can take 10 seconds. If something was changed or removed meanwhile (here or on
@@ -233,14 +312,19 @@ async function runImport(userId: string, withLinks: boolean): Promise<ImportResu
     ? {}
     : ((await readCache<Record<string, LinkState>>(LINK_STATES_KEY, userId)) ?? {});
   for (const key of linkKeys) links[key] = linked?.find((c) => c.key === key)?.status ?? 'retry';
-  for (const c of google) links[c.key] = c.status;
+  // Connected on another device only: that one keeps it up to date, so there's nothing to say here.
+  const elsewhere = new Set(google.filter((c) => c.status === 'elsewhere').map((c) => c.key));
+  for (const c of google) {
+    if (c.status === 'elsewhere') delete links[c.key];
+    else links[c.key] = c.status;
+  }
   const readable = [...(linked ?? []), ...google].filter((c) => c.status === 'ok');
   const okKeys = new Set(readable.map((c) => c.key));
 
   // Rows from a phone calendar Google has taken over go, once Google's own are really here
   // (their edits move across below).
   const leftovers = leftoverPhoneRows(stored, sources);
-  const googleHere = googleKeysToRead(sources).every((key) => okKeys.has(key));
+  const googleHere = googleKeysToRead(sources).every((key) => okKeys.has(key) || elsewhere.has(key));
   const phoneSide = (phone ? phoneRows(stored) : leftovers).filter((r) => googleHere || !leftovers.includes(r));
 
   // 2. Work out the difference, comparing only what was really read.
@@ -302,19 +386,28 @@ async function runImport(userId: string, withLinks: boolean): Promise<ImportResu
 }
 
 // My shared Google calendars, in the same shape as pasted links. 'stopped' = connect again.
-async function readGoogleFor(userId: string, keys: string[]): Promise<{ key: string; status: LinkState; events: PhoneEvent[] }[]> {
-  if (keys.length === 0) return [];
-  const all = (status: LinkState) => keys.map((key) => ({ key, status, events: [] }));
-  const email = await googleAccount(userId);
-  if (!email) return all('stopped');
+type GoogleReadCalendar = { key: string; status: LinkState | 'elsewhere'; events: PhoneEvent[] };
+async function readGoogleFor(userId: string, shared: SourceSetting[]): Promise<GoogleReadCalendar[]> {
+  if (shared.length === 0) return [];
+  const phone = await phoneAccount(userId);
+  const byAccount = new Map<string | null, string[]>();
+  for (const s of shared) {
+    const account = s.account ?? phone; // no account yet? Before 0033 only a phone could connect
+    byAccount.set(account, [...(byAccount.get(account) ?? []), s.calendar_key]);
+  }
   const { from, to } = importWindow(new Date());
-  const answer = await readGoogleEvents(email, keys, from, to);
-  if (!answer.ok) return all(answer.reason === 'notAllowed' ? 'stopped' : 'retry');
-  return keys.map((key) => {
-    const found = answer.data.find((c) => c.key === key);
-    if (!found) return { key, status: 'ok', events: [] }; // deleted on Google: its events go too
-    return { key, status: found.events ? 'ok' : 'retry', events: found.events ?? [] };
-  });
+  const read = async ([email, keys]: [string | null, string[]]): Promise<GoogleReadCalendar[]> => {
+    const all = (status: GoogleReadCalendar['status']) => keys.map((key) => ({ key, status, events: [] }));
+    if (!email) return all('elsewhere');
+    const answer = await askGoogle(userId, email, email === phone, (get) => readGoogle(get, from, to, keys));
+    if (!answer.ok) return all(answer.reason === 'notConnected' ? 'elsewhere' : answer.reason === 'notAllowed' ? 'stopped' : 'retry');
+    return keys.map((key) => {
+      const found = answer.data.find((c) => c.key === key);
+      if (!found) return { key, status: 'ok', events: [] }; // deleted on Google: its events go too
+      return { key, status: found.events ? 'ok' : 'retry', events: found.events ?? [] };
+    });
+  };
+  return (await Promise.all([...byAccount].map(read))).flat(); // one account failing doesn't stop the others
 }
 
 async function readPhone(keys: string[]): Promise<PhoneEvent[] | null> {

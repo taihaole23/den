@@ -120,6 +120,8 @@ await check('connect: asks Google with the code, its proof and our secret', asyn
 });
 await check('connect: hands back both permissions and whose account it is', async () =>
   same(await google(200, GOOD).exchange(SWAP), { ok: true, refreshToken: REFRESH, accessToken: ACCESS, expiresIn: 3599, email: 'zoë@x.com' }));
+await check('connect: the account\'s email is always in lower case', async () =>
+  same((await google(200, { ...GOOD, id_token: idToken({ ...CLAIMS, email: 'Me@X.com' }) }).exchange(SWAP)).email, 'me@x.com'));
 await checkEach([LIST, EVENTS], (scope) => `connect: ${scope.split('.').at(-2)} unticked → notAllowed`, async (scope) =>
   same(await google(200, { ...GOOD, scope: SCOPE.replace(scope, '') }).exchange(SWAP), { ok: false, reason: 'notAllowed' }));
 await check('connect: an old or used code → expired', async () =>
@@ -186,8 +188,11 @@ await check('logs: never anything Google or fetch wrote freely', async () => {
 // C. What the website may ask
 // ---------------------------------------------------------------------
 const CONNECT = { action: 'connect', ...SWAP };
-await check('allowed: connect, access, disconnect', () =>
-  same([CONNECT, { action: 'access' }, { action: 'disconnect' }].map(parseRequest), [CONNECT, { action: 'access' }, { action: 'disconnect' }]));
+const ACCOUNT = { action: 'access', email: 'me@x.com' };
+const LEAVE = { action: 'disconnect', email: 'me@x.com' };
+const LEAVE_ALL = { action: 'disconnect', email: null };
+await check('allowed: connect, access, disconnect one, disconnect all', () =>
+  same([CONNECT, ACCOUNT, LEAVE, LEAVE_ALL].map(parseRequest), [CONNECT, ACCOUNT, LEAVE, LEAVE_ALL]));
 await check('allowed: the address used while building', () =>
   parseRequest({ ...CONNECT, redirect: 'http://localhost:8081/calendar' }) !== null || 'refused');
 await checkEach([
@@ -196,7 +201,12 @@ await checkEach([
   ['no action', {}],
   ['an unknown action', { action: 'read' }],
   ['a built-in name as the action', { action: 'constructor' }],
-  ['someone else\'s id', { action: 'access', owner: OTHER }],
+  ['someone else\'s id', { ...ACCOUNT, owner: OTHER }],
+  ['access without an account', { action: 'access' }],
+  ['access to all accounts at once', { action: 'access', email: null }],
+  ['disconnect without saying which', { action: 'disconnect' }],
+  ['an account that isn\'t text', { ...ACCOUNT, email: 5 }],
+  ['a giant account', { ...ACCOUNT, email: 'x'.repeat(321) }],
   ['connect without a code', { ...CONNECT, code: undefined }],
   ['an empty code', { ...CONNECT, code: '' }],
   ['a giant code', { ...CONNECT, code: 'x'.repeat(2001) }],
@@ -206,72 +216,99 @@ await checkEach([
   ['another site\'s address', { ...CONNECT, redirect: 'https://evil.example/app/calendar' }],
 ], ([label]) => `refused: ${label}`, ([, body]) => same(parseRequest(body), null));
 
-// A pretend server. `saved` is the one row, `did` is what happened, in order.
-function server({ saved = null, exchange, refresh, save = 'ok', revoked = true, unseals = true } = {}) {
+// A pretend server. `saved` is what's kept, by account; `did` is what happened, in order.
+function server({ saved = {}, exchange, refresh, save = 'ok', revoked = () => true, unseals = true } = {}) {
+  const kept = { ...saved };
   const did = [];
   return {
     did,
-    row: () => saved,
+    kept,
     exchange: async () => exchange ?? { ok: true, refreshToken: REFRESH, accessToken: ACCESS, expiresIn: 3599, email: 'me@x.com' },
     refresh: async (token) => { did.push(`refresh ${token}`); return refresh ?? { ok: true, accessToken: ACCESS, expiresIn: 3599 }; },
-    revoke: async (token) => { did.push(`revoke ${token}`); return revoked; },
+    revoke: async (token) => { did.push(`revoke ${token}`); return revoked(token); },
     seal: async (text) => `locked(${text})`,
     unseal: async (sealed) => (unseals ? sealed.slice(7, -1) : null),
-    save: async (email, sealed) => { if (save === 'ok') saved = { email, sealed }; return save; },
-    load: async () => saved,
-    forget: async () => { did.push('forget'); const old = saved; saved = null; return old && old.sealed; },
+    save: async (email, sealed) => { if (save === 'ok') kept[email] = sealed; return save; },
+    load: async (email) => kept[email] ?? null,
+    forget: async (email) => {
+      did.push('forget');
+      const going = Object.keys(kept).filter((k) => email === null || k === email);
+      return going.map((k) => { const old = kept[k]; delete kept[k]; return old; });
+    },
   };
 }
-const ROW = { email: 'me@x.com', sealed: `locked(${REFRESH})` };
+const MINE = { 'me@x.com': `locked(${REFRESH})` };
+const TWO = { ...MINE, 'school@x.com': 'locked(school-token)' };
 
 await check('connect: saves the permission locked, answers with a pass', async () => {
   const s = server();
-  return same([await answer(CONNECT, s), s.row()], [{ ok: true, email: 'me@x.com', accessToken: ACCESS, expiresIn: 3599 }, ROW]);
+  return same([await answer(CONNECT, s), s.kept], [{ ok: true, email: 'me@x.com', accessToken: ACCESS, expiresIn: 3599 }, MINE]);
 });
 await check('connect: Google said no → its reason, and the old connection stays', async () => {
-  const s = server({ saved: ROW, exchange: { ok: false, reason: 'notAllowed' } });
-  return same([await answer(CONNECT, s), s.row()], [{ ok: false, reason: 'notAllowed' }, ROW]);
+  const s = server({ saved: MINE, exchange: { ok: false, reason: 'notAllowed' } });
+  return same([await answer(CONNECT, s), s.kept], [{ ok: false, reason: 'notAllowed' }, MINE]);
 });
 await check('connect: not in a suite → noSuite, and no pass', async () =>
   same(await answer(CONNECT, server({ save: 'no_suite' })), { ok: false, reason: 'noSuite' }));
+await check('connect: too many accounts → full, and no pass', async () =>
+  same(await answer(CONNECT, server({ save: 'full' })), { ok: false, reason: 'full' }));
+await check('connect a second account: the first stays', async () => {
+  const s = server({ saved: { 'school@x.com': 'locked(school-token)' } });
+  await answer(CONNECT, s);
+  return same(Object.keys(s.kept).sort(), ['me@x.com', 'school@x.com']);
+});
+await check('access: opens the account that was asked for', async () => {
+  const s = server({ saved: TWO });
+  await answer({ action: 'access', email: 'school@x.com' }, s);
+  return same(s.did, ['refresh school-token']);
+});
+await check('disconnect one: the other stays connected', async () => {
+  const s = server({ saved: TWO });
+  await answer(LEAVE, s);
+  return same([Object.keys(s.kept), s.did], [['school@x.com'], ['forget', `revoke ${REFRESH}`]]);
+});
+await check('disconnect all: every one is cancelled; one failing is said', async () => {
+  const s = server({ saved: TWO, revoked: (token) => token !== 'school-token' });
+  return same([await answer(LEAVE_ALL, s), s.kept, s.did.length], [{ ok: true, revoked: false }, {}, 3]);
+});
 await check('connect again: never cancels at Google (that would cut off the new one too)', async () => {
-  const s = server({ saved: ROW });
+  const s = server({ saved: MINE });
   await answer(CONNECT, s);
   return same(s.did, []);
 });
 await check('access: unlocks mine and answers with a pass', async () => {
-  const s = server({ saved: ROW });
-  return same([await answer({ action: 'access' }, s), s.did], [{ ok: true, email: 'me@x.com', accessToken: ACCESS, expiresIn: 3599 }, [`refresh ${REFRESH}`]]);
+  const s = server({ saved: MINE });
+  return same([await answer(ACCOUNT, s), s.did], [{ ok: true, email: 'me@x.com', accessToken: ACCESS, expiresIn: 3599 }, [`refresh ${REFRESH}`]]);
 });
 await check('access: never connected → notConnected, Google isn\'t asked', async () => {
   const s = server();
-  return same([await answer({ action: 'access' }, s), s.did], [{ ok: false, reason: 'notConnected' }, []]);
+  return same([await answer(ACCOUNT, s), s.did], [{ ok: false, reason: 'notConnected' }, []]);
 });
 await check('access: can\'t be unlocked (the key was replaced) → notAllowed, Google isn\'t asked', async () => {
-  const s = server({ saved: ROW, unseals: false });
-  return same([await answer({ action: 'access' }, s), s.did], [{ ok: false, reason: 'notAllowed' }, []]);
+  const s = server({ saved: MINE, unseals: false });
+  return same([await answer(ACCOUNT, s), s.did], [{ ok: false, reason: 'notAllowed' }, []]);
 });
 await checkEach(['notAllowed', 'retry'], (reason) => `access: ${reason} from Google is passed on, the row stays`, async (reason) => {
-  const s = server({ saved: ROW, refresh: { ok: false, reason } });
-  return same([await answer({ action: 'access' }, s), s.row()], [{ ok: false, reason }, ROW]);
+  const s = server({ saved: MINE, refresh: { ok: false, reason } });
+  return same([await answer(ACCOUNT, s), s.kept], [{ ok: false, reason }, MINE]);
 });
 await check('disconnect: den. forgets first, then tells Google', async () => {
-  const s = server({ saved: ROW });
-  return same([await answer({ action: 'disconnect' }, s), s.row(), s.did], [{ ok: true, revoked: true }, null, ['forget', `revoke ${REFRESH}`]]);
+  const s = server({ saved: MINE });
+  return same([await answer(LEAVE, s), s.kept, s.did], [{ ok: true, revoked: true }, {}, ['forget', `revoke ${REFRESH}`]]);
 });
 await check('disconnect: Google can\'t be reached → still forgotten, and says so', async () => {
-  const s = server({ saved: ROW, revoked: false });
-  return same([await answer({ action: 'disconnect' }, s), s.row()], [{ ok: true, revoked: false }, null]);
+  const s = server({ saved: MINE, revoked: () => false });
+  return same([await answer(LEAVE, s), s.kept], [{ ok: true, revoked: false }, {}]);
 });
 await check('disconnect: can\'t be unlocked → still forgotten, Google not told', async () => {
-  const s = server({ saved: ROW, unseals: false });
-  return same([await answer({ action: 'disconnect' }, s), s.row(), s.did], [{ ok: true, revoked: false }, null, ['forget']]);
+  const s = server({ saved: MINE, unseals: false });
+  return same([await answer(LEAVE, s), s.kept, s.did], [{ ok: true, revoked: false }, {}, ['forget']]);
 });
 await check('disconnect: nothing to forget is fine', async () =>
-  same(await answer({ action: 'disconnect' }, server()), { ok: true, revoked: true }));
+  same(await answer(LEAVE, server()), { ok: true, revoked: true }));
 await check('no answer ever contains the lasting permission', async () => {
   const answers = [];
-  for (const request of [CONNECT, { action: 'access' }, { action: 'disconnect' }]) answers.push(await answer(request, server({ saved: ROW })));
+  for (const request of [CONNECT, ACCOUNT, LEAVE, LEAVE_ALL]) answers.push(await answer(request, server({ saved: MINE })));
   return !JSON.stringify(answers).includes('refresh-secret') || JSON.stringify(answers);
 });
 

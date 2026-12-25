@@ -68,7 +68,7 @@ Run, wait for "Success", then do the next one.
    select vault.create_secret('https://<project-ref>.supabase.co', 'project_url');
    ```
 
-3. Run `0020` to `0031`.
+3. Run `0020` to `0033`.
 
 If a file gives an error, stop there and don't skip it: the later files build on it. Two likely ones:
 
@@ -160,6 +160,9 @@ select decrypted_secret from vault.decrypted_secrets where name = 'send_pings_se
 ```
 
 Supabase adds the other secrets the functions need by itself. Afterwards: `npx supabase@3.5.0 logout`.
+
+**Order, for Google Calendar on the website:** `0032`, then `0033`, the secrets, the function, and only then push the
+website and run `eas update`. The new app asks for a column that `0033` adds, and pushing puts the website live.
 
 ## 7. Test it from your computer first
 

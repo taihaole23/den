@@ -10,7 +10,7 @@
 
 import '../lib/webPointerFix'; // must run before any gestures do
 import { useEffect } from 'react';
-import { AppState, Platform, useWindowDimensions } from 'react-native';
+import { AppState, useWindowDimensions } from 'react-native';
 import type { ViewStyle } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
@@ -255,8 +255,7 @@ export default function RootLayout() {
 }
 
 // Keeps my week up to date: imports my calendars when den. opens, each time it comes back to the
-// front, and every 30 seconds while it's open on a phone (the website only has pasted links, which
-// are checked every 10 minutes at most). Never shows a popup.
+// front, and every 30 seconds while it's open (pasted links: every 10 minutes at most). Never shows a popup.
 const CALENDAR_CHECK_MS = 30_000;
 function CalendarAutoImport() {
   const { userId } = useSession();
@@ -266,12 +265,9 @@ function CalendarAutoImport() {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') maybeAutoImport(userId);
     });
-    const timer =
-      Platform.OS === 'web'
-        ? undefined
-        : setInterval(() => {
-            if (AppState.currentState === 'active') maybeAutoImport(userId);
-          }, CALENDAR_CHECK_MS);
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') maybeAutoImport(userId);
+    }, CALENDAR_CHECK_MS);
     return () => {
       sub.remove();
       clearInterval(timer);

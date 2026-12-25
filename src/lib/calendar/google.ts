@@ -2,14 +2,14 @@
 // (device.ts) can miss events that Google Calendar shows; this skips it.
 //
 //   connectGoogleCalendar()          → Google's "choose an account" and "allow den.?" screens
-//   listGoogleCalendars(email)       → that account's calendars
-//   readGoogleEvents(email, keys, …) → the events of these calendars (googleRead.ts)
+//   askOnPhone(email, question)      → ask Google something about the account connected on this phone
+//                                      (listGoogle or readGoogle, googleRead.ts)
 //
-// The last two never show a screen: if Google wants to ask something, they answer 'notAllowed'
-// and the Calendar page offers to reconnect. sync.ts calls them one at a time, because Google's
-// tool refuses to do two things at once.
+// askOnPhone never shows a screen: if Google wants to ask something, it answers 'notAllowed'
+// and the Calendar page offers to reconnect. sync.ts calls it one at a time, because Google's
+// tool refuses to do two things at once. Google's tool also holds one account at a time; other
+// accounts are connected on the website, and read with a pass from den.'s server (googleServer.ts).
 //
-// Read only: den. asks for two "readonly" permissions, so it can't change anything.
 // The access token comes from Google Play services each time and lives about an hour. It goes to
 // Google and nowhere else: never save it, log it, or send it to den.'s server.
 //
@@ -18,18 +18,11 @@
 import { GoogleSignin, isErrorWithCode, isSuccessResponse } from '@react-native-google-signin/google-signin';
 
 import { configureGoogle, readGoogleError } from '../googleSignIn';
-import { GoogleReadError, listGoogle, problemFrom, readGoogle, type GoogleCalendar, type GoogleGet, type GoogleProblem } from './googleRead';
-import type { GoogleListed } from './merge';
-
-const SCOPES = [
-  'https://www.googleapis.com/auth/calendar.calendarlist.readonly', // which calendars there are
-  'https://www.googleapis.com/auth/calendar.events.readonly', // their events
-];
+import { GOOGLE_SCOPES as SCOPES, GoogleReadError, googleGet, type GoogleAnswer, type GoogleGet } from './googleRead';
 
 export type ConnectResult =
   | { ok: true; email: string }
   | { ok: false; reason: ReturnType<typeof readGoogleError> | 'notAllowed' };
-export type GoogleAnswer<T> = { ok: true; data: T } | { ok: false; reason: GoogleProblem };
 
 export async function connectGoogleCalendar(): Promise<ConnectResult> {
   if (!configureGoogle(SCOPES)) return { ok: false, reason: 'notSetUp' };
@@ -43,49 +36,28 @@ export async function connectGoogleCalendar(): Promise<ConnectResult> {
     // Google lets people untick permissions on its screen.
     const { scopes, user } = response.data;
     if (!SCOPES.every((s) => scopes.includes(s))) return { ok: false, reason: 'notAllowed' };
-    return { ok: true, email: user.email };
+    return { ok: true, email: user.email.toLowerCase() }; // how den. keeps it everywhere
   } catch (error) {
     return { ok: false, reason: readGoogleError(error) };
   }
 }
 
-export const listGoogleCalendars = (email: string): Promise<GoogleAnswer<GoogleListed[]>> => ask(email, listGoogle);
-
-export const readGoogleEvents = (
-  email: string,
-  keys: string[],
-  from: Date,
-  to: Date
-): Promise<GoogleAnswer<GoogleCalendar[]>> => ask(email, (get) => readGoogle(get, from, to, keys));
-
-async function ask<T>(email: string, question: (get: GoogleGet) => Promise<T>): Promise<GoogleAnswer<T>> {
+export async function askOnPhone<T>(email: string, question: (get: GoogleGet) => Promise<T>): Promise<GoogleAnswer<T>> {
   try {
     if (!configureGoogle(SCOPES)) return { ok: false, reason: 'unknown' };
     // Still the same account, and still allowed? (Checked without showing anything.)
     const who = await GoogleSignin.signInSilently();
-    if (who.type !== 'success' || who.data.user.email !== email || !SCOPES.every((s) => who.data.scopes.includes(s))) {
+    if (who.type !== 'success' || who.data.user.email.toLowerCase() !== email || !SCOPES.every((s) => who.data.scopes.includes(s))) {
       return { ok: false, reason: 'notAllowed' };
     }
-    let { accessToken } = await GoogleSignin.getTokens();
-    const get: GoogleGet = async (url) => {
-      // no-cache: always a fresh answer, never one Android kept from last time. (Not fetch's own
-      // `cache` option: React Native adds a made-up parameter to the address for it.)
-      const headers = { Authorization: `Bearer ${accessToken}`, 'Cache-Control': 'no-cache' };
-      const res = await fetch(url, { headers }).catch(() => {
-        throw new GoogleReadError('offline');
-      });
-      const body: unknown = await res.json().catch(() => null);
-      if (!res.ok) throw new GoogleReadError(problemFrom(res.status, body));
-      return body;
-    };
+    const { accessToken } = await GoogleSignin.getTokens();
     try {
-      return { ok: true, data: await question(get) };
+      return { ok: true, data: await question(googleGet(accessToken)) };
     } catch (error) {
       if (!(error instanceof GoogleReadError) || error.problem !== 'notAllowed') throw error;
       // The phone may have kept an old token: drop it and try once with a new one.
       await GoogleSignin.clearCachedAccessToken(accessToken);
-      ({ accessToken } = await GoogleSignin.getTokens());
-      return { ok: true, data: await question(get) };
+      return { ok: true, data: await question(googleGet((await GoogleSignin.getTokens()).accessToken)) };
     }
   } catch (error) {
     if (error instanceof GoogleReadError) return { ok: false, reason: error.problem };

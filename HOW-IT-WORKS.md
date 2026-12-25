@@ -1507,9 +1507,21 @@ A phone's own calendar storage can miss events that Google Calendar shows. So th
 - **Your email stays private:** Google names calendars after your email, so den. saves a scrambled version instead.
 - **Test it:** `node scripts/test-calendar-google.mts` and `node scripts/test-calendar-merge.mts` → all PASS.
 
+### Google Calendar on the website, and more than one account
+Profile → Calendar on the website now has **Connect Google Calendar**. Each Google account gets its own list, titled with
+its email, so you can share one calendar from school and keep the personal ones private.
+- **Connecting:** the page goes to Google, you tap Allow, and it comes back with a one-time code. `googleReturn.web.ts` keeps
+  that code safe, and den.'s server swaps it for the real permission.
+- **Adding another:** under **add another** → Google account. Each calendar remembers its account (`0033`), so checking one
+  account never touches the other's calendars.
+- **Phone and website together:** the Android app reads accounts you connected on the website too. An account that only works
+  on your phone shows **Connect it here too** on the website.
+- **Disconnect:** tap twice under an account. Its calendars and events leave den. everywhere.
+- **Try it without a real account:** `scripts/local/fake-session.js` has a pretend Google.
+
 ### Google Calendar on the website (the server's part)
 A browser may only read Google Calendar for about an hour. So den.'s server keeps the long-lasting permission, and gives
-the browser a short pass each time. The website's button comes next; nothing uses this yet.
+the browser a short pass each time.
 - **Where:** `supabase/functions/google-calendar/`. `seal.ts` locks the permission, `google.ts` talks to Google,
   `request.ts` decides what the website may ask, `index.ts` checks who's signed in.
 - **Three things it can do:** *connect* (save the permission, locked), *access* (a new pass), *disconnect* (forget it and

@@ -2,15 +2,9 @@
 // The rest of that page's words are in calendarCopy.ts.
 
 import type { LinkProblem, LinkState } from './calendar/links';
-import type { CalendarMode } from './calendar/types';
-import { startsAsLine } from './calendarCopy';
 
 export const calendarLinkCopy = {
-  // The website's card, with nothing added yet.
-  cardTitle: 'Bring your week in.',
-  cardLine: (mode: CalendarMode) => `Paste a calendar link and roommates can see when you're free. ${startsAsLine(mode)}`,
   paste: 'Paste calendar link',
-  addAnother: 'Add another link',
 
   // The sheet: paste it…
   pasteTitle: 'Paste your link.',

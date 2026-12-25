@@ -27,12 +27,13 @@ type Props = {
   subtitle: string; // shown when calm
   warning: () => string; // shown while red; worked out at the first tap
   onConfirm: () => Promise<string | void>; // a string = it failed, and that's what to show
+  flat?: boolean; // inside a <Group>: no card of its own
   resetWhenDone?: boolean; // worked → back to calm, for actions that keep you on the page
 };
 
 type Phase = 'calm' | 'confirming' | 'busy';
 
-export function ConfirmRow({ icon: Icon, title, confirmTitle, busyTitle, subtitle, warning, onConfirm, resetWhenDone }: Props) {
+export function ConfirmRow({ icon: Icon, title, confirmTitle, busyTitle, subtitle, warning, onConfirm, flat, resetWhenDone }: Props) {
   const [phase, setPhase] = useState<Phase>('calm');
   const [warningLine, setWarningLine] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -70,7 +71,7 @@ export function ConfirmRow({ icon: Icon, title, confirmTitle, busyTitle, subtitl
 
   return (
     <PressableScale
-      style={[styles.row, !Icon && styles.rowNoIcon]}
+      style={[styles.row, !Icon && styles.rowNoIcon, flat && styles.rowFlat]}
       onPress={press}
       accessibilityRole="button"
       accessibilityLabel={shownTitle}
@@ -104,6 +105,12 @@ const styles = StyleSheet.create({
   },
   rowNoIcon: {
     paddingHorizontal: 20, // lines up with Settings' other rows
+  },
+  rowFlat: {
+    borderRadius: 0,
+    boxShadow: 'none',
+    elevation: 0,
+    shadowOpacity: 0,
   },
   icon: {
     width: touchTarget,

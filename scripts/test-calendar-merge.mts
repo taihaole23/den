@@ -4,7 +4,7 @@
 // Run it:  node scripts/test-calendar-merge.mts
 //   → every line should say PASS.
 
-import { carryEdits, googleKeysToRead, hasPhoneCalendar, isLinkKey, leftoverPhoneRows, planGoogleList, withoutGoogle, remoteRowsToCompare, modeForNew, newSources, phoneKeysToRead, phoneRows, planSync, titlesToClear, toRow } from '../src/lib/calendar/merge.ts';
+import { carryEdits, googleAccounts, googleKeysToRead, hasPhoneCalendar, isLinkKey, leftoverPhoneRows, planGoogleList, withoutGoogle, remoteRowsToCompare, modeForNew, newSources, phoneKeysToRead, phoneRows, planSync, titlesToClear, toRow } from '../src/lib/calendar/merge.ts';
 import type { PhoneCalendar, PhoneEvent, SourceSetting } from '../src/lib/calendar/merge.ts';
 import type { CalendarEventRow } from '../src/lib/calendar/types.ts';
 
@@ -287,15 +287,28 @@ const takeover = planGoogleList(google, onThisPhone, before, 'Me@gmail.com');
 check('each calendar keeps its sharing choice (a private one stays private)', takeover.add.map((s) => [s.calendar_key, s.mode]), [['google:me', 'busy'], ['google:club', 'off'], ['google:new', 'titles']]);
 check('…and only the phone copies of that account go', takeover.remove, ['7', '8']);
 const settled = [...takeover.add, source('titles', '9'), source('titles', 'link:a')];
-check('running it again changes nothing', planGoogleList(google, onThisPhone, settled, me), { add: [], remove: [] });
+check('running it again changes nothing', planGoogleList(google, onThisPhone, settled, me), { add: [], remove: [], adopt: [] });
 check('a calendar deleted on Google leaves the list', planGoogleList(google.slice(0, 2), onThisPhone, settled, me).remove, ['google:new']);
 check('phone unreadable → goes by name', planGoogleList([google[1]], null, [{ ...source('off', '8'), name: 'Club' }, source('titles', '9')], me), {
-  add: [{ calendar_key: 'google:club', name: 'Club', color: '#3DBE6A', mode: 'off' }], remove: ['8'],
+  add: [{ calendar_key: 'google:club', name: 'Club', color: '#3DBE6A', mode: 'off', account: me }], remove: ['8'], adopt: [],
 });
 const keyOf = (id: string) => (id === me ? 'google:me' : 'google:other');
-check('phone copies of the connected account are not offered again', withoutGoogle(onThisPhone, settled, me, keyOf).map((c) => c.key), ['9']);
-check('…nor, on a second phone, ones Google already covers', withoutGoogle(onThisPhone, settled, null, keyOf).map((c) => c.key), ['8', '9']);
+check('phone copies of the connected account are not offered again', withoutGoogle(onThisPhone, settled, [me], keyOf).map((c) => c.key), ['9']);
+check('…nor, on a second phone, ones Google already covers', withoutGoogle(onThisPhone, settled, [], keyOf).map((c) => c.key), ['8', '9']);
 check('leftover rows: only from phone calendars no longer listed', leftoverPhoneRows([phone7, gRow, stored('q', { calendar_key: '9' })], settled), [phone7]);
+
+// ─── Two Google accounts ───
+const school = 'me@school.edu';
+const schoolCal = { key: 'google:school', id: school, name: 'School', color: '#3DBE6A' };
+const inAccount = (key: string, account: string | null, mode: SourceSetting['mode'] = 'titles') => ({ ...source(mode, key), account });
+const twoAccounts = [inAccount('google:me', me), inAccount('google:school', school, 'off')];
+check('checking one account leaves the other account\'s calendars alone', [planGoogleList([google[0]], [], twoAccounts, me), planGoogleList([schoolCal], [], twoAccounts, school)], [{ add: [], remove: [], adopt: [] }, { add: [], remove: [], adopt: [] }]);
+check('a new calendar says which account it came from', planGoogleList([google[0], google[1]], [], twoAccounts, 'Me@Gmail.com').add.map((s) => [s.calendar_key, s.account]), [['google:club', me]]);
+check('a calendar both accounts have stays with the first', planGoogleList([schoolCal, google[0]], [], twoAccounts, school), { add: [], remove: [], adopt: [] });
+check('listed before den. kept accounts → it gets this one', planGoogleList([google[0]], [], [inAccount('google:me', null, 'busy')], me), { add: [], remove: [], adopt: ['google:me'] });
+check('…but one this account doesn\'t have is left alone', planGoogleList([google[0]], [], [inAccount('google:x', null)], me).remove, []);
+check('googleAccounts: each once, in order; none for phone and links', googleAccounts([...twoAccounts, inAccount('google:club', me), inAccount('google:old', null), source('titles', '7'), source('titles', 'link:a')]), [me, school]);
+check('phone copies of a second connected account are not offered either', withoutGoogle([phoneCal('5', 'School', school, 'x@group')], twoAccounts, [me, school], keyOf), []);
 
 // ─── Edits move to Google's copy ───
 const hidden = stored('old', { id: 'row-old', calendar_key: '7', removed: true, title_override: 'Shh' });

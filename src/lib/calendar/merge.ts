@@ -22,8 +22,10 @@ export type PhoneEvent = {
   hasGuests: boolean; // other people invited → probably a group thing
 };
 
-// One phone calendar and how much of it is shared.
-export type SourceSetting = { calendar_key: string; name: string; color: string; mode: CalendarMode };
+// One calendar and how much of it is shared.
+// account = the Google account it came from (its email, in lower case). null for the phone's calendars
+// and pasted links, and for Google ones listed before den. kept it (0033): planGoogleList fills those in.
+export type SourceSetting = { calendar_key: string; name: string; color: string; mode: CalendarMode; account?: string | null };
 
 // The phone's half of a row.
 export type NewRow = Omit<CalendarEventRow, 'id' | 'user_id' | 'title_override' | 'kind_override' | 'removed'>;
@@ -102,6 +104,11 @@ export function linkKeysToRead(sources: SourceSetting[]): string[] {
 
 export function googleKeysToRead(sources: SourceSetting[]): string[] {
   return sources.filter((s) => s.mode !== 'off' && isGoogleKey(s.calendar_key)).map((s) => s.calendar_key);
+}
+
+// My Google accounts, as far as my calendar list knows.
+export function googleAccounts(sources: SourceSetting[]): string[] {
+  return [...new Set(sources.flatMap((s) => (isGoogleKey(s.calendar_key) && s.account ? [s.account] : [])))].sort();
 }
 
 // Which saved rows from pasted links and Google this import may compare with what it just read. Anything
@@ -192,24 +199,26 @@ const same = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase
 export function withoutGoogle(
   phone: PhoneCalendar[],
   listed: SourceSetting[],
-  email: string | null, // the account connected on this phone
+  emails: string[], // the connected Google accounts
   googleKeyOf: (id: string) => string
 ): PhoneCalendar[] {
   const listedKeys = new Set(listed.map((s) => s.calendar_key));
-  return phone.filter((c) => !same(c.account, email) && !(c.account && c.owner && listedKeys.has(googleKeyOf(c.owner))));
+  return phone.filter((c) => !emails.some((email) => same(c.account, email)) && !(c.account && c.owner && listedKeys.has(googleKeyOf(c.owner))));
 }
 
-// Making my list match the connected Google account:
+// Making my list match one connected Google account. Other accounts' calendars are never touched:
 //   add    → its calendars that aren't listed yet. One the phone already had keeps its sharing
 //            choice, so nothing private becomes visible; others copy the usual one (modeForNew).
-//   remove → the phone's copies of this account, and Google calendars this account doesn't have.
+//   remove → the phone's copies of this account, and its calendars that are gone from Google.
+//   adopt  → its calendars that don't say which account they're from yet: they're this one's.
+// A calendar that two accounts can see (a shared family one) is listed once, under the first.
 // phone: null = the phone's calendar can't be read, so go by name.
 export function planGoogleList(
   google: GoogleListed[],
   phone: PhoneCalendar[] | null,
   listed: SourceSetting[],
   email: string
-): { add: SourceSetting[]; remove: string[] } {
+): { add: SourceSetting[]; remove: string[]; adopt: string[] } {
   const listedKeys = new Set(listed.map((s) => s.calendar_key));
   const phoneListed = listed.filter((s) => isPhoneKey(s.calendar_key));
   const copies = phone
@@ -221,14 +230,15 @@ export function planGoogleList(
     .map((g) => {
       const copy = copies.find((c) => same(c.owner, g.id)) ?? copies.find((c) => c.name === g.name);
       const mode = phoneListed.find((s) => s.calendar_key === copy?.key)?.mode ?? usual;
-      return { calendar_key: g.key, name: g.name, color: g.color, mode };
+      return { calendar_key: g.key, name: g.name, color: g.color, mode, account: email.toLowerCase() };
     });
   const onAccount = new Set(google.map((g) => g.key));
   const remove = [
     ...copies.map((c) => c.key),
-    ...listed.map((s) => s.calendar_key).filter((key) => isGoogleKey(key) && !onAccount.has(key)),
+    ...listed.filter((s) => same(s.account ?? null, email) && !onAccount.has(s.calendar_key)).map((s) => s.calendar_key),
   ];
-  return { add, remove };
+  const adopt = listed.filter((s) => !s.account && onAccount.has(s.calendar_key)).map((s) => s.calendar_key);
+  return { add, remove, adopt };
 }
 
 // A new row that may start out with the edits of the row it replaces.

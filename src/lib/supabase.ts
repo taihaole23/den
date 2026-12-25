@@ -5,6 +5,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { AppState, Platform } from 'react-native';
 
+import './calendar/googleReturn'; // first: on the website it takes Google Calendar's answer out of the address
 import { devFetch } from './devNetwork';
 import { sessionStorage } from './sessionStorage';
 

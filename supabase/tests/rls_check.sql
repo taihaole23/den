@@ -84,10 +84,11 @@
 -- sleeping makes it silent. Run 0030 BEFORE this script (it needs the new table, or it stops with an error).
 -- Tests 677–685 are approximate spots (0031_approx_locations.sql): an approximate spot is always stored
 -- rounded to ~1 km, whatever the app sends, and nobody else can switch it. Before 0031 they FAIL.
--- Tests 686–708 are Google Calendar on the website (0032_google_calendar.sql): nobody can read, add, change
--- or delete the saved Google permission, not even its owner; only the server can, through three functions;
--- connecting again replaces it; deleting the account deletes it. Run 0032 BEFORE this script (it needs the
--- new table, or it stops with an error).
+-- Tests 686–716 are Google Calendar on the website (0032_google_calendar.sql + 0033_google_accounts.sql):
+-- nobody can read, add, change or delete the saved Google permission, not even its owner; only the server can,
+-- through three functions; connecting again replaces it, another account is kept next to it (5 at most); only
+-- you see which account a calendar came from; deleting your den. account deletes it all. Run 0032 and 0033
+-- BEFORE this script (or these say FAIL).
 --
 -- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run.
 -- If the editor warns about a "destructive operation", that's the test's
@@ -1086,28 +1087,36 @@ begin
         -- AK. Google Calendar on the website (0032_google_calendar.sql). Google's permission is treated
         --     like a password: only the server gets at it, and only through its three functions.
         (686, 'sender', 'saves Google access for Casey', 'count:1', $q$select count(*) from public.save_google_access({casey}, 'casey@gmail.test', 'sealed-1') r where r = 'ok'$q$),
-        (687, 'sender', 'asks for it back', 'count:1', $q$select count(*) from public.google_access({casey}) a where a.email = 'casey@gmail.test' and a.sealed = 'sealed-1'$q$),
+        (687, 'sender', 'asks for it back', 'count:1', $q$select count(*) from public.google_access({casey}, 'Casey@gmail.test') a where a.sealed = 'sealed-1'$q$),
         (688, 'sender', 'reads the table directly', 'refused', $q$select count(*) from public.google_calendar_access$q$),
         (689, 'casey', 'reads her own', 'refused', $q$select count(*) from public.google_calendar_access$q$),
         (690, 'casey', 'adds one straight into the table', 'refused', $q$insert into public.google_calendar_access (user_id, email, sealed) values ({casey}, 'x@gmail.test', 'x')$q$),
         (691, 'casey', 'changes hers', 'refused', $q$update public.google_calendar_access set sealed = 'x' where user_id = {casey}$q$),
         (692, 'casey', 'deletes hers directly', 'refused', $q$delete from public.google_calendar_access where user_id = {casey}$q$),
         (693, 'casey', 'calls the server''s "save" herself', 'refused', $q$select public.save_google_access({casey}, 'x@gmail.test', 'x')$q$),
-        (694, 'casey', 'calls the server''s "read" herself', 'refused', $q$select count(*) from public.google_access({casey})$q$),
-        (695, 'casey', 'calls the server''s "forget" herself', 'refused', $q$select count(*) from public.forget_google_access({casey})$q$),
+        (694, 'casey', 'calls the server''s "read" herself', 'refused', $q$select count(*) from public.google_access({casey}, 'casey@gmail.test')$q$),
+        (695, 'casey', 'calls the server''s "forget" herself', 'refused', $q$select count(*) from public.forget_google_access({casey}, null)$q$),
         (696, 'finn', 'suitemate reads Casey''s', 'refused', $q$select count(*) from public.google_calendar_access where user_id = {casey}$q$),
-        (697, 'finn', 'calls "read" for Casey', 'refused', $q$select count(*) from public.google_access({casey})$q$),
-        (698, 'finn', 'calls "forget" for Casey', 'refused', $q$select count(*) from public.forget_google_access({casey})$q$),
+        (697, 'finn', 'calls "read" for Casey', 'refused', $q$select count(*) from public.google_access({casey}, 'casey@gmail.test')$q$),
+        (698, 'finn', 'calls "forget" for Casey', 'refused', $q$select count(*) from public.forget_google_access({casey}, null)$q$),
         (699, 'anon', 'reads everyone''s', 'refused', $q$select count(*) from public.google_calendar_access$q$),
-        (700, 'anon', 'calls "read" for Casey', 'refused', $q$select count(*) from public.google_access({casey})$q$),
-        (701, 'sender', 'connects again: the new one replaces the old', 'count:1', $q$select count(*) from public.save_google_access({casey}, 'other@gmail.test', 'sealed-2') r where r = 'ok'$q$),
-        (702, 'admin', '...so there''s still one row', 'count:1', $q$select count(*) from public.google_calendar_access where user_id = {casey} and email = 'other@gmail.test' and sealed = 'sealed-2'$q$),
+        (700, 'anon', 'calls "read" for Casey', 'refused', $q$select count(*) from public.google_access({casey}, 'casey@gmail.test')$q$),
+        (701, 'sender', 'connects the same account again', 'count:1', $q$select count(*) from public.save_google_access({casey}, 'CASEY@gmail.test', 'sealed-2') r where r = 'ok'$q$),
+        (702, 'admin', '...which replaces the old one', 'count:1', $q$select count(*) from public.google_calendar_access where user_id = {casey} and email = 'casey@gmail.test' and sealed = 'sealed-2'$q$),
         (703, 'sender', 'saves access for Bob, who''s in no suite', 'count:1', $q$select count(*) from public.save_google_access({bob}, 'bob@gmail.test', 'sealed') r where r = 'no_suite'$q$),
-        (704, 'sender', 'disconnects Casey and gets the old one back', 'count:1', $q$select count(*) from public.forget_google_access({casey}) f where f.sealed = 'sealed-2'$q$),
-        (705, 'sender', '...and it''s gone', 'count:0', $q$select count(*) from public.google_access({casey})$q$),
-        (706, 'sender', 'saves it again (setup)', 'count:1', $q$select count(*) from public.save_google_access({casey}, 'casey@gmail.test', 'sealed-3') r where r = 'ok'$q$),
-        (707, 'admin', 'Casey''s account is deleted (setup)', 'ok', $q$delete from auth.users where id = {casey}$q$),
-        (708, 'admin', '...and her Google access with it', 'count:0', $q$select count(*) from public.google_calendar_access where user_id = {casey}$q$)
+        (704, 'sender', 'connects a second account', 'count:1', $q$select count(*) from public.save_google_access({casey}, 'school@gmail.test', 'sealed-3') r where r = 'ok'$q$),
+        (705, 'admin', '...and both are kept', 'count:2', $q$select count(*) from public.google_calendar_access where user_id = {casey}$q$),
+        (706, 'sender', 'disconnects only the first, and gets it back', 'count:1', $q$select count(*) from public.forget_google_access({casey}, 'casey@gmail.test') f where f.sealed = 'sealed-2'$q$),
+        (707, 'sender', '...the second still works', 'count:1', $q$select count(*) from public.google_access({casey}, 'school@gmail.test')$q$),
+        (708, 'admin', 'has 5 accounts (setup)', 'ok', $q$insert into public.google_calendar_access (user_id, email, sealed) select {casey}, 'extra' || n || '@gmail.test', 'x' from generate_series(1, 4) n$q$),
+        (709, 'sender', 'connects a sixth', 'count:1', $q$select count(*) from public.save_google_access({casey}, 'six@gmail.test', 'x') r where r = 'full'$q$),
+        (710, 'sender', '...but one of the five can connect again', 'count:1', $q$select count(*) from public.save_google_access({casey}, 'school@gmail.test', 'sealed-4') r where r = 'ok'$q$),
+        (711, 'sender', 'disconnects everything', 'count:5', $q$select count(*) from public.forget_google_access({casey}, null)$q$),
+        (712, 'casey', 'lists a calendar with its account', 'ok', $q$insert into public.calendar_sources (user_id, calendar_key, name, color, mode, account) values ({casey}, 'google:acct', 'School', '#3DBE6A', 'off', 'school@gmail.test')$q$),
+        (713, 'casey', 'changes a calendar''s account', 'ok', $q$update public.calendar_sources set account = 'casey@gmail.test' where user_id = {casey} and calendar_key = 'google:acct'$q$),
+        (714, 'finn', 'suitemate reads Casey''s accounts', 'none', $q$select count(*) from public.calendar_sources where user_id = {casey} and account is not null$q$),
+        (715, 'admin', 'Casey has access saved, and her account is deleted (setup)', 'ok', $q$with saved as (select public.save_google_access({casey}, 'casey@gmail.test', 'sealed-5')) delete from auth.users where id = {casey} and exists (select 1 from saved)$q$),
+        (716, 'admin', '...and her Google access with it', 'count:0', $q$select count(*) from public.google_calendar_access where user_id = {casey}$q$)
       ) as v(nr, actor, label, expect, sql)
       order by nr
     loop

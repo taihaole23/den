@@ -115,7 +115,7 @@ function readEmail(idToken: unknown, clientId: string): string | null {
     const middle = String(idToken).split('.')[1].replaceAll('-', '+').replaceAll('_', '/');
     const bytes = Uint8Array.from(atob(middle), (c) => c.charCodeAt(0));
     const { aud, email } = JSON.parse(new TextDecoder().decode(bytes)) as Json;
-    return aud === clientId && typeof email === 'string' && email ? email : null;
+    return aud === clientId && typeof email === 'string' && email ? email.toLowerCase() : null;
   } catch {
     return null;
   }

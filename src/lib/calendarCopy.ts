@@ -50,7 +50,7 @@ export const calendarCopy = {
     `den. reads the calendar on your phone so roommates can see when you're free. ${startsAsLine(mode)}`,
   connect: 'Connect calendar',
 
-  // Google, straight from Google (Android app).
+  // Google, straight from Google.
   googleTitle: 'Bring your week in.',
   googleLine: (mode: CalendarMode) => `Connect Google Calendar once and your week stays up to date. ${startsAsLine(mode)}`,
   googleConnect: 'Connect Google Calendar',
@@ -61,15 +61,38 @@ export const calendarCopy = {
   // It was connected, but Google wants to be asked again (or this is a new phone).
   googleAgainTitle: 'Google Calendar let go.',
   googleAgainLine: 'Connect again to keep your week up to date.',
-  googleAgainNote: 'Needs connecting again',
   googleConnected: 'Google Calendar is in.',
   googleProblems: {
     notAllowed: 'den. needs both calendar boxes ticked. Try again.',
     noPlayServices: "This phone doesn't have Google Play services.",
     offline: "Couldn't reach Google. Try again in a bit.",
+    noSuite: 'Join a suite first, then connect your calendar.',
+    full: "That's five Google accounts already. Disconnect one first.",
     other: "Google Calendar didn't connect. Try again in a bit.",
   },
-  addPhoneTitle: "Add this phone's calendars",
+  // One Google account's section: its email, its calendars, then these.
+  googleNoAccount: 'google calendar', // listed before den. kept which account it was
+  connectAgain: 'Connect again',
+  connectAgainLine: 'Google stopped sharing it with den.',
+  connectAgainOnWeb: 'Google stopped sharing this account. Connect it again on the website.',
+  connectHere: 'Connect it here too',
+  connectHereLine: 'So you can change what it shares from here',
+  onOtherDevice: 'Connected on your other device, which keeps it up to date.',
+  disconnect: 'Disconnect',
+  disconnectConfirm: 'Tap again to disconnect',
+  disconnecting: 'Disconnecting…',
+  disconnectLine: 'Its calendars and events leave den.',
+  disconnectWarning: 'On your phone and the website. Your real calendar stays as it is.',
+  disconnected: (email: string) => `${email} is disconnected.`,
+  disconnectFailed: "Couldn't disconnect. Try again in a bit.",
+
+  // Adding more.
+  addLabel: 'add another',
+  addGoogleTitle: 'Google account',
+  addGoogleLine: 'School, work, personal: each gets its own list',
+  addLinkTitle: 'Calendar link',
+  addLinkLine: 'Apple, Outlook and others',
+  addPhoneTitle: "This phone's calendars",
   addPhoneLine: 'Samsung, Outlook and others',
   connecting: 'Connecting…',
 
@@ -83,6 +106,7 @@ export const calendarCopy = {
 
   // Calendars.
   calendarsLabel: 'calendars',
+  otherCalendarsLabel: 'other calendars', // below the Google accounts
   calendarsNote: 'tap to choose what shows',
   allOff: 'Nothing is shared right now. Tap a calendar to pick what roommates see.',
   noPhoneCalendars: 'No calendars on this phone yet. Add one in your calendar app.',

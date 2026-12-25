@@ -107,7 +107,7 @@ These are in `package.json` because Expo or expo-router needs them. I checked ex
 | **Supabase database (REST)** | Read and write tables: `from('statuses').upsert(...)`, `.select()`, `.update()` | `src/lib/profile.ts`, `status.ts`, `members.ts`, `list.ts`, `suite.ts`, `locations.ts` | API, through the supabase-js SDK |
 | **Supabase RPC** (database functions) | `create_suite`, `join_suite`, `remove_member`, `reset_suite_code`, `set_suite_home` | `src/lib/suite.ts` (`supabase.rpc(...)`) | API, through the SDK |
 | **Supabase Auth** | Email code sign-in (`signInWithOtp`, `verifyOtp`), changing your email (`updateUser({ email })` + `verifyOtp` type `email_change`), session refresh, sign-out | `src/lib/auth.ts`, `src/state/Session.tsx`, `src/lib/supabase.ts` | API, through the SDK |
-| **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers. `send-pings` (B3b): sends the due status pings through Expo. `poke` (2026-12-18): one roommate pokes another. `calendar-link` (2026-12-22): opens a pasted calendar link and answers with its events. `google-calendar` (2026-12-25): keeps Google's calendar permission for the website, locked, and hands out short passes (nothing calls it yet) | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts`; `send-pings` is called by Supabase Cron only (`supabase/functions/send-pings/`); `src/lib/poke.ts` → `supabase/functions/poke/`. Both push functions share `supabase/functions/_shared/expo.ts` | Our own server code (Deno) |
+| **Supabase Edge Functions** | `delete-account`: deletes the caller's photos and login, using the secret key on Supabase's servers. `send-pings` (B3b): sends the due status pings through Expo. `poke` (2026-12-18): one roommate pokes another. `calendar-link` (2026-12-22): opens a pasted calendar link and answers with its events. `google-calendar` (2026-12-25): keeps Google's calendar permission for the website, locked, and hands out short passes (`src/lib/calendar/googleServer.ts`) | `src/lib/account.ts` (`supabase.functions.invoke`) → `supabase/functions/delete-account/index.ts`; `send-pings` is called by Supabase Cron only (`supabase/functions/send-pings/`); `src/lib/poke.ts` → `supabase/functions/poke/`. Both push functions share `supabase/functions/_shared/expo.ts` | Our own server code (Deno) |
 | **Supabase Cron + pg_net + Vault** (B3b) | Cron (`pg_cron`) runs `private.kick_send_pings()` every 5 s (0022; was 30 s); it calls `send-pings` over the web with `pg_net` only when a ping is due. Vault keeps `project_url` and `send_pings_secret` encrypted in the database | `supabase/migrations/0020_send_pings_cron.sql` | Database extensions |
 | **Expo Push Service** (B3b) | Takes our pings and hands them to Firebase: `POST https://exp.host/--/api/v2/push/send`, one request per ping since B7 (≤ 100 per request) | `supabase/functions/_shared/expo.ts` (moved from `send-pings/` 2026-12-18, now shared with `poke`; and `scripts/push-test.ps1` by hand) | API (plain `fetch`) |
 | **Supabase Realtime** | Live updates over one WebSocket: Postgres Changes on a private channel | `src/lib/realtime.ts`, `src/state/LiveUpdates.tsx` | API (WebSocket), through the SDK |
@@ -757,12 +757,27 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
       - **Return addresses are a fixed list of two** (`REDIRECTS` in `request.ts`): `https://den.ericzhong.ca/app/calendar`
         and `http://localhost:8081/calendar`. Google Cloud must list the same two.
       - ⚠️ Google's web-server guide doesn't mention PKCE for this kind of client. The first real connection (step 3) proves it.
-    - **Next:** step 3 the website's button. It must ask Google for `openid email` + both calendar permissions, with
-      `access_type=offline` and `prompt=consent` (or Google sends no lasting permission), and check `state` itself. Watch out:
-      supabase-js also looks for `?code=` in the address (`detectSessionInUrl`) and could grab Google's if a sign-in was
-      left half-done. Then the privacy page (it still says Android only).
+    - **Step 3, the website's button (2026-12-25).** `googleReturn.web.ts` leaves for Google's page and reads the answer;
+      `googleServer.ts` finishes connecting and gets passes (kept in memory only); `sync.ts` does the rest, the same way for
+      phone and website. Asks for `openid email` + both calendar permissions, `access_type=offline`, `prompt=consent`
+      (without those two Google sends no lasting permission), PKCE and `state`.
+      - **The answer is read before Supabase starts** (`supabase.ts` imports `googleReturn` first): supabase-js would take
+        `?code=` or `?error=` for its own sign-in. The router read the address too, so the page also clears it there.
+      - The website now checks Google every 30 s while open, like the app. With only pasted links, it still checks every 10 minutes.
+    - **Decision (2026-12-25, user's): several Google accounts, each its own list,** instead of one account at a time.
+      `0033_google_accounts.sql`: `calendar_sources.account` (the email, only you can read it), and one saved permission per
+      person AND account (5 at most). rls_check 686–716.
+      - One account's check never touches another's calendars (`planGoogleList` only removes its own).
+      - A calendar two accounts can see is listed once, under the first. Disconnect that one, and the other lists it next time
+        it's checked, shared the way your others are (`modeForNew`), not with its old choice.
+      - The Android app also reads accounts connected on the website, through the server. Its own sign-in tool holds one
+        account, so a second one is added on the website.
+      - Google calendars listed before 0033 have no account; the phone fills it in on its next check (`adopt`).
+      - Reset and Disconnect tell the server first. If it can't be reached, nothing has changed and you can try again.
+      - **Order matters when releasing:** 0032, 0033, secrets, function, and only then the website and `eas update`. The new
+        app reads the new column, and without it no calendar list loads.
     - **Not done:** deleting your account deletes the saved permission, but doesn't cancel it at Google yet.
-  - **Before the review:** the privacy page describes Google Calendar (Android, done 2026-12-25); then list both scopes under Data Access.
+  - **Before the review:** the privacy page describes Google Calendar (Android and website, done 2026-12-25); then list both scopes under Data Access.
   - **Test:** `node scripts/test-calendar-google.mts`.
   - Screen state comes from one `Access` value: `checking` / `granted` / `ask` / `denied` / `web`. It's re-checked
     on focus and on every `AppState` → `active`, so allowing Calendar in the phone's settings and coming back
