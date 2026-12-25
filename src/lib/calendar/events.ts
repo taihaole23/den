@@ -9,6 +9,7 @@
 //   restoreEvent(id)           → shows it again (removed = false). true = saved.
 //   useRoommateEvents(userId)  → the rows for a roommate page: null while loading, then the
 //                                rows. Loads again each time the page comes back into view.
+//   eventsChanged() / onEventsChanged(fn) → an import saved something: screens showing rows load again.
 //
 // No "which suite" filter anywhere: the database only shows me my suitemates' rows, never
 // anyone else's. Edits only ever write the override columns and `removed`; imports never
@@ -22,6 +23,14 @@ import type { CalendarEventRow, EventKind } from './types';
 
 const COLUMNS =
   'id, user_id, calendar_key, source_key, starts_at, ends_at, title, kind, title_override, kind_override, removed';
+
+// An import runs quietly in the background, so the screen you're looking at has to be told.
+const listeners = new Set<() => void>();
+export function onEventsChanged(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+export const eventsChanged = () => listeners.forEach((listener) => listener());
 
 export async function loadEvents(userId: string): Promise<CalendarEventRow[] | null> {
   const { data, error } = await supabase
@@ -73,12 +82,16 @@ export function useRoommateEvents(userId: string): CalendarEventRow[] | null {
   useFocusEffect(
     useCallback(() => {
       let current = true; // ignore answers that arrive after the page moved on
-      void loadEvents(userId).then((loaded) => {
-        // A failed reload keeps what's already on screen (offline for a moment, say).
-        if (current && loaded) setRows(loaded);
-      });
+      const load = () =>
+        void loadEvents(userId).then((loaded) => {
+          // A failed reload keeps what's already on screen (offline for a moment, say).
+          if (current && loaded) setRows(loaded);
+        });
+      load();
+      const stop = onEventsChanged(load);
       return () => {
         current = false;
+        stop();
       };
     }, [userId])
   );

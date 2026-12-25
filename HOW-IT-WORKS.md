@@ -1495,7 +1495,21 @@ schedules are gone from `src/data/mock.ts`.
 - **Note:** the grid is Sunday → Saturday of *this* week (it used to be Monday → Sunday; see part 8).
 - **Try it in the browser:** `scripts/local/fake-session.js` gives the pretend roommate Jordan a few events.
 
+### Google Calendar, straight from Google
+A phone's own calendar storage can miss events that Google Calendar shows. So the Android app asks Google itself.
+- **Connecting:** Profile → Calendar → **Connect Google Calendar**, once. den. can only read, and Google's access stays
+  on your phone (`src/lib/calendar/google.ts`; `googleRead.ts` turns Google's answers into events).
+- **Staying up to date:** den. checks each time you open it, and every 30 seconds while it's open (pasted links: every 10 minutes). When an
+  import saves something, Home and your week redraw by themselves (`eventsChanged` in `events.ts`).
+- **Taking over:** if the phone's copy of the same calendar was shared, Google's replaces it. Each calendar keeps its
+  sharing choice, and events you hid or renamed stay that way (`planGoogleList` and `carryEdits` in `merge.ts`).
+- **Your email stays private:** Google names calendars after your email, so den. saves a scrambled version instead.
+- **Test it:** `node scripts/test-calendar-google.mts` and `node scripts/test-calendar-merge.mts` → all PASS.
+
 ### Calendar schedules (part 5: reading your phone's calendar)
+**An event isn't showing up?** In a dev build, Settings → developer → **What's on my phone's calendar?** lists what
+Android has for today and tomorrow. Not in there = it never reached den. (check Google Calendar's sync).
+
 den. can now read the calendar on your phone (whatever syncs into it, like Google Calendar) and copy the
 shared events into the database. It only ever **reads**: the app isn't even allowed to change your calendar.
 - **Where:** `src/lib/calendar/device.ts` talks to the phone, `phoneRead.ts` tidies what comes back, and

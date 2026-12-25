@@ -34,11 +34,18 @@ export type SyncPlan = {
   remove: string[]; // row ids to delete
 };
 
-// Calendars come from two places: the phone, or a pasted link. A pasted link's calendar_key
-// starts with "link:"; phone calendars use Android's own number ("7"). An import must only
-// compare its own kind, or a phone import would delete every linked event ("not on the phone").
+// Calendars come from three places: the phone, a pasted link, or straight from Google. A pasted
+// link's calendar_key starts with "link:", Google's with "google:"; phone calendars use Android's
+// own number ("7"). An import must only compare its own kind, or a phone import would delete
+// every linked event ("not on the phone").
 export function isLinkKey(key: string): boolean {
   return key.startsWith('link:');
+}
+export function isGoogleKey(key: string): boolean {
+  return key.startsWith('google:');
+}
+export function isPhoneKey(key: string): boolean {
+  return !isLinkKey(key) && !isGoogleKey(key);
 }
 
 // How the very first calendars start out: shared, with event names. (Picked on purpose:
@@ -57,7 +64,7 @@ export function modeForNew(listed: SourceSetting[]): CalendarMode {
 
 // Has this person connected a phone calendar? Not before the first connect, and not after a reset.
 export function hasPhoneCalendar(sources: SourceSetting[]): boolean {
-  return sources.some((s) => !isLinkKey(s.calendar_key));
+  return sources.some((s) => isPhoneKey(s.calendar_key));
 }
 
 // The phone's calendars that aren't listed yet, as new settings rows (modeForNew). Listed ones
@@ -74,37 +81,47 @@ export function newSources(
 }
 
 export function phoneRows(stored: CalendarEventRow[]): CalendarEventRow[] {
-  return stored.filter((row) => !isLinkKey(row.calendar_key));
+  return stored.filter((row) => isPhoneKey(row.calendar_key));
+}
+
+// Phone rows whose calendar isn't listed any more (Google took over from the phone's copy).
+export function leftoverPhoneRows(stored: CalendarEventRow[], sources: SourceSetting[]): CalendarEventRow[] {
+  const listed = new Set(sources.map((s) => s.calendar_key));
+  return phoneRows(stored).filter((row) => !listed.has(row.calendar_key));
 }
 
 // The calendars to ask the phone for. Links stay out: Android turns every key into a number,
 // so a "link:…" key would make the whole read fail.
 export function phoneKeysToRead(sources: SourceSetting[]): string[] {
-  return sources.filter((s) => s.mode !== 'off' && !isLinkKey(s.calendar_key)).map((s) => s.calendar_key);
+  return sources.filter((s) => s.mode !== 'off' && isPhoneKey(s.calendar_key)).map((s) => s.calendar_key);
 }
 
 export function linkKeysToRead(sources: SourceSetting[]): string[] {
   return sources.filter((s) => s.mode !== 'off' && isLinkKey(s.calendar_key)).map((s) => s.calendar_key);
 }
 
-// Which saved rows from pasted links this import may compare with what it just read. Anything
+export function googleKeysToRead(sources: SourceSetting[]): string[] {
+  return sources.filter((s) => s.mode !== 'off' && isGoogleKey(s.calendar_key)).map((s) => s.calendar_key);
+}
+
+// Which saved rows from pasted links and Google this import may compare with what it just read. Anything
 // compared and not found gets deleted, so a calendar that couldn't be read must stay out.
-//   okKeys = the calendars whose link was read just now.
+//   okKeys = the calendars that were read just now.
 // Also in: calendars switched to "Not shared", and rows whose calendar is gone (removed on
 // another device). Those should go whether or not a link still works.
-export function linkRowsToCompare(
+export function remoteRowsToCompare(
   stored: CalendarEventRow[],
   sources: SourceSetting[],
   okKeys: Set<string>
 ): CalendarEventRow[] {
-  const shared = new Set(linkKeysToRead(sources));
-  return stored.filter((row) => isLinkKey(row.calendar_key) && (okKeys.has(row.calendar_key) || !shared.has(row.calendar_key)));
+  const shared = new Set([...linkKeysToRead(sources), ...googleKeysToRead(sources)]);
+  return stored.filter((row) => !isPhoneKey(row.calendar_key) && (okKeys.has(row.calendar_key) || !shared.has(row.calendar_key)));
 }
 
-// Switching a calendar to "Busy" must hide its event names even while its link doesn't work.
+// Switching a calendar to "Busy" must hide its event names even while it can't be read.
 // Those rows aren't compared (above), so this finds the ones that still have a name: their ids.
 export function titlesToClear(stored: CalendarEventRow[], sources: SourceSetting[], okKeys: Set<string>): string[] {
-  const busy = new Set(sources.filter((s) => s.mode === 'busy' && isLinkKey(s.calendar_key)).map((s) => s.calendar_key));
+  const busy = new Set(sources.filter((s) => s.mode === 'busy' && !isPhoneKey(s.calendar_key)).map((s) => s.calendar_key));
   return stored
     .filter((row) => busy.has(row.calendar_key) && !okKeys.has(row.calendar_key) && row.title !== null)
     .map((row) => row.id);
@@ -118,7 +135,7 @@ export function toRow(e: PhoneEvent, mode: CalendarMode): NewRow | null {
     source_key: e.sourceKey,
     starts_at: e.start.toISOString(),
     ends_at: e.end.toISOString(),
-    title: mode === 'busy' ? null : e.title, // "busy" calendars never upload a title
+    title: mode === 'busy' ? null : e.title || null, // "busy" calendars never upload a title; no name shows as "Busy"
     kind: mode === 'team' || e.hasGuests ? 'team' : 'busy',
   };
 }
@@ -159,4 +176,86 @@ export function planSync(phone: PhoneEvent[], sources: SourceSetting[], stored: 
 
   for (const [key, row] of wanted) if (!seen.has(key)) plan.insert.push(row);
   return plan;
+}
+
+// ─── Google takes over from the phone's copy ───
+
+// One of the phone's calendars. account = the Google account it syncs with (null for others);
+// owner = for a Google calendar, that calendar's own id.
+export type PhoneCalendar = { key: string; name: string; color: string; account: string | null; owner: string | null };
+export type GoogleListed = { key: string; id: string; name: string; color: string };
+
+const same = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+// The phone's calendars that den. doesn't get straight from Google. Listing both would show
+// every event twice. `googleKeyOf` turns a calendar's id into its key (googleRead.ts).
+export function withoutGoogle(
+  phone: PhoneCalendar[],
+  listed: SourceSetting[],
+  email: string | null, // the account connected on this phone
+  googleKeyOf: (id: string) => string
+): PhoneCalendar[] {
+  const listedKeys = new Set(listed.map((s) => s.calendar_key));
+  return phone.filter((c) => !same(c.account, email) && !(c.account && c.owner && listedKeys.has(googleKeyOf(c.owner))));
+}
+
+// Making my list match the connected Google account:
+//   add    → its calendars that aren't listed yet. One the phone already had keeps its sharing
+//            choice, so nothing private becomes visible; others copy the usual one (modeForNew).
+//   remove → the phone's copies of this account, and Google calendars this account doesn't have.
+// phone: null = the phone's calendar can't be read, so go by name.
+export function planGoogleList(
+  google: GoogleListed[],
+  phone: PhoneCalendar[] | null,
+  listed: SourceSetting[],
+  email: string
+): { add: SourceSetting[]; remove: string[] } {
+  const listedKeys = new Set(listed.map((s) => s.calendar_key));
+  const phoneListed = listed.filter((s) => isPhoneKey(s.calendar_key));
+  const copies = phone
+    ? phone.filter((c) => same(c.account, email) && listedKeys.has(c.key))
+    : phoneListed.filter((s) => google.some((g) => g.name === s.name)).map((s) => ({ key: s.calendar_key, name: s.name, owner: null }));
+  const usual = modeForNew(listed);
+  const add = google
+    .filter((g) => !listedKeys.has(g.key))
+    .map((g) => {
+      const copy = copies.find((c) => same(c.owner, g.id)) ?? copies.find((c) => c.name === g.name);
+      const mode = phoneListed.find((s) => s.calendar_key === copy?.key)?.mode ?? usual;
+      return { calendar_key: g.key, name: g.name, color: g.color, mode };
+    });
+  const onAccount = new Set(google.map((g) => g.key));
+  const remove = [
+    ...copies.map((c) => c.key),
+    ...listed.map((s) => s.calendar_key).filter((key) => isGoogleKey(key) && !onAccount.has(key)),
+  ];
+  return { add, remove };
+}
+
+// A new row that may start out with the edits of the row it replaces.
+export type CarriedRow = NewRow & Partial<Pick<CalendarEventRow, 'title_override' | 'kind_override' | 'removed'>>;
+
+// An event moving from the phone's copy to Google's gets a new row. If I'd hidden or renamed it,
+// the new row starts that way too, or a hidden event would show up again. Same event = same
+// times and name (a "Busy" row has no name, so there the times decide).
+export function carryEdits(plan: SyncPlan, stored: CalendarEventRow[]): { carried: CarriedRow[]; rest: NewRow[] } {
+  const going = new Set(plan.remove);
+  const edited = stored.filter((r) => going.has(r.id) && (r.removed || r.title_override !== null || r.kind_override !== null));
+  const carried: CarriedRow[] = [];
+  const rest: NewRow[] = [];
+  for (const row of plan.insert) {
+    const at = edited.findIndex(
+      (r) =>
+        r.calendar_key !== row.calendar_key &&
+        sameTime(r.starts_at, row.starts_at) &&
+        sameTime(r.ends_at, row.ends_at) &&
+        (r.title === row.title || r.title === null || row.title === null)
+    );
+    if (at < 0) {
+      rest.push(row);
+      continue;
+    }
+    const [{ title_override, kind_override, removed }] = edited.splice(at, 1);
+    carried.push({ ...row, title_override, kind_override, removed });
+  }
+  return { carried, rest };
 }

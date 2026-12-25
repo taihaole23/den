@@ -13,7 +13,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 
-import { loadEvents } from '../../lib/calendar/events';
+import { loadEvents, onEventsChanged } from '../../lib/calendar/events';
 import type { CalendarEventRow } from '../../lib/calendar/types';
 
 type Loaded = CalendarEventRow[] | 'failed';
@@ -40,7 +40,12 @@ export function useSuiteWeeks(ids: string[]) {
     }
   }, [key]);
 
-  useFocusEffect(reload);
+  useFocusEffect(
+    useCallback(() => {
+      reload();
+      return onEventsChanged(reload); // an import just saved something
+    }, [reload])
+  );
 
   return { rowsOf: (id: string): Loaded | undefined => loaded[id], reload };
 }

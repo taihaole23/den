@@ -3,7 +3,12 @@
 //
 // Top to bottom:
 //   - A card, depending on where things stand:
-//       not connected  → "Bring your week in." + black "Connect calendar" (asks Android for
+//       Android app, nothing connected → "Bring your week in." + black "Connect Google Calendar",
+//                        and under it "Use this phone's calendar instead"
+//       phone's calendars connected, Google not → "Use Google Calendar?" (Google takes over its
+//                        own calendars from the phone's copy, sharing and edits kept)
+//       Google wants asking again → "Google Calendar let go." + the same button
+//       phone's calendar → "Connect calendar" (asks Android for
 //                        calendar access, then lists the phone's calendars and
 //                        imports them. New ones copy how you share the others; the very
 //                        first ones show event names)
@@ -16,7 +21,8 @@
 //   - Import updates: check the calendars now (den. also does it by itself when opened).
 //   - Hold to reset calendar: forget every calendar, link, event and edit. Back to the first card.
 //
-// Two kinds of calendar (isLinkKey tells them apart):
+// Three kinds of calendar (isLinkKey / isGoogleKey / isPhoneKey tell them apart):
+//   - straight from Google: connected, read and changed in the Android app only.
 //   - from the phone: read and changed only in the Android app. The website lists them, that's all.
 //   - added by pasting a link: added on the website, changed and removed anywhere. When a link
 //     can't be read, its row says so and its events stay.
@@ -31,7 +37,7 @@
 // src/lib/calendarCopy.ts.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { Redirect, useFocusEffect } from 'expo-router';
 import * as Linking from 'expo-linking';
@@ -52,13 +58,26 @@ import { useToast } from '../components/Toast';
 import { askCalendarPermission, hasCalendarPermission, listPhoneCalendars } from '../lib/calendar/device';
 import { loadEvents } from '../lib/calendar/events';
 import { removeLink, type LinkState } from '../lib/calendar/links';
-import { hasPhoneCalendar, isLinkKey, modeForNew, newSources, type SourceSetting } from '../lib/calendar/merge';
+import { googleKey } from '../lib/calendar/googleRead';
+import {
+  hasPhoneCalendar,
+  isGoogleKey,
+  isLinkKey,
+  isPhoneKey,
+  modeForNew,
+  newSources,
+  withoutGoogle,
+  type SourceSetting,
+} from '../lib/calendar/merge';
 import {
   addSources,
+  connectGoogle,
+  googleAccount,
   importAfterChange,
   importNow,
   lastLinkStates,
   loadSources,
+  refreshGoogleList,
   resetCalendar,
   setSourceMode,
   type ImportResult,
@@ -78,6 +97,8 @@ import { colors, fonts, motion, radius, shadow, space, touchTarget, type } from 
 //   denied → said no just now; web → the website, where calendars are added by link.
 type Access = 'checking' | 'granted' | 'ask' | 'denied' | 'web';
 
+const HAS_GOOGLE = Platform.OS === 'android'; // Google Calendar can be connected here
+
 export default function CalendarScreen() {
   const { userId } = useSession();
   if (!userId) return <Redirect href="/" />; // signed out (say, an old browser tab)
@@ -92,7 +113,8 @@ function CalendarPage({ userId }: { userId: string }) {
   const [sources, setSources] = useState<SourceSetting[] | null>(null);
   const [phoneKeys, setPhoneKeys] = useState<Set<string> | null>(null); // calendars on this phone
   const [events, setEvents] = useState<CalendarEventRow[] | null>(null);
-  const [connecting, setConnecting] = useState(false);
+  const [connecting, setConnecting] = useState<'google' | 'phone' | null>(null);
+  const [googleHere, setGoogleHere] = useState(false); // connected on this phone, and still allowed
   const [importing, setImporting] = useState(false);
   const [linkStates, setLinkStates] = useState<Record<string, LinkState>>({}); // how each pasted link did last time
 
@@ -129,15 +151,22 @@ function CalendarPage({ userId }: { userId: string }) {
   const tappedConnect = useRef(false);
   const refresh = useCallback(async () => {
     const allowed = !IS_WEB && (await hasCalendarPermission());
-    const [listed, loaded] = await Promise.all([loadSources(userId), reloadEvents()]);
+    // Google first: it may take calendars over from the phone's copy, or have new ones.
+    const before = await loadSources(userId);
+    const google = HAS_GOOGLE ? await refreshGoogleList(userId) : null;
+    const email = HAS_GOOGLE ? await googleAccount(userId) : null;
+    setGoogleHere(google !== null && google.problem !== 'notAllowed');
+    const [listed, loaded] = await Promise.all([google ? loadSources(userId) : before, reloadEvents()]);
     let loadedSources = listed;
+    const keysOf = (list: SourceSetting[] | null) => (list ?? []).map((s) => s.calendar_key).sort().join(' ');
+    if (google && before && listed && keysOf(before) !== keysOf(listed)) void finishImport(importAfterChange(userId));
     if (!IS_WEB && !allowed) setAccess((was) => (was === 'denied' ? 'denied' : 'ask'));
     if (allowed && listed) {
       if (tappedConnect.current || hasPhoneCalendar(listed)) {
         const phone = await listPhoneCalendars().catch(() => null);
         if (phone) {
           setPhoneKeys(new Set(phone.map((c) => c.key)));
-          const fresh = newSources(phone, listed);
+          const fresh = newSources(withoutGoogle(phone, listed, email, googleKey), listed);
           if (fresh.length > 0) {
             loadedSources = (await addSources(userId, fresh)) ? await loadSources(userId) : null;
             if (loadedSources) void finishImport(importAfterChange(userId));
@@ -185,17 +214,41 @@ function CalendarPage({ userId }: { userId: string }) {
   };
 
   // ── connecting ──
+  const connectToGoogle = async () => {
+    setConnecting('google');
+    const result = await connectGoogle(userId);
+    if (!result.ok) {
+      setConnecting(null);
+      if (result.reason === 'cancelled' || result.reason === 'busy') return;
+      const lines = copy.googleProblems;
+      fail(
+        result.reason === 'notAllowed' || result.reason === 'noPlayServices' || result.reason === 'offline'
+          ? lines[result.reason]
+          : lines.other
+      );
+      if (__DEV__) console.warn('[den] Google Calendar not connected:', result.reason);
+      return;
+    }
+    setGoogleHere(true);
+    const listed = await loadSources(userId);
+    if (listed) setSources(listed);
+    setConnecting(null);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    const imported = await finishImport(importAfterChange(userId));
+    toast.show(imported.ok ? copy.googleConnected : importToast(imported));
+  };
+
   const connect = async () => {
-    setConnecting(true);
+    setConnecting('phone');
     if ((await askCalendarPermission()) === 'denied') {
       setAccess('denied');
-      setConnecting(false);
+      setConnecting(null);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
       return;
     }
     tappedConnect.current = true;
     await refresh();
-    setConnecting(false);
+    setConnecting(null);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
   };
 
@@ -266,6 +319,7 @@ function CalendarPage({ userId }: { userId: string }) {
   const reset = async () => {
     if (!(await resetCalendar(userId))) return copy.resetFailed;
     tappedConnect.current = false;
+    setGoogleHere(false);
     setSources([]);
     setEvents([]);
     setLinkStates({});
@@ -279,13 +333,27 @@ function CalendarPage({ userId }: { userId: string }) {
   const connected = access === 'granted';
   const shownSources = (sources ?? [])
     .filter(
-      (s) => access === 'web' || isLinkKey(s.calendar_key) || (connected && (!phoneKeys || phoneKeys.has(s.calendar_key)))
+      (s) => access === 'web' || !isPhoneKey(s.calendar_key) || (connected && (!phoneKeys || phoneKeys.has(s.calendar_key)))
     )
     .sort((a, b) => a.name.localeCompare(b.name));
   const sourceByKey = new Map((sources ?? []).map((s) => [s.calendar_key, s]));
-  const canChange = (s: SourceSetting) => connected || isLinkKey(s.calendar_key);
+  const canChange = (s: SourceSetting) =>
+    isLinkKey(s.calendar_key) || (isGoogleKey(s.calendar_key) ? googleHere : connected);
   const anyLinks = shownSources.some((s) => isLinkKey(s.calendar_key));
+  const anyGoogle = HAS_GOOGLE && shownSources.some((s) => isGoogleKey(s.calendar_key));
+  const canImport = connected || googleHere || anyLinks || anyGoogle;
+  // Which card to show about Google, if any.
+  const googleCard =
+    !HAS_GOOGLE || googleHere || access === 'checking' || !sources ? null : anyGoogle ? 'again' : connected ? 'switch' : 'first';
   const anyShared = shownSources.some((s) => s.mode !== 'off');
+
+  // Why a calendar isn't up to date, if it isn't.
+  const noteFor = (s: SourceSetting) => {
+    if (s.mode === 'off') return undefined;
+    if (HAS_GOOGLE && isGoogleKey(s.calendar_key) && !googleHere) return copy.googleAgainNote;
+    const state = linkStates[s.calendar_key];
+    return isGoogleKey(s.calendar_key) && state === 'stopped' ? undefined : linkStateLine(state);
+  };
 
   return (
     <SubPage
@@ -347,7 +415,28 @@ function CalendarPage({ userId }: { userId: string }) {
           <LinkHelpRows onPick={(start) => setHelping({ start })} />
         </Animated.View>
       )}
-      {access === 'ask' && (
+      {googleCard && (
+        <Animated.View entering={enterAt(60)}>
+          <NoteCard
+            icon={CalendarDays}
+            title={{ first: copy.googleTitle, switch: copy.googleSwitchTitle, again: copy.googleAgainTitle }[googleCard]}
+            line={{ first: copy.googleLine(modeForNew(sources ?? [])), switch: copy.googleSwitchLine, again: copy.googleAgainLine }[googleCard]}
+            button={{
+              label: connecting === 'google' ? copy.connecting : copy.googleConnect,
+              onPress: connecting ? undefined : () => void connectToGoogle(),
+            }}
+            second={
+              googleCard === 'first' && access === 'ask'
+                ? {
+                    label: connecting === 'phone' ? copy.connecting : copy.phoneInstead,
+                    onPress: connecting ? undefined : () => void connect(),
+                  }
+                : undefined
+            }
+          />
+        </Animated.View>
+      )}
+      {access === 'ask' && !HAS_GOOGLE && (
         <Animated.View entering={enterAt(60)}>
           <NoteCard
             icon={CalendarDays}
@@ -372,7 +461,7 @@ function CalendarPage({ userId }: { userId: string }) {
           or a calendar switched off would stay visible until then. */}
       {(connected || shownSources.length > 0) && sources && (
         <Animated.View entering={enterAt(120)}>
-          <SectionLabel note={connected || anyLinks ? copy.calendarsNote : undefined}>{copy.calendarsLabel}</SectionLabel>
+          <SectionLabel note={shownSources.some(canChange) ? copy.calendarsNote : undefined}>{copy.calendarsLabel}</SectionLabel>
           <Group>
             {shownSources.length === 0 ? (
               <Text style={styles.empty}>{copy.noPhoneCalendars}</Text>
@@ -381,7 +470,7 @@ function CalendarPage({ userId }: { userId: string }) {
                 <CalendarSourceRow
                   key={s.calendar_key}
                   source={s}
-                  note={s.mode === 'off' ? undefined : linkStateLine(linkStates[s.calendar_key])}
+                  note={noteFor(s)}
                   onPress={canChange(s) ? () => setModeFor(s) : undefined}
                 />
               ))
@@ -398,13 +487,26 @@ function CalendarPage({ userId }: { userId: string }) {
                 chevron={false}
               />
             )}
+            {googleHere && access === 'ask' && (
+              <Row
+                title={copy.addPhoneTitle}
+                subtitle={connecting === 'phone' ? copy.connecting : copy.addPhoneLine}
+                leading={
+                  <View style={styles.plus}>
+                    <Plus size={20} color={colors.text} strokeWidth={2.4} />
+                  </View>
+                }
+                onPress={connecting ? undefined : () => void connect()}
+                chevron={false}
+              />
+            )}
           </Group>
-          {(connected || anyLinks) && shownSources.length > 0 && !anyShared && <Text style={styles.hint}>{copy.allOff}</Text>}
+          {canImport && shownSources.length > 0 && !anyShared && <Text style={styles.hint}>{copy.allOff}</Text>}
           {access === 'web' && shownSources.some((s) => !canChange(s)) && <Text style={styles.hint}>{copy.webPhoneNote}</Text>}
         </Animated.View>
       )}
 
-      {(connected || anyLinks) && (
+      {canImport && (
         <Animated.View entering={enterAt(180)} style={styles.actions}>
           <Group>
             <Row
@@ -442,11 +544,13 @@ function NoteCard({
   title,
   line,
   button,
+  second,
 }: {
   icon: LucideIcon;
   title: string;
   line: string;
   button?: { label: string; onPress?: () => void };
+  second?: { label: string; onPress?: () => void }; // a quieter choice under the button
 }) {
   return (
     <View style={styles.card}>
@@ -466,6 +570,17 @@ function NoteCard({
           accessibilityLabel={button.label}
         >
           <Text style={type.button}>{button.label}</Text>
+        </PressableScale>
+      )}
+      {second && (
+        <PressableScale
+          style={[styles.second, !second.onPress && styles.buttonBusy]}
+          onPress={second.onPress}
+          disabled={!second.onPress}
+          accessibilityRole="button"
+          accessibilityLabel={second.label}
+        >
+          <Text style={styles.secondText}>{second.label}</Text>
         </PressableScale>
       )}
     </View>
@@ -512,6 +627,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: space.xl,
     marginTop: space.xs,
+  },
+  second: {
+    minHeight: touchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondText: {
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    color: colors.textMuted,
   },
   buttonBusy: {
     opacity: 0.6,

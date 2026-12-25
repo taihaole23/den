@@ -46,6 +46,28 @@ export const calendarCopy = {
   connectLine: (mode: CalendarMode) =>
     `den. reads the calendar on your phone so roommates can see when you're free. ${startsAsLine(mode)}`,
   connect: 'Connect calendar',
+
+  // Google, straight from Google (Android app).
+  googleTitle: 'Bring your week in.',
+  googleLine: (mode: CalendarMode) => `Connect Google Calendar once and your week stays up to date. ${startsAsLine(mode)}`,
+  googleConnect: 'Connect Google Calendar',
+  phoneInstead: "Use this phone's calendar instead",
+  // Already sharing the phone's calendars.
+  googleSwitchTitle: 'Use Google Calendar?',
+  googleSwitchLine: 'Get new events straight from Google, so they show up sooner. What you share and hide stays the same.',
+  // It was connected, but Google wants to be asked again (or this is a new phone).
+  googleAgainTitle: 'Google Calendar let go.',
+  googleAgainLine: 'Connect again to keep your week up to date.',
+  googleAgainNote: 'Needs connecting again',
+  googleConnected: 'Google Calendar is in.',
+  googleProblems: {
+    notAllowed: 'den. needs both calendar boxes ticked. Try again.',
+    noPlayServices: "This phone doesn't have Google Play services.",
+    offline: "Couldn't reach Google. Try again in a bit.",
+    other: "Google Calendar didn't connect. Try again in a bit.",
+  },
+  addPhoneTitle: "Add this phone's calendars",
+  addPhoneLine: 'Samsung, Outlook and others',
   connecting: 'Connecting…',
 
   // Permission said no (or was taken back in the phone's settings).
@@ -127,8 +149,8 @@ export function importToast(result: ImportResult): string {
     result.updated > 0 && `${result.updated} changed`,
     result.removed > 0 && `${result.removed} gone`,
   ].filter(Boolean);
-  // A pasted link that couldn't be read: the calendar's row says which one and why.
-  const missed = Object.values(result.links).some((state) => state !== 'ok');
+  // A calendar that couldn't be read. For Google and pasted links, its row says why.
+  const missed = result.phoneMissed || Object.values(result.links).some((state) => state !== 'ok');
   if (parts.length === 0) return missed ? "Couldn't check every calendar." : 'Up to date.';
   return `${parts.join(', ')}.${missed ? " Couldn't check every calendar." : ''}`;
 }

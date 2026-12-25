@@ -32,7 +32,8 @@ While the Google project is in "Testing", only people on your test list are sure
    - **Developer contact email:** one you read
    - **Logo:** leave empty. A logo can start a Google review.
 2. **Data Access:** leave it empty. Basic sign-in (email, name, picture) works without being listed. If anything is
-   under "sensitive" or "restricted", remove it: den. needs neither, and they start a long Google review.
+   under "sensitive" or "restricted", remove it: signing in needs neither, and they start a Google review. (Google Calendar will need
+   two of them. Add those only when we're ready for that review: see "read Google Calendar from Google's API" in TECH-NOTES.)
 3. **Audience** → under Publishing status, press **Publish app** → Confirm. It should say **In production**.
 
 ## 3. Backups, every Sunday by themselves

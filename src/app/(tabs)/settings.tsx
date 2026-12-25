@@ -16,6 +16,7 @@
 //   - account: Sign out, then Sign out everywhere (both tap twice: ConfirmRow).
 //   - developer: only in development builds (__DEV__), never in a release build.
 //     Pretend I'm offline, Expire my status in 1 minute, Reset pings card (phone only),
+//     What's on my phone's calendar? (phone only),
 //     Restart onboarding.
 //
 // Leaving and signing out don't navigate anywhere themselves: the tabs notice you're in no
@@ -25,7 +26,7 @@
 // then, not each time you switch to it.
 
 import { useState } from 'react';
-import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -40,6 +41,8 @@ import { Group, Row, SectionLabel } from '../../components/settings/SettingsList
 import { SuiteNameRow } from '../../components/settings/SuiteNameRow';
 import { Toast, useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
+import { describePhoneCalendars } from '../../lib/calendar/device';
+import { loadSources } from '../../lib/calendar/sync';
 import { setFakeOffline, useFakeOffline } from '../../lib/devNetwork';
 import * as Haptics from '../../lib/haptics';
 import { resetPingsCard } from '../../lib/pingsCardSnooze';
@@ -375,6 +378,7 @@ function DeveloperSection({ onRestartOnboarding }: { onRestartOnboarding: () => 
         />
         {/* Forgets every "Not now" on the pings card (src/lib/pingsCardSnooze.ts). Phone only. */}
         {Platform.OS !== 'web' && <ResetPingsCardRow />}
+        {Platform.OS !== 'web' && <PhoneCalendarRow />}
         {/* Act as if a ping was tapped (src/components/PingTapOpener.tsx). Works on web too. */}
         <PretendPingTapRows />
         {/* Replace (not push): onboarding takes over the whole app, like it will for a new user. */}
@@ -433,6 +437,28 @@ function PretendPingTapRows() {
   );
 }
 
+
+// For "my event isn't showing up": is it even in the phone's calendar storage, which is all den. can read?
+function PhoneCalendarRow() {
+  const { userId } = useSession();
+  const [checking, setChecking] = useState(false);
+  const check = async () => {
+    if (!userId) return;
+    setChecking(true);
+    const sources = await loadSources(userId);
+    const modes = new Map((sources ?? []).map((s) => [s.calendar_key, s.mode as string]));
+    const report = await describePhoneCalendars(modes, new Date());
+    setChecking(false);
+    Alert.alert("Your phone's calendar", sources ? report : `Couldn't load den.'s list.\n\n${report}`);
+  };
+  return (
+    <Row
+      title="What's on my phone's calendar?"
+      subtitle={checking ? 'Looking…' : 'Today and tomorrow, as den. gets them'}
+      onPress={checking ? undefined : () => void check()}
+    />
+  );
+}
 
 // It can't switch notifications back off: no app can take back its own permission. So if pings are
 // already allowed, the card stays hidden even after a reset (turn them off in the phone's settings).

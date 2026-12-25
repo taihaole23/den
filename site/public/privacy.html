@@ -33,11 +33,11 @@
 </div></header>
 
 <!-- Written from the code (supabase/migrations, supabase/functions, HOW-IT-WORKS.md) on 2026-12-20,
-     calendar links and plans added 2026-12-22.
+     calendar links and plans added 2026-12-22, Google Calendar 2026-12-25.
      If a feature changes what's stored or who handles it, change this page in the same step. -->
 <main class="wrap"><article class="doc">
   <h1>privacy.</h1>
-  <p class="meta">Last updated 23 December 2026</p>
+  <p class="meta">Last updated 25 December 2026</p>
 
   <section class="card" aria-labelledby="short">
     <h2 id="short">the short version.</h2>
@@ -86,7 +86,12 @@
     <div>
       <dt>Calendar</dt>
       <dd>Only if you connect it, and only the calendars you choose to share: each event's start and end time, and its name unless you share that calendar as "Busy" only. Events from this week to two weeks ahead are copied; all-day events are skipped. Your renames and hidden events are kept with them. Which calendars you have, and which you keep private, only you can see.
-        <span class="aside">den. only reads your calendar: on your phone in the Android app, or through a link you paste on the website. It can't add, change or delete anything in it. Stop sharing a calendar and its events are deleted from den.</span></dd>
+        <span class="aside">den. only reads your calendar: on your phone in the Android app, from Google if you connect it, or through a link you paste on the website. It can't add, change or delete anything in it. Stop sharing a calendar and its events are deleted from den.</span></dd>
+    </div>
+    <div>
+      <dt>Google Calendar</dt>
+      <dd>Only if you connect it in the Android app. Your phone asks Google for your list of calendars and for the events in the ones you share, and saves the same things as above. den. can only read, and the access Google gives stays on your phone: it never reaches den.'s server.
+        <span class="aside">What den. gets from Google is only used to show your week to you and your suite. It's never sold, used for ads or used to train AI. den. follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use rules. Disconnect any time: reset your calendar in den., and remove den. at <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</span></dd>
     </div>
     <div>
       <dt>Calendar links</dt>

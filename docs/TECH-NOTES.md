@@ -707,6 +707,34 @@ Spec and 6-task plan written 2026-12-20. Goal: each person's phone calendar fill
     `TZ=Europe/London`).
 - **Task 6 done: Settings → Calendar** (`src/app/calendar.tsx`, route `/calendar`, a see-through
   `transparentModal` like Notifications, built on `SubPage`). The dev row "Import calendar now" is gone.
+  - **Diagnostic (2026-12-25):** Settings → developer → **What's on my phone's calendar?** (`describePhoneCalendars` in
+    `device.ts`, dev builds, phones): per calendar, den.'s mode, visible / synced, and Android's events for today and
+    tomorrow. Each calendar is read on its own so one failure can't hide the rest. Screen only, never logged.
+- **Decision (2026-12-25): read Google Calendar from Google's API, not Android's calendar storage.** On the user's
+  phone, events visible in Google Calendar never reached Android's storage (permission on, calendars synced and visible,
+  "Share Google Calendar data with other apps" on). Exact cause unknown, and den. can't fix it from outside. This
+  reverses the 2026-12-20 choice, which avoided Google's review of the "sensitive" calendar permission; the user
+  accepted the review, to be done once the feature is finished. Until then: an "unverified app" warning and at most 100 new users.
+  - **Step 1 (a try-out row, since removed; it showed the missing events, 2026-12-25):** `google.ts` asks for `calendar.calendarlist.readonly` +
+    `calendar.events.readonly` through the sign-in library already in the build (no new native code). The access token
+    stays on the phone: no refresh token, nothing on den.'s server. `googleRead.ts` is pure, with `get` handed in.
+    `singleEvents=true` makes Google expand repeats. A calendar that fails gives `null`, never an empty list
+    (an empty list would later mean "delete these").
+  - `configureGoogle(scopes)` re-configures the library when the scopes change, so signing in to den. never asks for calendar access.
+  - **Needs:** the Google Calendar API switched on in the `den-app` Google project.
+  - **Step 2 (in the real week):** a third kind of calendar, key `google:<hash>`, next to phone numbers and `link:`. No migration.
+    - Keys are hashes (cyrb53) because a Google calendar id is often an email address, and roommates can read each event's `calendar_key`.
+    - `connectGoogle` / `refreshGoogleList` make the list match the account (`planGoogleList`): new calendars copy the phone
+      copy's mode or `modeForNew`; the phone's copies of that account go. `withoutGoogle` stops them coming back.
+    - `carryEdits`: a new row takes over `removed` / overrides from the row it replaces (same times + name). Carried rows are
+      saved BEFORE old ones are deleted, and old phone rows wait until every shared Google calendar was read.
+    - Imports and list changes run one at a time (`inLine` in `sync.ts`): Google's library rejects two calls at once.
+    - Auto-import: on open, on every return, and every 30 s while open on a phone (was: at most every 10 min). Pasted links still every 10 min. `eventsChanged()` makes open screens reload.
+    - `phoneMissed`: Import no longer says "Up to date." when the phone's calendar couldn't be read but a link could.
+    - The connected email is kept in `deviceCache`, on this phone only. Another phone or a reset = connect again.
+    - Skipped: all-day, declined, cancelled and "working location" events.
+  - **Before the review:** the privacy page describes Google Calendar (done 2026-12-25); then list both scopes under Data Access.
+  - **Test:** `node scripts/test-calendar-google.mts`.
   - Screen state comes from one `Access` value: `checking` / `granted` / `ask` / `denied` / `web`. It's re-checked
     on focus and on every `AppState` → `active`, so allowing Calendar in the phone's settings and coming back
     flips the page by itself (no "Refresh" button).

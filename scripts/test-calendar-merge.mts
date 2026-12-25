@@ -4,8 +4,8 @@
 // Run it:  node scripts/test-calendar-merge.mts
 //   → every line should say PASS.
 
-import { hasPhoneCalendar, isLinkKey, linkRowsToCompare, modeForNew, newSources, phoneKeysToRead, phoneRows, planSync, titlesToClear, toRow } from '../src/lib/calendar/merge.ts';
-import type { PhoneEvent, SourceSetting } from '../src/lib/calendar/merge.ts';
+import { carryEdits, googleKeysToRead, hasPhoneCalendar, isLinkKey, leftoverPhoneRows, planGoogleList, withoutGoogle, remoteRowsToCompare, modeForNew, newSources, phoneKeysToRead, phoneRows, planSync, titlesToClear, toRow } from '../src/lib/calendar/merge.ts';
+import type { PhoneCalendar, PhoneEvent, SourceSetting } from '../src/lib/calendar/merge.ts';
 import type { CalendarEventRow } from '../src/lib/calendar/types.ts';
 
 let failed = 0;
@@ -206,33 +206,33 @@ const rowA = inCal('row-a1', 'link:a');
 const rowB = inCal('row-b1', 'link:b');
 const phone7 = stored('p', { id: 'row-p', calendar_key: '7' });
 const abOn = [source('titles', 'link:a'), source('titles', 'link:b'), source('titles', '7')];
-const compared = linkRowsToCompare([rowA, rowB, phone7], abOn, new Set(['link:a']));
+const compared = remoteRowsToCompare([rowA, rowB, phone7], abOn, new Set(['link:a']));
 check('one link works, one fails → only the working one is compared', compared, [rowA]);
 check('…so only its missing events are removed', planSync([], abOn, compared).remove, ['row-a1']);
-check('no link could be read → nothing is compared', linkRowsToCompare([rowA, rowB, phone7], abOn, new Set()), []);
+check('no link could be read → nothing is compared', remoteRowsToCompare([rowA, rowB, phone7], abOn, new Set()), []);
 check(
   'a linked calendar switched to off → its rows are removed, without opening the link',
-  planSync([], [source('off', 'link:a')], linkRowsToCompare([rowA], [source('off', 'link:a')], new Set())).remove,
+  planSync([], [source('off', 'link:a')], remoteRowsToCompare([rowA], [source('off', 'link:a')], new Set())).remove,
   ['row-a1'],
 );
 check(
   'a calendar removed on another device → its leftover rows are removed',
-  planSync([], [], linkRowsToCompare([rowA], [], new Set())).remove,
+  planSync([], [], remoteRowsToCompare([rowA], [], new Set())).remove,
   ['row-a1'],
 );
 check(
   '…even when this import had just read it: nothing is added back',
-  planSync([phone('link:a:new', { calendarKey: 'link:a' })], [], linkRowsToCompare([rowA], [], new Set(['link:a']))),
+  planSync([phone('link:a:new', { calendarKey: 'link:a' })], [], remoteRowsToCompare([rowA], [], new Set(['link:a']))),
   { insert: [], update: [], remove: ['row-a1'] },
 );
-check('phone rows never come back', linkRowsToCompare([phone7], [], new Set(['7'])), []);
+check('phone rows never come back', remoteRowsToCompare([phone7], [], new Set(['7'])), []);
 const nap = inCal('row-n', 'link:a', { title_override: 'Nap' });
 check(
   'an edited linked event that moved → the patch holds only the times',
   planSync(
     [phone(nap.source_key, { calendarKey: 'link:a', start: at(14), end: at(15) })],
     abOn,
-    linkRowsToCompare([nap], abOn, new Set(['link:a'])),
+    remoteRowsToCompare([nap], abOn, new Set(['link:a'])),
   ),
   { insert: [], update: [{ id: 'row-n', patch: { starts_at: at(14).toISOString(), ends_at: at(15).toISOString() } }], remove: [] },
 );
@@ -262,6 +262,54 @@ check('a new phone calendar copies the current choice', newSources(onPhone, [sou
 check('hasPhoneCalendar: nothing listed (new, or just reset) → not connected', hasPhoneCalendar([]), false);
 check('hasPhoneCalendar: only pasted links → not connected', hasPhoneCalendar([source('titles', 'link:abc')]), false);
 check('hasPhoneCalendar: a phone calendar, shared or not → connected', hasPhoneCalendar([source('off', '7')]), true);
+
+// ─── Google: its own kind ───
+const gRow = inCal('row-g', 'google:g1');
+check('a Google row is not a phone row', phoneRows([gRow, phone7]), [phone7]);
+check('phoneKeysToRead: Google keys stay out too', phoneKeysToRead([source('titles', 'google:g1'), source('titles', '7')]), ['7']);
+check('googleKeysToRead: shared ones only', googleKeysToRead([source('titles', 'google:g1'), source('off', 'google:g2'), source('titles', 'link:a')]), ['google:g1']);
+check('Google could not be read → its rows are not compared', remoteRowsToCompare([gRow], [source('titles', 'google:g1')], new Set()), []);
+check('Google switched to "Busy" while unreadable → names go', titlesToClear([gRow], [source('busy', 'google:g1')], new Set()), ['row-g']);
+check('hasPhoneCalendar: only Google → not connected', hasPhoneCalendar([source('titles', 'google:g1')]), false);
+check('no name → saved as nothing, so it shows as Busy', toRow(phone('a', { title: '' }), 'titles')?.title, null);
+
+// ─── Google takes over from the phone's copy ───
+const me = 'me@gmail.com';
+const phoneCal = (key: string, name: string, account: string | null, owner: string | null): PhoneCalendar => ({ key, name, color: '#3DBE6A', account, owner });
+const onThisPhone = [phoneCal('7', me, me, me), phoneCal('8', 'Club', me, 'club@group'), phoneCal('9', 'Samsung', null, 'local')];
+const google = [
+  { key: 'google:me', id: me, name: 'Eric', color: '#3DBE6A' },
+  { key: 'google:club', id: 'club@group', name: 'Club', color: '#3DBE6A' },
+  { key: 'google:new', id: 'new@group', name: 'New', color: '#3DBE6A' },
+];
+const before = [source('busy', '7'), source('off', '8'), source('titles', '9'), source('titles', 'link:a')];
+const takeover = planGoogleList(google, onThisPhone, before, 'Me@gmail.com');
+check('each calendar keeps its sharing choice (a private one stays private)', takeover.add.map((s) => [s.calendar_key, s.mode]), [['google:me', 'busy'], ['google:club', 'off'], ['google:new', 'titles']]);
+check('…and only the phone copies of that account go', takeover.remove, ['7', '8']);
+const settled = [...takeover.add, source('titles', '9'), source('titles', 'link:a')];
+check('running it again changes nothing', planGoogleList(google, onThisPhone, settled, me), { add: [], remove: [] });
+check('a calendar deleted on Google leaves the list', planGoogleList(google.slice(0, 2), onThisPhone, settled, me).remove, ['google:new']);
+check('phone unreadable → goes by name', planGoogleList([google[1]], null, [{ ...source('off', '8'), name: 'Club' }, source('titles', '9')], me), {
+  add: [{ calendar_key: 'google:club', name: 'Club', color: '#3DBE6A', mode: 'off' }], remove: ['8'],
+});
+const keyOf = (id: string) => (id === me ? 'google:me' : 'google:other');
+check('phone copies of the connected account are not offered again', withoutGoogle(onThisPhone, settled, me, keyOf).map((c) => c.key), ['9']);
+check('…nor, on a second phone, ones Google already covers', withoutGoogle(onThisPhone, settled, null, keyOf).map((c) => c.key), ['8', '9']);
+check('leftover rows: only from phone calendars no longer listed', leftoverPhoneRows([phone7, gRow, stored('q', { calendar_key: '9' })], settled), [phone7]);
+
+// ─── Edits move to Google's copy ───
+const hidden = stored('old', { id: 'row-old', calendar_key: '7', removed: true, title_override: 'Shh' });
+const fromGoogle = phone('google:me:x', { calendarKey: 'google:me' });
+const gOn = [source('titles', 'google:me')];
+const swapped = planSync([fromGoogle], gOn, [hidden]);
+check('a hidden, renamed event stays hidden and renamed', carryEdits(swapped, [hidden]).carried.map((r) => [r.source_key, r.removed, r.title_override]), [['google:me:x', true, 'Shh']]);
+check('…its old row still goes', swapped.remove, ['row-old']);
+const other = { ...hidden, title: 'Dinner' };
+check('another event at the same time does not take the edits', carryEdits(planSync([fromGoogle], gOn, [other]), [other]).carried, []);
+const plain = { ...hidden, removed: false, title_override: null };
+check('no edits → an ordinary new row', carryEdits(planSync([fromGoogle], gOn, [plain]), [plain]).rest.length, 1);
+const twice = planSync([fromGoogle, phone('google:me:y', { calendarKey: 'google:me' })], gOn, [hidden]);
+check('one edit is used once', [carryEdits(twice, [hidden]).carried.length, carryEdits(twice, [hidden]).rest.length], [1, 1]);
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed.');
 process.exit(failed ? 1 : 0);

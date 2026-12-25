@@ -33,18 +33,22 @@ const WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
 const NETWORK_ERROR = '7';
 const DEVELOPER_ERROR = '10'; // Google Cloud doesn't know this app (package name / SHA-1 / client ID)
 
-let configured = false;
-function configure(): boolean {
+// Google's tool has one setup for the whole app, so it's set again whenever what we ask for changes:
+// signing in asks for nothing extra (just email + profile); connecting a calendar
+// (calendar/google.ts) adds the calendar permissions.
+let configuredFor: string | null = null;
+export function configureGoogle(scopes: string[] = []): boolean {
   if (!WEB_CLIENT_ID) return false;
-  if (!configured) {
-    GoogleSignin.configure({ webClientId: WEB_CLIENT_ID }); // default scopes: email + profile
-    configured = true;
+  const wanted = scopes.join(' ');
+  if (configuredFor !== wanted) {
+    GoogleSignin.configure({ webClientId: WEB_CLIENT_ID, scopes });
+    configuredFor = wanted;
   }
   return true;
 }
 
 export async function startGoogleSignIn(): Promise<GoogleResult> {
-  if (!configure()) {
+  if (!configureGoogle()) {
     if (__DEV__) console.warn('[den] Google sign-in: EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID is missing.');
     return { ok: false, reason: 'notSetUp' };
   }
@@ -81,7 +85,7 @@ export async function startGoogleSignIn(): Promise<GoogleResult> {
   return { ok: false, reason: 'unknown' };
 }
 
-function readGoogleError(error: unknown): Exclude<GoogleResult, { ok: true }>['reason'] {
+export function readGoogleError(error: unknown): Exclude<GoogleResult, { ok: true }>['reason'] {
   if (isErrorWithCode(error)) {
     switch (error.code) {
       case statusCodes.SIGN_IN_CANCELLED:
@@ -108,7 +112,7 @@ function readGoogleError(error: unknown): Exclude<GoogleResult, { ok: true }>['r
 // stuck on this.
 async function forgetGoogleAccount() {
   try {
-    if (configure()) await GoogleSignin.signOut();
+    if (configureGoogle()) await GoogleSignin.signOut();
   } catch {
     // nothing signed in with Google, or Play services missing: nothing to forget
   }

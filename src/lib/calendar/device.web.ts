@@ -2,9 +2,7 @@
 // so permission is always "no" and every list is empty. (On the website, calendars are
 // added by pasting a link instead: links.ts.)
 
-import type { PhoneEvent } from './merge';
-
-export type PhoneCalendar = { key: string; name: string; color: string };
+import type { PhoneCalendar, PhoneEvent } from './merge';
 
 export async function hasCalendarPermission(): Promise<boolean> {
   return false;
@@ -20,4 +18,8 @@ export async function listPhoneCalendars(): Promise<PhoneCalendar[]> {
 
 export async function readPhoneEvents(_keys: string[], _from: Date, _to: Date): Promise<PhoneEvent[]> {
   return [];
+}
+
+export async function describePhoneCalendars(_modes: Map<string, string>, _now: Date): Promise<string> {
+  return 'No phone calendar on the website.';
 }
